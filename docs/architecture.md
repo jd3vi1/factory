@@ -1,0 +1,55 @@
+# Architecture
+
+## Layout and owners of a concern
+
+| Folder | Holds |
+|---|---|
+| `src/config/` | `schema.ts` (zod), `load.ts` (`findRoot(cwd)`, `loadConfig(root)`), `defaults.ts`. Nothing reads config at import time |
+| `src/context.ts` | `Context`: `{ root, config, git, commands, log }`, made once by the CLI and passed down |
+| `src/tickets/` | store, schema, queue selection, board, views |
+| `src/runner/` | one file a stage: `select`, `branch`, `prepare`, `attempt`, `gate`, `publish`, and `run.ts` which only calls them |
+| `src/gate/` | steps and `reporters/` |
+| `src/release/` | `versionSources.ts`, `log.ts`, `modes.ts` (merge, pr, local) |
+| `src/providers/` | one adapter per agent CLI, plus `stub` for tests |
+| `src/init/`, `src/doctor/` | detection, scaffolding, managed blocks; invariants |
+| `src/usage/`, `src/verify/`, `src/cli/` | usage maths and views; focused checks and port probe; command specs, help, completion |
+| `tests/helpers/` | `tempRepo()` (Git repo plus bare remote) and the stub provider |
+
+## Shared contracts
+
+```ts
+// src/gate/reporters/types.ts
+export type TestFailure = { file: string; name: string; message: string };
+export type ReporterRun = { args: string[]; reportPath?: string };           // extra args, and where the report lands
+export interface Reporter {
+  id: 'vitest-json' | 'junit' | 'plain';
+  prepare(options: { reportPath: string; configuredReport?: string }): ReporterRun;
+  read(options: { reportPath?: string; log: string; root: string }): TestFailure[];
+  isTimeout(failure: TestFailure): boolean;
+  rerunArgs?(files: string[]): string[];                                      // absent: no focused rerun
+}
+
+// src/release/versionSources.ts
+export interface VersionSource { read(contents: string): string; write(contents: string, version: string): string }
+export function versionSourceFor(path: string): VersionSource;                // by file name; `none` is handled by the caller
+export function nextPatch(version: string): string;
+```
+
+## Config beyond the original runner
+
+| Key | Default | Meaning |
+|---|---|---|
+| `commands` | `{ "tickets": "factory", "run": "factory run", "verify": "factory verify" }` | What messages tell people to type |
+| `install` | none | Argument array that installs dependencies in a new worktree |
+| `paths.log`, `paths.logArchive`, `log` | absent | No log means no entry and no TODO check |
+| `version.source` | `"none"` | Or a path: `package.json`, `pyproject.toml`, `Cargo.toml`, `VERSION` |
+| `git.mode` | `"local"` | `merge` merges, tags and pushes; `pr` pushes the branch and opens a pull request; `local` commits and stops. `init` picks `pr` when a GitHub remote and `gh` exist |
+| `git.push` | `true` | In merge mode, push when the remote exists |
+| `quickCheck` | `[]` | Cheap commands run right after the agent, before the gate |
+| `ports` | absent | `reserved`, `probe` (any names), `perRun { base, size }` |
+| `designs` | absent | `{ folder, command }`: skip tickets whose design export is missing |
+| `agents.idleMinutes` | `10` | Stop an agent that has produced no output for this long |
+| `release.requireCriteria` | `true` | Refuse to release with an unchecked criterion |
+| `release.when` | `"in-run"` | Or `after-merge` |
+| `protected` | config file | Globs a run may not change and release by itself |
+| `review`, `plan` | off | Optional stations |
