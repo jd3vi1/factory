@@ -27,10 +27,10 @@ export function readCodexTokens(value: unknown): Tokens | null {
 // --- Account meters, read through the app server outside the model turn ---
 
 const responseSchema = z.object({ id: z.number().optional(), result: z.unknown() });
-const bucketSchema = z.object({ limitId: z.string().nullish(), primary: z.unknown(), secondary: z.unknown() });
+const bucketSchema = z.object({ limitId: z.string().nullish(), primary: z.unknown().optional(), secondary: z.unknown().optional() });
 const limitsSchema = z.object({
-  rateLimitsByLimitId: z.object({ codex: z.unknown() }).nullish(),
-  rateLimits: z.unknown(),
+  rateLimitsByLimitId: z.object({ codex: z.unknown().optional() }).nullish(),
+  rateLimits: z.unknown().optional(),
 });
 const serverWindowSchema = z.object({
   usedPercent: z.number().nonnegative(),
