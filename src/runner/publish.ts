@@ -1,13 +1,20 @@
 /** Commit the finished ticket on its branch, merge it into main, tag it and push. */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Context } from '../context.ts';
 import { findExecutable } from '../init/system.ts';
 import { hasRemote, mainRef } from '../git/branches.ts';
-import { logSettings } from '../release/log.ts';
+import { withReleaseLock } from '../lock/runner.ts';
+import { logEntryFor, logSettings } from '../release/log.ts';
 import { publish, type Command } from '../release/modes.ts';
+import { noteMain } from '../release/moves.ts';
+import { releasesInRun } from '../release/when.ts';
 import { painter, useColor } from '../style.ts';
+import type { Ticket } from '../tickets/schema.ts';
+import { approvalStands } from './approval.ts';
+import { amendTicket, catchUpWithMain, reopenOnBranch, sendBack } from './behind.ts';
+import { NeedsHuman } from './human.ts';
 import { releaseTag } from './branch.ts';
 import { assertRefs } from './build.ts';
 import { releaseGaps } from './gaps.ts';
@@ -29,7 +36,16 @@ export function commitTicket(ctx: Context, run: TicketRun): void {
   const hits = protectedHits(ctx, { base: run.base.sha, file: run.ticket.file });
   if (hits.length) addNote(ctx, run.ticket, protectedNote(hits));
   ctx.git('add', '-A');
+  if (!releasesInRun(ctx.config)) keepBaseBoard(ctx, run.base.sha);
   ctx.git('commit', '--quiet', '-m', subject(ctx, run));
+}
+
+/** Branches that all regenerate the board would conflict on it; `factory release` writes it on main instead. */
+export function keepBaseBoard(ctx: Context, base: string): void {
+  const { board } = ctx.config.paths;
+  ctx.git('reset', '--quiet', base, '--', board);
+  if (ctx.git('ls-files', '--', board)) ctx.git('checkout', '--', board);
+  else rmSync(join(ctx.root, board), { force: true });
 }
 
 /** A ticket closed already: publish its commit, or gate and commit one that was closed by hand. */
@@ -47,7 +63,7 @@ export async function commitClosedTicket(ctx: Context, run: TicketRun): Promise<
   if (!dirty) throw new Error(`${finished.id} has no changes to commit.`);
   const outcome = gateTicket(ctx, run, finished, finished.version);
   if (!outcome.ok) throw new Error(`${finished.id} failed the gate (${gateSummary(outcome)}).\n${outcome.excerpt}`);
-  const asked = await reviewWork(ctx, run, `Passed: ${ctx.config.gate.map(({ name }) => name).join(', ')}`, { sent: 0 });
+  const asked = await reviewWork(ctx, run, gateLine(ctx), { sent: 0 });
   if (asked !== undefined) throw new Error(`${finished.id}: the reviewer asked for changes. Rerun with ${ctx.commands.run} ${finished.id} to give them to the agent.\n${asked}`);
   commitTicket(ctx, run);
 }
@@ -61,16 +77,51 @@ function ghCommand(ctx: Context): Command | undefined {
 
 /** The ticket's own entry, for a pull request's description. */
 function logEntry(ctx: Context, version: string | undefined, id: string): string | undefined {
+  if (!releasesInRun(ctx.config)) {
+    const text = reload(ctx, { id } as Ticket)?.logText;
+    return text && `- Built: ${text.built}\n- Checked: ${text.checked}`;
+  }
   const log = logSettings(ctx.config);
   if (!log || !existsSync(join(ctx.root, log.path))) return undefined;
-  const text = readFileSync(join(ctx.root, log.path), 'utf8');
-  const start = text.indexOf(`\n### ${version ?? id} `);
-  if (start < 0) return undefined;
-  const end = text.indexOf('\n### ', start + 1);
-  return text.slice(start, end < 0 ? undefined : end).trim();
+  return logEntryFor(log, readFileSync(join(ctx.root, log.path), 'utf8'), version ?? id);
 }
 
+const gateLine = (ctx: Context) => `Passed: ${ctx.config.gate.map(({ name }) => name).join(', ')}`;
+
+/**
+ * Releases are one at a time, and a merge is always of a branch checked against the main it lands on. A review
+ * the change has outgrown is done again outside the lock, so others are not held up by it.
+ */
 export async function publishTicket(ctx: Context, run: TicketRun, { inWorktree }: { inWorktree: boolean }): Promise<void> {
+  for (;;) {
+    const unreviewed = await withReleaseLock(ctx, async () => {
+      if (ctx.config.git.mode === 'merge' && ctx.git('rev-parse', mainRef(ctx)) !== run.base.sha) catchUpWithMain(ctx, run);
+      if (ctx.config.review.enabled && !approvalStands(ctx, run)) return true;
+      await release(ctx, run, inWorktree);
+      return false;
+    }, () => setPhase(run, 'waiting for the release lock'));
+    if (!unreviewed) return;
+    await reviewAgain(ctx, run);
+  }
+}
+
+/** Review the committed branch again. Anything but an approval leaves it unreleased, in progress on the branch. */
+async function reviewAgain(ctx: Context, run: TicketRun): Promise<void> {
+  ctx.log(painter(useColor()).dim(`\n${run.ticket.id} is not the change that was approved; reviewing it again.`));
+  let asked: string | undefined;
+  try {
+    asked = await reviewWork(ctx, run, gateLine(ctx), { sent: 0 });
+  } catch (error) {
+    // A question for a person is committed with the branch by whoever sets it aside.
+    if (error instanceof NeedsHuman) throw error;
+    reopenOnBranch(ctx, run, (error as Error).message);
+    throw error;
+  }
+  if (asked !== undefined) sendBack(ctx, run, asked);
+  amendTicket(ctx, run);
+}
+
+async function release(ctx: Context, run: TicketRun, inWorktree: boolean): Promise<void> {
   const { git } = ctx;
   const { main: mainBranch, remote, push } = ctx.config.git;
   const ticket = reload(ctx, run.ticket)!;
@@ -81,18 +132,16 @@ export async function publishTicket(ctx: Context, run: TicketRun, { inWorktree }
   // Merging by itself is what protection stops: offer a pull request if one can be opened, else leave the branch.
   if (hits.length && mode === 'merge') mode = push && gh && hasRemote(ctx) ? 'pr' : 'local';
   const tag = mode !== 'merge' || version === undefined ? undefined : releaseTag(ctx, version);
-  if (mode === 'merge' && git('rev-parse', mainRef(ctx)) !== run.base.sha) {
-    throw new Error(`${mainBranch} advanced before the merge. Review the ticket branch ${run.branch}, then rerun from it with ${ctx.commands.run}.`);
-  }
   setPhase(run, 'publishing');
   const result = await publish({
     mode, git, gh, branch: run.branch, mainBranch, remote, push, version, tag, ticket,
     // A batch worktree stays on its ticket branch, and main is usually checked out elsewhere.
     checkout: inWorktree ? 'stay' : 'switch',
-    gateSummary: `Passed: ${ctx.config.gate.map(({ name }) => name).join(', ')}`,
+    gateSummary: gateLine(ctx),
     logText: logEntry(ctx, version, ticket.id),
     ...hits.length && { notice: protectedNote(hits) },
   });
+  if (result.merged) noteMain(ctx);
   ctx.log(painter(useColor()).ok(result.message));
   if (hits.length) ctx.log(painter(useColor()).fail(`${ticket.id}: ${protectedNote(hits)}${ctx.config.git.mode === 'merge' ? ` A person must look and merge it (git switch ${mainBranch} && git merge --no-ff ${run.branch}).` : ''}`));
   // The finished branch waits for a person, so the next ticket starts from main.

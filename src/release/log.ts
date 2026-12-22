@@ -26,39 +26,71 @@ export function currentState(log: LogSettings, progress: string): string {
   return lines.slice(start + 1).join('\n').split(/^## /m)[0]!.trim();
 }
 
-/** Split the log into the part before its first entry (heading, template) and the entries. */
-function splitLog(log: LogSettings, progress: string): { head: string; entries: string[] } {
+const FENCE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gm;
+/** `text` with fenced blocks blanked, every offset kept, so a template's placeholder is not read as an entry. */
+const unfenced = (text: string) => text.replace(FENCE, (block) => block.replace(/[^\n]/g, ' '));
+
+/**
+ * Split the log into the part before its first entry, the entries (newest first) and whatever follows the last
+ * one. An entry is any dated heading outside a fenced block, above the template or below it. A template that
+ * ends up between entries travels with the entry before it until that one is archived.
+ */
+function splitLog(log: LogSettings, progress: string): { head: string; entries: string[]; tail: string } {
   const marker = `\n## ${log.heading}\n`;
-  const start = progress.indexOf(marker);
+  const start = `\n${progress}`.indexOf(marker);
   if (start < 0) throw new Error(`${log.path} has no "## ${log.heading}" section. Add that heading, then rerun.`);
-  const afterMarker = start + marker.length;
-  // Skip the fenced template so its placeholder heading is not taken for an entry.
-  const template = /```[\s\S]*?```/.exec(progress.slice(afterMarker));
-  const from = afterMarker + (template ? template.index + template[0].length : 0);
-  const first = progress.slice(from).search(ENTRY);
-  if (first < 0) return { head: progress.trimEnd() + '\n\n', entries: [] };
-  const head = progress.slice(0, from + first);
-  const entries = progress.slice(from + first).split(/^(?=### \S+ — )/m);
-  return { head, entries };
+  const afterMarker = start + marker.length - 1;
+  const plain = unfenced(progress);
+  const at = [...plain.matchAll(new RegExp(ENTRY, 'gm'))].map((match) => match.index).filter((index) => index >= afterMarker);
+  const next = plain.slice(at.at(-1) ?? afterMarker).search(/^## /m);
+  const end = next < 0 ? progress.length : (at.at(-1) ?? afterMarker) + next;
+  const tail = progress.slice(end);
+  if (!at.length) return { head: progress.slice(0, end).trimEnd() + '\n\n', entries: [], tail };
+  return { head: progress.slice(0, at[0]), entries: at.map((from, i) => progress.slice(from, at[i + 1] ?? end)), tail };
+}
+
+/** The section put back together, with a blank line before what follows it. */
+const joinLog = (head: string, entries: string[], tail: string) => {
+  const body = head + entries.join('');
+  return tail ? `${body.trimEnd()}\n\n${tail}` : body;
+};
+
+const isFor = (entry: string | undefined, key: string) => entry?.startsWith(`### ${key} `) ?? false;
+
+/** The text of the entry headed by `key` (a version, or a ticket id), if the log holds one. */
+export function logEntryFor(log: LogSettings, progress: string, key: string): string | undefined {
+  return splitLog(log, progress).entries.find((entry) => isFor(entry, key))?.trim();
+}
+
+/** Whether the log's newest entry is the one headed by `key`. */
+export function isNewestEntry(log: LogSettings, progress: string, key: string): boolean {
+  return isFor(splitLog(log, progress).entries[0], key);
 }
 
 /**
  * Open the log entry for a ticket and keep Current state's Version row in step. `version` is undefined in a
- * project without versions, whose entries are headed by the ticket id.
- * The agent writes the entry's body; the heading and ticket line come from the runner.
+ * project without versions, whose entries are headed by the ticket id. An entry already there is moved to the
+ * top, not repeated. The agent writes the entry's body (or `body` gives it, for a release made after the merge);
+ * the heading and ticket line come from the runner.
  */
-export function openLogEntry(log: LogSettings, progress: string, version: string | undefined, date: string, ticket: { id: string; title: string }): string {
-  const { head, entries } = splitLog(log, progress);
+export function openLogEntry(
+  log: LogSettings, progress: string, version: string | undefined, date: string, ticket: { id: string; title: string },
+  body: { built: string; checked: string } = { built: 'TODO', checked: 'TODO' },
+): string {
+  const { head, entries, tail } = splitLog(log, progress);
   const key = version ?? ticket.id;
-  if (entries[0]?.startsWith(`### ${key} `)) return progress;
-  const entry = `### ${key} — ${date} — ${ticket.title}\n\n- Ticket: ${ticket.id}.\n- Built: TODO\n- Checked: TODO\n\n`;
-  const next = head + entry + entries.join('');
+  if (isFor(entries[0], key)) return progress;
+  const found = entries.findIndex((entry) => isFor(entry, key));
+  const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+  const entry = found >= 0 ? `${entries.splice(found, 1)[0]!.trimEnd()}\n\n`
+    : `### ${key} — ${date} — ${ticket.title}\n\n- Ticket: ${ticket.id}.\n- Built: ${oneLine(body.built)}\n- Checked: ${oneLine(body.checked)}\n\n`;
+  const next = joinLog(head, [entry, ...entries], tail);
   return version === undefined ? next : next.replace(versionRow(log), `$1${version}$2`);
 }
 
 /** True while the runner's placeholder lines are still in the newest entry. */
 export function logEntryUnfinished(log: LogSettings, progress: string): boolean {
-  return /^- (?:Built|Checked): TODO$/m.test(splitLog(log, progress).entries[0] ?? '');
+  return /^- (?:Built|Checked): TODO$/m.test(unfenced(splitLog(log, progress).entries[0] ?? ''));
 }
 
 /**
@@ -66,14 +98,20 @@ export function logEntryUnfinished(log: LogSettings, progress: string): boolean 
  * so the running doc stays small enough to read.
  */
 export function archiveLog(log: LogSettings, progress: string, archive: string, keep = log.keep): { progress: string; archive: string; moved: number } {
-  const { head, entries } = splitLog(log, progress);
+  const { head, entries, tail } = splitLog(log, progress);
   if (log.archivePath === undefined || entries.length <= keep) return { progress, archive, moved: 0 };
   const kept = entries.slice(0, keep);
-  const moved = entries.slice(keep).map((entry) => entry.trimEnd() + '\n\n').join('');
+  // A template among the old entries stays in the log.
+  const templates: string[] = [];
+  const moved = entries.slice(keep).map((entry) => entry.replace(FENCE, (block) => {
+    if (!new RegExp(ENTRY, 'm').test(block)) return block;
+    templates.push(`${block}\n\n`);
+    return '';
+  }).trimEnd() + '\n\n').join('');
   const title = `# ${log.archiveHeading}\n\nOlder log entries from \`${log.path}\`, newest first.\n\n`;
   const existing = archive.startsWith(title) ? archive.slice(title.length) : archive;
   return {
-    progress: head + kept.join('').trimEnd() + '\n',
+    progress: joinLog(head + templates.join(''), [kept.join('').trimEnd() + '\n'], tail),
     archive: (title + moved + existing).trimEnd() + '\n',
     moved: entries.length - keep,
   };
@@ -101,8 +139,8 @@ export function addedLogEntries(log: LogSettings, progress: string, before: stri
 
 /** Put `entries` at the top of the log, and set the Version row when a version is given. */
 export function insertLogEntries(log: LogSettings, progress: string, entries: string[], version?: string): string {
-  const { head, entries: rest } = splitLog(log, progress);
-  const next = head + entries.join('') + rest.join('');
+  const { head, entries: rest, tail } = splitLog(log, progress);
+  const next = joinLog(head, [...entries, ...rest], tail);
   return version ? next.replace(versionRow(log), `$1${version}$2`) : next;
 }
 

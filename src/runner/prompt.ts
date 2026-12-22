@@ -1,7 +1,9 @@
 /** What an agent is told: the rules, the ticket, the project's current state and any failure to fix. */
 import type { Context } from '../context.ts';
+import { portVariable } from './run-ports.ts';
 import { defaultPromptRules } from '../init/templates.ts';
 import { currentState, logSettings } from '../release/log.ts';
+import { releasesInRun } from '../release/when.ts';
 import { approvalCriteria } from '../tickets/review.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { ticketPath } from '../tickets/store.ts';
@@ -9,13 +11,17 @@ import { ticketContext } from '../tickets/views.ts';
 
 /** What the runner knows about this run, whatever rules the project uses. */
 function runFacts(ctx: Context, ticket: Ticket, version: string): string {
+  const { env } = ctx;
+  const perRun = ctx.config.ports?.perRun;
   const { version: { source }, paths, ports, verify, quickCheck, commands } = { ...ctx.config, commands: ctx.commands };
   const kinds = Object.keys(verify.commands);
   return [
     `Ticket file: ${ticketPath(ctx, ticket)}. Use any existing changes in the checkout and start with the remaining work.`,
     version && `${source} is already ${version}; don't change the version.`,
-    paths.log !== undefined && `${paths.log} has this ticket's log entry open. Replace its TODO lines (Built, Checked) with what you built and the checks you actually ran.`,
+    !releasesInRun(ctx.config) && `This project releases after the merge: don't change the version${paths.log === undefined ? '' : ` or ${paths.log}`}, and add no log entry.${paths.log === undefined ? '' : ' Instead, before you return ready, set "logText": { "built": "what you built", "checked": "the checks you actually ran" } in the ticket file, one line each.'}`,
+    releasesInRun(ctx.config) && paths.log !== undefined && `${paths.log} has this ticket's log entry open. Replace its TODO lines (Built, Checked) with what you built and the checks you actually ran.`,
     kinds.length && `Focused checks: ${commands.verify} <${kinds.join('|')}> <arguments>.`,
+    perRun && env.FACTORY_PORT_BASE !== undefined && `This checkout has its own ports, ${env.FACTORY_PORT_BASE} to ${Number(env.FACTORY_PORT_BASE) + perRun.size - 1}${Object.keys(ports?.probe ?? {}).map((name) => `, ${name} ${env[portVariable(name)]}`).join('')}. Start servers and tests on these only (FACTORY_PORT_* holds them); others may be in use.`,
     quickCheck.length && `Before returning ready, run these once: ${quickCheck.map(({ run }) => `\`${run.join(' ')}\``).join(', ')}.`,
     ports?.reserved.length && `Never use these ports: ${ports.reserved.join(', ')}.`,
     approvalCriteria(ticket).length && `If the only open criterion needs the owner's approval, record each file they must look at with ${commands.tickets} review ${ticket.id} add <path> <what to check>, and return blocked.`,
@@ -33,7 +39,7 @@ export function buildPrompt(
     stateHeading: log?.stateHeading ?? '', logPath: log?.path ?? '', versionSource: ctx.config.version.source,
     reservedPorts: ports?.reserved.join(', ') ?? '',
     tickets: commands.tickets, run: commands.run, verify: commands.verify,
-    ...Object.fromEntries(Object.entries(ports?.probe ?? {}).map(([name, port]) => [`port:${name}`, String(port)])),
+    ...Object.fromEntries(Object.entries(ports?.probe ?? {}).map(([name, port]) => [`port:${name}`, (ports?.perRun && ctx.env[portVariable(name)]) || String(port)])),
   };
   const state = log && currentState(log, progress);
   return [

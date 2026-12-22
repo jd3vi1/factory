@@ -628,6 +628,10 @@
             "in-run",
             "after-merge"
           ]
+        },
+        "lockWaitMinutes": {
+          "default": 60,
+          "$ref": "#/$defs/__schema24"
         }
       },
       "additionalProperties": false

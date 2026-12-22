@@ -28,6 +28,7 @@ function runSpec(ctx: Context) {
     options: [
       { name: 'once', desc: 'Stop after one ticket.' },
       { name: 'worktree', desc: 'Run the batch in one git worktree, ticket after ticket, merging each into main. A stopped ticket resumes in its saved checkout. Your checkout is never switched. Needs tickets (141,142) or --epic.' },
+      { name: 'parallel', arg: 'n', desc: 'Run up to n tickets at once, each in its own worktree. Works with an epic, a list of tickets or the whole queue. A ticket waits for what it depends on to reach main.' },
       { name: 'rerun', desc: 'Run the agent again on a ticket whose last run stopped blocked, without asking. Otherwise a terminal asks first and a script stops.' },
       { name: 'wait', desc: 'When an agent is out of usage, wait for its limit to reset instead of stopping (agents.limits.wait).' },
       { name: 'epic', arg: 'text', desc: 'Only tickets whose epic contains this text, e.g. design, or any of several, e.g. design,search. Parks a checked-out ticket outside that epic. Ignored when you name a ticket.' },
@@ -141,6 +142,7 @@ export function factoryCli(ctx: Context): Cli {
     },
     { name: 'ports', summary: 'Check that the ports in ports.probe are free.', positionals: [{ name: 'name', values: Object.keys(ctx.config.ports?.probe ?? {}), rest: true, optional: true }] },
     { name: 'gate', summary: 'Run the gate alone, without a ticket.' },
+    { name: 'release', summary: 'With release.when "after-merge": release the finished tickets that have reached main.' },
     { name: 'summary', summary: 'What the last unattended run did.', options: [json] },
     { name: 'verify-main', summary: 'Run the afterRelease checks on main, in a worktree of their own, filing a ticket for a new failure.' },
     { name: 'status', summary: 'What each run is doing, in this checkout and its worktrees.', options: [json] },

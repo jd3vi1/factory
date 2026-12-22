@@ -49,6 +49,17 @@ describe.concurrent('plan approval', () => {
     expect(prompt).toContain('Approved plan');
   });
 
+  it('starts no planning the budget does not cover', async () => {
+    const r = make({ config: { budget: { perTicket: 1, assume: 2 } } });
+    const id = r.ticket(1);
+    r.plan({ [`${id}:plan`]: [plan] });
+    const run = await r.cli(['run', '--once']);
+    expect(run.status, run.out).toBe(3);
+    expect(run.out).toContain('per-ticket budget');
+    expect(run.out).not.toContain('Planning T-001');
+    expect(r.readTicket(id).agentUsage).toBeUndefined();
+  });
+
   it('is off by default', async () => {
     const r = make({ config: { plan: undefined } });
     const id = r.ticket(1);

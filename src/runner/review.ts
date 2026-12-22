@@ -12,6 +12,7 @@ import { painter, useColor } from '../style.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { moveTicket } from '../tickets/store.ts';
+import { diffPrint } from './approval.ts';
 import { runAside } from './aside.ts';
 import { recordUsage, type AgentRun } from './attempt.ts';
 import { agentSettings } from './branch.ts';
@@ -77,10 +78,12 @@ export async function reviewWork(ctx: Context, run: TicketRun, gate: string, rou
   };
 
   let reviewer: Agent;
+  let print: string;
   let attempt: AgentRun;
   try {
     reviewer = reviewerFor(ctx);
     ctx.log(`\n${p.bold(`Reviewing ${ticket.id}`)} ${p.dim(`(${reviewer.provider.name}, ${reviewer.model.id}, ${reviewer.effort} effort)`)}`);
+    print = diffPrint(ctx, run);
     attempt = await runAside(ctx, run, reviewer, {
       role: 'review', prompt: reviewPrompt(ctx, run, ticket, gate), schema: REVIEW_SCHEMA,
     });
@@ -96,7 +99,7 @@ export async function reviewWork(ctx: Context, run: TicketRun, gate: string, rou
   const notes = attempt.result?.handoff.trim() ?? '';
   const outcome = verdict === 'approve' ? 'Approved' : verdict === 'changes' ? 'Changes requested' : 'Review failed';
   recordUsage(ctx, run, reload(ctx, run.ticket)!, outcome, attempt, {}, {
-    agent: reviewer, role: 'review',
+    agent: reviewer, role: 'review', ...verdict === 'approve' ? { diff: print } : {},
     ...verdict === 'changes' && notes ? { reviewNotes: notes.split('\n').map((line) => line.replace(/^\s*[-*•]\s*/, '').trim()).filter(Boolean) } : {},
   });
   if (outcome === 'Review failed') return fail(attempt.failure ?? 'the reviewer returned no verdict');

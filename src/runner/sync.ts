@@ -2,6 +2,7 @@
 import type { Context } from '../context.ts';
 import { changedPaths, describeSync, isTicketEdit, syncMain, ticketCommitSubject } from '../git/branches.ts';
 import { painter, useColor } from '../style.ts';
+import { noteMain } from '../release/moves.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { loadTickets } from '../tickets/store.ts';
 
@@ -23,6 +24,7 @@ export function commitTicketEdits(ctx: Context): void {
   if (!changed.length) return;
   ctx.git('add', '--', ...changed);
   ctx.git('commit', '--quiet', '-m', ticketCommitSubject(ctx, changed));
+  noteMain(ctx);
   ctx.log(painter(useColor()).ok(`Committed ticket edits on ${ctx.config.git.main}: ${changed.join(', ')}.`));
 }
 
@@ -30,6 +32,7 @@ export function commitTicketEdits(ctx: Context): void {
 export function bringMainUpToDate(ctx: Context): void {
   const sync = syncMain(ctx);
   if (sync.action === 'stop') throw new Error(sync.message);
+  if (sync.action === 'fast-forward' || sync.action === 'merged') noteMain(ctx);
   const line = describeSync(ctx, sync);
   const p = painter(useColor());
   if (line) ctx.log(sync.action === 'offline' ? p.dim(line) : p.ok(line));

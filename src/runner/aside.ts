@@ -9,6 +9,7 @@ import type { Context } from '../context.ts';
 import { hold, SESSION_ENV } from '../budget/session.ts';
 import { withSnapshotWorktree } from '../git/snapshot.ts';
 import type { Agent } from '../providers/index.ts';
+import { movedByRunner } from '../release/moves.ts';
 import { estimateCost, type RunOutput } from '../providers/types.ts';
 import type { AgentAttempt } from '../usage/usage.ts';
 import { recordUsage, type AgentRun } from './attempt.ts';
@@ -19,7 +20,21 @@ import { reload, type TicketRun } from './types.ts';
 
 export type Station = { role: 'review' | 'plan'; prompt: string; schema: object };
 
-const refs = (ctx: Context) => ctx.git('for-each-ref', '--format=%(refname) %(objectname)');
+/**
+ * The refs this run relies on. Other runs move their own branches meanwhile, so only these are watched, and
+ * main may move when the runner moved it.
+ */
+function watchRefs(ctx: Context): () => boolean {
+  const main = `refs/heads/${ctx.config.git.main}`;
+  const at = () => [ctx.git('branch', '--show-current'), ctx.git('rev-parse', 'HEAD'), ctx.git('rev-parse', main)] as const;
+  const [branch, head, base] = at();
+  return () => {
+    const [now, tip, moved] = at();
+    // With main checked out, HEAD follows it.
+    const headKept = tip === head || (now === ctx.config.git.main && tip === moved);
+    return now === branch && headKept && (moved === base || movedByRunner(ctx, base));
+  };
+}
 
 /** One session of `agent` in `cwd`. The caller settles its record with `recordUsage`. */
 async function session(ctx: Context, run: TicketRun, agent: Agent, cwd: string, { role, prompt, schema }: Station): Promise<AgentRun> {
@@ -45,7 +60,7 @@ async function session(ctx: Context, run: TicketRun, agent: Agent, cwd: string, 
     ...open, pid: undefined, outcome: INTERRUPTED, stopReason, partial: true, seconds: awake(Math.round(sleptMs / 1000)),
   });
   const release = guardRecord(ctx, () => stopped('interrupted'));
-  const before = refs(ctx);
+  const refsKept = watchRefs(ctx);
   let output: RunOutput;
   try {
     output = await provider.run({
@@ -62,7 +77,7 @@ async function session(ctx: Context, run: TicketRun, agent: Agent, cwd: string, 
   }
   budget?.settle(output.cost ?? estimateCost(output.tokens, model.rates), output.launched);
   rememberLimits(ctx, provider.id, output);
-  if (refs(ctx) !== before) {
+  if (!refsKept()) {
     stopped('cli-error');
     throw new Error('the session moved a branch or a tag; check git log --all --oneline -5');
   }

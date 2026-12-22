@@ -121,7 +121,7 @@ export async function runAttempt(
 export function recordUsage(
   ctx: Context, run: TicketRun, ticket: Ticket, outcome: string, attempt: AgentRun, gate: GateRecord = {},
   /** For a station that is not the builder. */
-  { agent = run.agent, role, reviewNotes }: { agent?: TicketRun['agent']; role?: 'review' | 'plan'; reviewNotes?: string[] } = {},
+  { agent = run.agent, role, reviewNotes, diff }: { agent?: TicketRun['agent']; role?: 'review' | 'plan'; reviewNotes?: string[]; diff?: string } = {},
 ): void {
   const stopReason = stopReasonFor(outcome, {
     limit: Boolean(attempt.limit), needsHuman: outcome === 'Blocked' && (Boolean(attempt.result?.question) || waitingOnOwner(ticket) || Boolean(ticket.review?.length)),
@@ -129,6 +129,7 @@ export function recordUsage(
   writeRecord(ctx, ticket.file, {
     ...toRecord({ agent }, attempt, outcome, gate), stopReason,
     ...role ? { role } : {},
+    ...diff ? { diff } : {},
     ...reviewNotes?.length ? { reviewNotes: reviewNotes.map((note) => note.slice(0, 300)) } : {},
   });
   if (run.open === attempt) run.open = undefined;

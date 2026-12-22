@@ -74,6 +74,8 @@ export const attemptSchema = z.strictObject({
   role: z.enum(['draft', 'review', 'plan']).optional(),
   /** What a review asked to change, one point each. */
   reviewNotes: z.array(text).optional(),
+  /** A print of the diff an approving review read. */
+  diff: text.optional(),
   stopReason: z.enum(STOP_REASONS).optional(),
   /** Awake seconds the agent ran; time slept, agent and checks together, is apart. */
   seconds: count,

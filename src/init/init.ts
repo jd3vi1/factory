@@ -136,6 +136,7 @@ export function init(root: string, options: InitOptions = {}): InitReport {
   else if (detected.stacks.includes('node')) skip('package.json', 'no scripts to add');
 
   report.next = nextSteps(detected, settings);
+  if (!configured && detected.versionSource !== 'none') report.next.push(`After merging finished tickets into ${detected.mainBranch}, release them: ${settings.commands.tickets} release`);
   return report;
 }
 
@@ -169,6 +170,8 @@ function buildConfig(dir: string, detected: Detected, options: InitOptions, comm
     ...(Object.keys(paths).length ? { paths } : {}),
     ...(Object.keys(git).length ? { git } : {}),
     ...(detected.versionSource !== 'none' ? { version: { source: detected.versionSource } } : {}),
+    // init never writes merge mode, and unmerged branches would otherwise take the same version.
+    ...(detected.versionSource !== 'none' ? { release: { when: 'after-merge' } } : {}),
     ...(detected.install ? { install: detected.install } : {}),
     gate: detected.gate,
     ...(detected.quickCheck.length ? { quickCheck: detected.quickCheck.map(({ name, run }) => ({ name, run })) } : {}),

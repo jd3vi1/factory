@@ -99,6 +99,35 @@ describe.concurrent('review', () => {
     expect(r.git('log', '--oneline', 'main')).not.toContain('1.0.1');
   });
 
+  it('reviews before the owner is asked to approve', async () => {
+    const criteria = [{ checked: false, text: 'It is done.' }, { checked: false, text: 'The owner approved it.' }];
+    const r = make({ config: { paths: { log: undefined, logArchive: undefined } } });
+    const id = r.ticket(1, { criteria });
+    const ticket = JSON.stringify({ ...r.readTicket(id), status: 'in-progress', criteria: [{ checked: true, text: 'It is done.' }, criteria[1]] });
+    r.plan({
+      [id]: [{ status: 'blocked', write: { 'docs/tickets/T-001-sample.json': ticket, 'feature.txt': 'x' } }, { status: 'blocked', write: { 'feature.txt': 'y' } }],
+      [`${id}:review`]: [{ status: 'changes', handoff: 'Say y.' }, {}],
+    });
+    const run = await r.cli(['run', '--once']);
+    expect(run.status).toBe(1);
+    expect(run.out.indexOf('Review approved')).toBeGreaterThan(-1);
+    expect(run.out.indexOf('Review approved')).toBeLessThan(run.out.indexOf('needs your approval'));
+    expect(outcomes(r)).toEqual(['Blocked', 'Changes requested', 'Blocked', 'Approved']);
+  });
+
+  it('reviews a ticket that was closed by hand before committing it', async () => {
+    const r = make();
+    const id = r.ticket(1);
+    r.plan({ [id]: [{ write: { 'feature.txt': 'x' } }], [`${id}:review`]: [{ exit: 2 }, {}] });
+    expect((await r.cli(['run', '--once'])).status).toBe(1);
+    expect((await r.cli(['move', id, 'done', '1.0.1'])).status).toBe(0);
+    const run = await r.cli(['run', '--once']);
+    expect(run.status, run.out).toBe(0);
+    expect(run.out).not.toContain('Running T-001');
+    expect(outcomes(r)).toEqual(['Check passed', 'Review failed', 'Approved']);
+    expect(r.git('show', 'main:feature.txt')).toBe('x');
+  });
+
   it('is off by default', async () => {
     const r = make({ config: { review: undefined } });
     const id = r.ticket(1);

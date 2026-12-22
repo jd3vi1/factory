@@ -64,7 +64,7 @@ export function mainTicket(ctx: Context, ref: string, file: string): Ticket | un
 }
 
 /** A version file whose only change is its version is the runner's own edit. */
-function onlyVersion(ctx: Context, path: string, base: string, after: string | undefined): boolean {
+export function onlyVersion(ctx: Context, path: string, base: string, after: string | undefined): boolean {
   const before = showAt(ctx, base, path);
   if (before === undefined || after === undefined) return false;
   const source = versionSourceFor(path);

@@ -1,8 +1,8 @@
 /** Retries that continue the same session, and the quick check's own retry. */
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
 import { claude } from '../src/providers/claude.ts';
 import { codex } from '../src/providers/codex.ts';
 import { tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
@@ -57,10 +57,7 @@ describe.concurrent('retries', () => {
 describe('session flags', () => {
   // A stand-in CLI that records its arguments and reports a session id.
   const dir = mkdtempSync(join(tmpdir(), 'factory-cli-'));
-  // Named `codex` too, and first on the PATH: its limit reading spawns that name, not CODEX_BIN.
   const fake = join(dir, 'codex');
-  const path = process.env.PATH;
-  beforeAll(() => { process.env.PATH = `${dir}${delimiter}${path}`; });
   const argsFile = join(dir, 'args.json');
   writeFileSync(fake, `#!${process.execPath}
 if (process.argv[2] === 'app-server') process.exit(0);
@@ -75,7 +72,7 @@ console.log(JSON.stringify({ type: 'thread.started', thread_id: 't-1' }));
     const output = await provider.run({ cwd: dir, prompt: 'go', model: { id: 'm' }, effort: 'low', schemaPath, env: { ...process.env, CLAUDE_BIN: fake, CODEX_BIN: fake }, ...extra });
     return { output, args: JSON.parse(readFileSync(argsFile, 'utf8')) as string[] };
   };
-  afterAll(() => { process.env.PATH = path; rmSync(dir, { recursive: true, force: true }); });
+  afterAll(() => { rmSync(dir, { recursive: true, force: true }); });
 
   it('keeps and resumes a Claude session with the same flags', async () => {
     expect((await run(claude, {})).args).toContain('--no-session-persistence');

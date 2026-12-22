@@ -7,11 +7,10 @@ import { reviewerFor } from './review.ts';
 
 /** Settings whose value would change what a run does, which it cannot honour yet. */
 export function unavailable(ctx: Context): string[] {
-  const { gate, git, release, review, version } = ctx.config;
+  const { gate, git, review, version } = ctx.config;
   const problems: string[] = [];
   if (!gate.length) problems.push('"gate" is empty, so nothing would check the work. Add at least one step, e.g. { "name": "test", "run": ["npm", "test"] }.');
   if (git.mode === 'pr' && !hasRemote(ctx)) problems.push(`git.mode is "pr" but there is no "${git.remote}" remote. Add one, or set git.mode to "local".`);
-  if (release.when !== 'in-run') problems.push(`release.when "${release.when}" is not available yet. Use "in-run".`);
   if (review.enabled) {
     try {
       reviewerFor(ctx);
@@ -27,11 +26,6 @@ export function unavailable(ctx: Context): string[] {
     }
   }
   return problems;
-}
-
-/** Settings a run ignores, safely: the outcome is the same, only later or less parallel. */
-export function ignoredSettings(ctx: Context): string[] {
-  return ctx.config.ports?.perRun ? ['ports.perRun is not available yet; runs use ports.probe.'] : [];
 }
 
 export function assertRunnable(ctx: Context): void {
