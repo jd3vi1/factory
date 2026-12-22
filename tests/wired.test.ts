@@ -96,8 +96,8 @@ describe.concurrent('during a run', () => {
     expect(run.status, run.out).toBe(0);
     expect(r.read('env.txt')).toBe('1');
     const status = await r.cli(['status', '--json']);
-    expect(JSON.parse(status.stdout)).toMatchObject([{ ticket: id, phase: 'finished', provider: 'stub', alive: false, resume: expect.stringContaining('factory run T-001') }]);
-    expect((await r.cli(['status'])).out).toContain('T-001  dead · finished');
+    expect(JSON.parse(status.stdout)).toMatchObject([{ ticket: id, phase: 'finished', provider: 'stub', state: 'finished' }]);
+    expect((await r.cli(['status'])).out).toContain('T-001  finished · ');
   });
 
   it('suggests nothing from one run, and closes a ticket without a version', async () => {

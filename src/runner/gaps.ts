@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Context } from '../context.ts';
-import { logEntryUnfinished, logSettings } from '../release/log.ts';
+import { isNewestEntry, logEntryUnfinished, logSettings } from '../release/log.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { currentVersion } from './prepare.ts';
 import { nextPatch } from '../release/versionSources.ts';
@@ -28,8 +28,11 @@ export function releaseGaps(ctx: Context, ticket: Ticket | undefined, baseVersio
     if (ticket?.status === status.done && ticket.version !== version) gaps.push(`the ticket is done as ${ticket.version}, not ${version}`);
   }
   const log = logSettings(ctx.config);
-  if (log && existsSync(join(ctx.root, log.path)) && logEntryUnfinished(log, readFileSync(join(ctx.root, log.path), 'utf8'))) {
-    gaps.push(`the ${log.path} log entry still has TODO lines`);
+  if (log && existsSync(join(ctx.root, log.path))) {
+    const progress = readFileSync(join(ctx.root, log.path), 'utf8');
+    const key = version ?? ticket?.id;
+    if (logEntryUnfinished(log, progress)) gaps.push(`the ${log.path} log entry still has TODO lines`);
+    else if (key !== undefined && !isNewestEntry(log, progress, key)) gaps.push(`the newest entry in ${log.path} must be "### ${key} — …", at the top of "## ${log.heading}"`);
   }
   return gaps;
 }

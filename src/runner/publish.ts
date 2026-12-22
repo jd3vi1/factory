@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Context } from '../context.ts';
 import { findExecutable } from '../init/system.ts';
 import { mainRef } from '../git/branches.ts';
-import { logSettings } from '../release/log.ts';
+import { logEntryFor, logSettings } from '../release/log.ts';
 import { publish, type Command } from '../release/modes.ts';
 import { painter, useColor } from '../style.ts';
 import { releaseTag } from './branch.ts';
@@ -55,11 +55,7 @@ function ghCommand(ctx: Context): Command | undefined {
 function logEntry(ctx: Context, version: string | undefined, id: string): string | undefined {
   const log = logSettings(ctx.config);
   if (!log || !existsSync(join(ctx.root, log.path))) return undefined;
-  const text = readFileSync(join(ctx.root, log.path), 'utf8');
-  const start = text.indexOf(`\n### ${version ?? id} `);
-  if (start < 0) return undefined;
-  const end = text.indexOf('\n### ', start + 1);
-  return text.slice(start, end < 0 ? undefined : end).trim();
+  return logEntryFor(log, readFileSync(join(ctx.root, log.path), 'utf8'), version ?? id);
 }
 
 export async function publishTicket(ctx: Context, run: TicketRun, { inWorktree }: { inWorktree: boolean }): Promise<void> {
