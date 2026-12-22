@@ -80,3 +80,26 @@ describe.concurrent('a question from the agent', () => {
     expect((await r.cli(['next'])).out).toContain('Nothing in progress or ready');
   });
 });
+
+describe.concurrent('owner approval', () => {
+  const criteria = [{ checked: false, text: 'It is done.' }, { checked: false, text: 'The owner approved it.' }];
+  const built = JSON.stringify({ criteria: [{ checked: true, text: 'It is done.' }, criteria[1]] });
+
+  it('runs the gate before asking, so a failure goes to the agent first', async () => {
+    const r = make({ config: { paths: { log: undefined, logArchive: undefined } } });
+    const id = r.ticket(1, { criteria });
+    const ticket = JSON.stringify({ ...r.readTicket(id), status: 'in-progress', ...JSON.parse(built) as object });
+    const file = 'docs/tickets/T-001-sample.json';
+    r.plan({ [id]: [{ status: 'blocked', write: { [file]: ticket, 'bad.txt': 'x' } }, { status: 'blocked', remove: ['bad.txt'], write: { 'ok.txt': 'ok' } }] });
+    const run = await r.cli(['run', '--once']);
+    expect(run.status).toBe(1);
+    expect(run.out).toContain('Gate failed at check');
+    expect(run.out).toContain('needs your approval');
+    expect(run.out.indexOf('Gate passed')).toBeLessThan(run.out.indexOf('needs your approval'));
+    expect(r.readTicket(id).status).toBe('in-progress');
+    expect((await r.cli(['approve', id])).status).toBe(0);
+    const done = await r.cli(['run', '--once']);
+    expect(done.status, done.out).toBe(0);
+    expect(r.git('show', 'main:ok.txt')).toBe('ok');
+  });
+});

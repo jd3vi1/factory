@@ -12,6 +12,7 @@ import { recordUsage, runAttempt } from './attempt.ts';
 import { LaunchError } from './errors.ts';
 import { releaseGaps } from './gaps.ts';
 import { gateSummary, gateTicket, quickCheckTicket } from './gate.ts';
+import type { GateResult } from '../gate/types.ts';
 import { limitHint } from './handoff.ts';
 import { askOwner, confirmRerun } from './owner.ts';
 import { reload, type TicketRun } from './types.ts';
@@ -35,11 +36,31 @@ function hasWork(ctx: Context, run: TicketRun): boolean {
   return [...committed, ...uncommitted].some((path) => !own.has(path) && !isTicketEdit(ctx, path));
 }
 
-/** Nothing for an agent to do while only the owner's approval is open: ask before spending a run. */
-async function settleOwner(ctx: Context, run: TicketRun): Promise<void> {
-  const p = painter(useColor());
+/**
+ * When approval is all that is open, run the gate first so approving is the last step. Undefined when the gate
+ * has nothing to say yet: something else is open, or nothing was built.
+ */
+function gateBeforeApproval(ctx: Context, run: TicketRun, version: string | undefined): GateResult | undefined {
   const ticket = reload(ctx, run.ticket)!;
-  if (!waitingOnOwner(ticket)) return;
+  if (!waitingOnOwner(ticket) || !hasWork(ctx, run) || releaseGaps(ctx, ticket, run.base, false).length) return undefined;
+  const outcome = gateTicket(ctx, run, ticket, version);
+  if (outcome.ok) {
+    moveTicket(ctx, ticket, vocabulary(ctx.config).status.inProgress);
+    writeBoard(ctx);
+  }
+  return outcome;
+}
+
+/**
+ * Nothing for an agent to do while only the owner's approval is open: ask before spending a run. Returns a gate
+ * failure for the agent, or `approved` when the gate passed and the owner approved, so only closing is left.
+ */
+async function settleOwner(ctx: Context, run: TicketRun, version: string | undefined): Promise<{ feedback?: string; approved?: boolean }> {
+  const p = painter(useColor());
+  if (!waitingOnOwner(reload(ctx, run.ticket)!)) return {};
+  const gate = gateBeforeApproval(ctx, run, version);
+  if (gate && !gate.ok) return { feedback: gate.excerpt };
+  const ticket = reload(ctx, run.ticket)!;
   const answer = await askOwner(ctx, ticket);
   if (answer === 'wait') {
     throw new Error(`${ticket.id} is waiting on your approval. Nothing was run. Resume with ${ctx.commands.run} --once after approving (${ctx.commands.tickets} approve ${ticket.id}), or ask for changes with ${ctx.commands.tickets} changes ${ticket.id} "<what to change>".`);
@@ -49,6 +70,7 @@ async function settleOwner(ctx: Context, run: TicketRun): Promise<void> {
     ctx.log(p.ok(`${p.bold(ticket.id)} approved.`));
   }
   writeBoard(ctx);
+  return { approved: answer === 'approve' && gate !== undefined };
 }
 
 /** Changes the owner asked for go to the agent first, with the instruction to hand the files back for review. */
@@ -78,8 +100,13 @@ export async function buildTicket(
 ): Promise<void> {
   const { status } = vocabulary(ctx.config);
   const id = run.ticket.id;
-  await settleOwner(ctx, run);
-  feedback = ownerChanges(ctx, run) ?? feedback;
+  const owner = await settleOwner(ctx, run, version);
+  if (owner.approved) {
+    moveTicket(ctx, reload(ctx, run.ticket)!, status.done, version);
+    writeBoard(ctx);
+    return;
+  }
+  feedback = ownerChanges(ctx, run) ?? owner.feedback ?? feedback;
 
   // Everything is ticked, recorded and written: go straight to the gate. A failure then goes to the agent.
   const current = reload(ctx, run.ticket)!;
@@ -111,6 +138,15 @@ export async function buildTicket(
       if (!retry) throw new Error(`Stopped at ${id} (${failure}). Its work is kept on ${run.branch}; rerun from there with ${ctx.commands.run} to carry on.`);
       feedback = `Your previous run on ${id} ${why} (${failure}), possibly mid-command. Your edits are still in the working tree. Start from \`git status\` and \`git diff\`, check what the cut-off command completed, and run long checks with less work (focused files) and visible progress.`;
       ctx.log(painter(useColor()).fail(`${id} ${failure}; retrying with the work so far.`));
+      continue;
+    }
+    // Blocked on the owner's approval alone: the gate runs now, and its failure is the agent's to fix.
+    const approval = !failure && result?.status === 'blocked' && !result.question ? gateBeforeApproval(ctx, run, version) : undefined;
+    if (approval && !approval.ok) {
+      recordUsage(ctx, run, run.ticket, 'Check failed', attempt, { gateSeconds: approval.seconds, gateFailure: gateSummary(approval) });
+      if (!retry) throw new Error(`${id} failed the gate (${gateSummary(approval)}). Rerun from ${run.branch} with ${ctx.commands.run} to retry.\n${approval.excerpt}`);
+      feedback = approval.excerpt;
+      ctx.log(`Retrying ${id} with the gate failure.`);
       continue;
     }
     if (failure || result?.status !== 'ready') {
