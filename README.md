@@ -32,7 +32,13 @@ In a Node project, call it the way `init` printed (for example `npx factory`). M
 5. Checks that every criterion is ticked, runs your `quickCheck` commands if you set any, then your `gate` commands. On failure the agent gets one more try with the output.
 6. Commits, and releases according to `git.mode`. In `pr` and `local` mode the queue leaves a finished ticket alone until it reaches main.
 
-`--parallel <n>` runs several tickets at once, each in its own worktree ([details](docs/settings.md#running-tickets-side-by-side)).
+`--parallel <n>` runs several tickets at once, each in its own worktree ([details](docs/parallel.md)):
+
+```sh
+factory run --parallel 3                  # the queue, three at a time
+factory run T-004,T-007 --parallel 2      # just these two
+factory release                           # with release.when "after-merge", once they are merged
+```
 
 A run that cannot finish stops, keeps the work on the ticket's branch and says what to do. `--once` stops after one ticket; without it the queue carries on.
 

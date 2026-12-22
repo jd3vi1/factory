@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import type { Context } from '../context.ts';
 import { CONFIG_FILE } from '../config/defaults.ts';
 import { isBasedOn, mainRef } from '../git/branches.ts';
+import { agentFor } from '../providers/index.ts';
 import { ensureBatchWorktree, gitIn, removeWorktree, worktreeDir } from '../git/worktree.ts';
 import type { Lock } from '../lock/lock.ts';
 import { LOCKS_ENV, lockTicket, Taken, withReleaseLock } from '../lock/runner.ts';
@@ -19,8 +20,10 @@ import { isClosed, matchesEpic, stuckReason } from '../tickets/queue.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { loadTickets, parseTicket, readTicket, ticketPath } from '../tickets/store.ts';
 import { WORKTREE_ENV } from './batch.ts';
+import { agentSettings } from './branch.ts';
 import { Interrupted } from './errors.ts';
 import { ensureIgnored } from './ignore.ts';
+import { resetTime } from './limits.ts';
 import { CLI_PATH } from './reload.ts';
 import { takePorts, type RunPorts } from './run-ports.ts';
 import { logSkip, pendingReleases, withBranchRecords } from './select.ts';
@@ -31,6 +34,8 @@ import { branchInWorktree, installOnce, lines } from './worktree-ticket.ts';
 /** Set on a parallel child, which then ends with one line saying why it stopped. */
 export const PARALLEL_ENV = 'FACTORY_PARALLEL';
 export const STOPPED_MARK = 'factory-stopped: ';
+/** Printed before it when the reason is a usage limit: the agent, then the reset in epoch seconds if known. */
+export const LIMITED_MARK = 'factory-limited: ';
 
 /** How long children get to stop after Ctrl-C before they are killed. */
 const STOP_GRACE_MS = 15_000;
@@ -137,6 +142,21 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
     child.once('close', () => children.delete(child));
   };
 
+  // Agents that ran out of usage, until their reset in epoch seconds (null: not known, so for the whole run).
+  const limited = new Map<string, number | null>();
+  const agentOf = (ticket: Ticket) => {
+    const branch = Object.keys(ctx.providers).find((provider) => git('branch', '--list', `${provider}/${ticket.id}`));
+    return agentFor(agentSettings(ctx), ticket.recommended, choice, branch).provider.id;
+  };
+  /** Why no ticket should start on this ticket's agent now. */
+  const outOfUsage = (ticket: Ticket) => {
+    if (!limited.size) return undefined;
+    const agent = agentOf(ticket);
+    const until = limited.get(agent);
+    if (until === undefined || (until !== null && until * 1000 <= Date.now())) return undefined;
+    return `${agent} is out of usage${until === null ? '' : ` until ${resetTime(until)}`}`;
+  };
+
   async function runOne(ticket: Ticket): Promise<Outcome> {
     const { id } = ticket;
     const say = (line: string) => ctx.log(`${p.dim(`[${id}]`)} ${line}`);
@@ -169,7 +189,10 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
       let why = '';
       const code = await lines(child, (line) => {
         if (line.startsWith(STOPPED_MARK)) why = line.slice(STOPPED_MARK.length);
-        else say(line);
+        else if (line.startsWith(LIMITED_MARK)) {
+          const [agent, resetsAt] = line.slice(LIMITED_MARK.length).split(' ');
+          limited.set(agent!, Number(resetsAt) || null);
+        } else say(line);
       });
       keepRecords(ctx, dir, id);
       const kept = `; ${dir} is kept on ${branch}`;
@@ -213,7 +236,7 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
     for (;;) {
       for (const ticket of [...pending]) {
         if (interrupted || running.size >= limit) break;
-        if ((ticket.dependsOn ?? []).some((id) => !landed(id))) continue;
+        if ((ticket.dependsOn ?? []).some((id) => !landed(id)) || outOfUsage(ticket)) continue;
         pending.splice(pending.indexOf(ticket), 1);
         running.set(ticket.id, runOne(ticket).then((outcome) => {
           outcomes.set(ticket.id, outcome);
@@ -229,7 +252,8 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
   }
   for (const ticket of pending) {
     const waits = (ticket.dependsOn ?? []).filter((id) => !landed(id));
-    outcomes.set(ticket.id, { state: 'not run', detail: interrupted ? 'stopped before its turn' : `waits on ${waits.join(', ')}, which did not reach ${mainBranch}` });
+    const why = waits.length ? `waits on ${waits.join(', ')}, which did not reach ${mainBranch}` : outOfUsage(ticket);
+    outcomes.set(ticket.id, { state: 'not run', detail: interrupted ? 'stopped before its turn' : why ?? 'was not started' });
   }
 
   if (!outcomes.size) {

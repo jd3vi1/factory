@@ -25,6 +25,7 @@ export type DoctorTicket = {
   dependsOn?: string[];
   criteria?: { text: string }[];
   recommended?: { agent: string };
+  unreleased?: boolean;
 };
 
 export type DoctorStep = { name?: string; run: string[] } | string[];
@@ -114,14 +115,21 @@ export function doctor<C extends DoctorConfig, T extends DoctorTicket>(
         'No id means two tickets across branches and worktrees', 'Renumber the newer ticket on its branch before merging');
     }
 
+    // With release.when "after-merge" the board is written by `factory release`, so until then it is behind.
+    const waiting = config.release?.when === 'after-merge' ? tickets.filter((ticket) => ticket.unreleased && closed.has(ticket.status)).map((ticket) => ticket.id) : [];
+    if (waiting.length) {
+      add('unreleased', 'warning', undefined, `${waiting.length} merged ${waiting.length === 1 ? 'ticket waits' : 'tickets wait'} for ${run} release (${waiting.join(', ')})`);
+    }
+
     const expected = deps.renderBoard(tickets, config);
     let stale = readText(join(dir, config.paths.board)) !== expected;
-    if (stale && options.fix) {
+    if (stale && options.fix && !waiting.length) {
       mkdirSync(dirname(join(dir, config.paths.board)), { recursive: true });
       writeFileSync(join(dir, config.paths.board), expected);
       stale = false;
     }
-    add('board', 'error', stale ? `${config.paths.board} is out of date` : undefined, 'The board is current', `${run} (or ${doctorFix})`);
+    add('board', 'error', stale && !waiting.length ? `${config.paths.board} is out of date` : undefined,
+      stale ? `The board is written by ${run} release` : 'The board is current', `${run} (or ${doctorFix})`);
 
     const unrecommended = open.filter((ticket) => !ticket.recommended).map((ticket) => ticket.id);
     add('recommendations', 'error', unrecommended.length ? `Open tickets with no recommended agent: ${unrecommended.join(', ')}` : undefined,

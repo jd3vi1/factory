@@ -96,9 +96,12 @@ function releaseOne(ctx: Context, ticket: Ticket): string {
 /** A release that stopped between its commit and its tag gets the tag now. */
 function repairTag(ctx: Context): void {
   const { source } = ctx.config.version;
-  if (source === 'none' || !ctx.git('log', '-1', '--format=%(trailers:key=' + TRAILER + ')', 'HEAD')) return;
-  const tag = releaseTag(ctx, versionSourceFor(source).read(ctx.gitRaw('show', `HEAD:${source}`)));
-  if (!ctx.git('tag', '--list', tag)) ctx.git('tag', tag);
+  if (source === 'none') return;
+  // The newest release commit, which other work may have been merged on top of since.
+  const commit = ctx.git('log', '-1', '--first-parent', `--grep=^${TRAILER}: `, '--format=%H', 'HEAD');
+  if (!commit) return;
+  const tag = releaseTag(ctx, versionSourceFor(source).read(ctx.gitRaw('show', `${commit}:${source}`)));
+  if (!ctx.git('tag', '--list', tag)) ctx.git('tag', tag, commit);
 }
 
 /** Release commits the remote lacks go up with their tags, when this project's runner pushes at all. */
@@ -119,7 +122,9 @@ function push(ctx: Context): void {
   ctx.log(painter(useColor()).ok(`Pushed ${mainBranch}${tags.length ? ` and ${tags.join(', ')}` : ''} to ${remote}.`));
 }
 
-export async function releaseMerged(ctx: Context): Promise<void> {
+/** Returns how many tickets were released. */
+export async function releaseMerged(ctx: Context): Promise<number> {
+  let released = 0;
   const p = painter(useColor());
   const { main: mainBranch } = ctx.config.git;
   await withReleaseLock(ctx, () => {
@@ -137,7 +142,10 @@ export async function releaseMerged(ctx: Context): Promise<void> {
       if (there.git('status', '--porcelain', '--untracked-files=no')) commitTicketEdits(there);
       repairTag(there);
       const tickets = pending(there);
-      for (const ticket of tickets) ctx.log(p.ok(releaseOne(there, ticket)));
+      for (const ticket of tickets) {
+        ctx.log(p.ok(releaseOne(there, ticket)));
+        released++;
+      }
       if (!tickets.length) ctx.log(`Nothing to release: no finished ticket in ${mainBranch} is waiting.`);
       push(there);
     } finally {
@@ -150,4 +158,5 @@ export async function releaseMerged(ctx: Context): Promise<void> {
       }
     }
   });
+  return released;
 }
