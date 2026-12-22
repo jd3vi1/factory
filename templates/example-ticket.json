@@ -1,0 +1,16 @@
+{
+  "id": "{{prefix}}-001",
+  "title": "Try the factory: add a CONTRIBUTING file",
+  "type": "chore",
+  "status": "ready",
+  "priority": "P3",
+  "epic": "Getting started",
+  "created": "{{created}}",
+  "what": "A small first ticket that exercises the whole loop. Write a short CONTRIBUTING.md that tells a new person how to set the project up, run its checks and file a ticket. If the file already exists, add only what is missing.",
+  "criteria": [
+    { "checked": false, "text": "CONTRIBUTING.md says how to install dependencies and run the checks, using commands that exist in this repository." },
+    { "checked": false, "text": "It says where tickets live and how to create one." },
+    { "checked": false, "text": "It fits on one screen." }
+  ],
+  "verify": ["Run each command the file names, except ones that publish or delete anything."]
+}
