@@ -20,6 +20,10 @@ export type Step = {
   handoff?: string;
   /** Leave the criteria unticked. */
   noTick?: boolean;
+  /** Write the FACTORY_PORT_* variables to this file. */
+  writePorts?: string;
+  /** Wait this long, in milliseconds, after writing. */
+  sleep?: number;
   /** Never finish. */
   hang?: boolean;
   /** Write FACTORY_RUN, as the agent sees it, to this file. */

@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { findRoot, parseConfig } from '../config/load.ts';
 import { createContext, openProject, type Context } from '../context.ts';
 import { runGate } from '../gate/run.ts';
+import { releaseMerged } from '../release/after-merge.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
 import { painter, useColor } from '../style.ts';
 import { probePorts } from '../verify/ports.ts';
@@ -81,6 +82,10 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
   }
   if (command?.name === 'ports') return probePorts(ctx, args);
   if (command?.name === 'gate') return gateCommand(ctx);
+  if (command?.name === 'release') {
+    await releaseMerged(ctx);
+    return 0;
+  }
   if (command?.name === 'status') return showStatus(ctx, values.json === true);
   if (command && command.name !== 'show' && args.length < required(command)) {
     console.error(painter(useColor()).fail(`Missing arguments for ${command.name}.`));

@@ -50,6 +50,7 @@ describe('init', () => {
       verify: { commands: { vitest: { run: ['pnpm', 'exec', 'vitest', 'run'] } } },
     });
     expect(config.git).toBeUndefined();
+    expect(config.release).toEqual({ when: 'after-merge' });
     expect(read(root, 'AGENTS.md')).toContain('`pnpm verify:focused <kind> <files>`');
     expect(report.next[0]).toBe('pnpm add --save-dev github:jd3vi1/factory');
   });

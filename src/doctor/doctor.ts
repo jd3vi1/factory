@@ -35,6 +35,8 @@ export type DoctorConfig = {
   quickCheck?: DoctorStep[];
   ports?: { reserved?: number[]; probe?: Record<string, number>; perRun?: { base: number; size: number } };
   agents?: { default?: string };
+  version?: { source: string };
+  release?: { when: 'in-run' | 'after-merge' };
   commands?: Partial<Settings['commands']>;
 };
 
@@ -144,6 +146,10 @@ export function doctor<C extends DoctorConfig, T extends DoctorTicket>(
   }
 
   gitChecks(dir, config, deps, inRepo, add);
+
+  const clash = config.git.mode !== 'merge' && config.release?.when === 'in-run' && (config.version?.source ?? 'none') !== 'none';
+  add('release', 'warning', clash ? `With git.mode "${config.git.mode}" and releases made during the run, two unmerged branches take the same version` : undefined,
+    'Releases cannot collide', `Set "release": { "when": "after-merge" } and run ${settings.commands.tickets} release after merging`);
 
   const clashes = portClashes(config.ports);
   add('ports', 'error', clashes.length ? clashes.join('; ') : undefined, 'Ports do not clash', 'Change "ports" in factory.config.json');

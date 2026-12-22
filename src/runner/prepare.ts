@@ -5,6 +5,7 @@ import type { Context } from '../context.ts';
 import { isBasedOn } from '../git/branches.ts';
 import { archiveLog, logSettings, openLogEntry } from '../release/log.ts';
 import { nextPatch, versionSourceFor } from '../release/versionSources.ts';
+import { releasesInRun } from '../release/when.ts';
 import { RESULT_SCHEMA } from '../providers/types.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
@@ -14,11 +15,12 @@ import type { TicketRun } from './types.ts';
 /** The version the checkout is at, or undefined in a project without versions. */
 export function currentVersion(ctx: Context): string | undefined {
   const { source } = ctx.config.version;
-  return source === 'none' ? undefined : versionSourceFor(source).read(readFileSync(join(ctx.root, source), 'utf8'));
+  return source === 'none' || !releasesInRun(ctx.config) ? undefined : versionSourceFor(source).read(readFileSync(join(ctx.root, source), 'utf8'));
 }
 
 /** Bump the version past main's, open the ticket's log entry and archive old entries. Safe to repeat. */
 export function prepareRelease(ctx: Context, ticket: Ticket, baseVersion: string | undefined): string | undefined {
+  if (!releasesInRun(ctx.config)) return undefined;
   const { source } = ctx.config.version;
   let version = currentVersion(ctx);
   if (baseVersion !== undefined && version === baseVersion) {

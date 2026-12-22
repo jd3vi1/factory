@@ -71,6 +71,10 @@ function buildSchema(ctx: Context) {
     /** Changes the owner asked for after reviewing, read by the next run. */
     changes: text.optional(),
     agentUsage: z.array(attemptSchema).optional(),
+    /** `release.when: after-merge`: finished, and waiting for `factory release` once it is in main. */
+    unreleased: z.boolean().optional(),
+    /** `release.when: after-merge`: what the release log will say, written by the run. */
+    logText: z.strictObject({ built: text, checked: text }).optional(),
   });
 }
 

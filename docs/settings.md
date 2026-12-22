@@ -21,8 +21,18 @@
 | `agents.default`, `maxMinutes`, `idleMinutes` | `claude`, `45`, `10` | Which agent, and when to stop one |
 | `agents.claudeTools`, `codexClientName` | a lean tool set, `factory_runner` | |
 | `release.requireCriteria` | `true` | Refuse to release with an unchecked criterion |
+| `release.when` | `in-run` | `after-merge`: a run bumps, logs and tags nothing; `factory release` does, once the work is in main (below) |
+| `release.lockWaitMinutes` | `60` | How long a run or `factory release` waits for another release before giving up |
 | `prompt.rules` | built in | Paragraphs that open every prompt. `{ticketId}`, `{guide}`, `{version}`, `{logPath}`, `{reservedPorts}`, `{tickets}`, `{run}`, `{verify}` and `{port:<name>}` are filled in |
 
-Not available yet: `release.when: "after-merge"`, `protected` other than the default (and the default is not enforced), `review` and `plan.approval` stop a run with a message. `ports.perRun` is ignored with a warning.
+Not available yet: `protected` other than the default (and the default is not enforced), `review` and `plan.approval` stop a run with a message. `ports.perRun` is ignored with a warning.
 
 Test reports: `vitest-json` adds its own flags; `junit` adds a flag to pytest and otherwise reads `reportFile`; `plain` (the default) uses the exit status. `rerunTimeouts` runs the files that only timed out once more.
+
+## Releasing after the merge
+
+With releases made during the run, two branches that are not merged yet both take the next version. In `pr` and `local` mode set `release.when` to `after-merge` (`init` does, when there is a version source; `doctor` recommends it):
+
+- A run leaves the version, the log, the tags and the board alone. It writes what it built and checked into the ticket (`logText`), marks it `unreleased`, and puts the same text in the pull request.
+- After merging (merge commit, squash or rebase), run `factory release`. For every ticket that is finished in main and not released, oldest arrival first, it bumps the patch version, writes the log entry, closes the ticket with the version, commits and tags. With no version source or log it only closes tickets. Running it again changes nothing.
+- It pushes main and the tags only when `git.push` is `true` and `git.mode` is `merge` or `pr`. A protected main will refuse that push; the message gives the command to retry. `local` mode never pushes.

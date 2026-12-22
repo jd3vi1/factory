@@ -121,6 +121,7 @@ export function factoryCli(ctx: Context): Cli {
     },
     { name: 'ports', summary: 'Check that the ports in ports.probe are free.', positionals: [{ name: 'name', values: Object.keys(ctx.config.ports?.probe ?? {}), rest: true, optional: true }] },
     { name: 'gate', summary: 'Run the gate alone, without a ticket.' },
+    { name: 'release', summary: 'With release.when "after-merge": release the finished tickets that have reached main.' },
     { name: 'status', summary: 'What each run is doing, in this checkout and its worktrees.', options: [json] },
     {
       name: 'init', summary: 'Set up this folder. It only adds, and asks nothing.',

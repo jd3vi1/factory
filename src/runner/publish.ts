@@ -1,13 +1,16 @@
 /** Commit the finished ticket on its branch, merge it into main, tag it and push. */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Context } from '../context.ts';
 import { findExecutable } from '../init/system.ts';
 import { mainRef } from '../git/branches.ts';
 import { logEntryFor, logSettings } from '../release/log.ts';
 import { publish, type Command } from '../release/modes.ts';
+import { noteMain } from '../release/moves.ts';
+import { releasesInRun } from '../release/when.ts';
 import { painter, useColor } from '../style.ts';
+import type { Ticket } from '../tickets/schema.ts';
 import { releaseTag } from './branch.ts';
 import { assertRefs } from './build.ts';
 import { releaseGaps } from './gaps.ts';
@@ -23,7 +26,16 @@ function subject(ctx: Context, run: TicketRun): string {
 export function commitTicket(ctx: Context, run: TicketRun): void {
   assertRefs(ctx, run);
   ctx.git('add', '-A');
+  if (!releasesInRun(ctx.config)) keepBaseBoard(ctx, run.base.sha);
   ctx.git('commit', '--quiet', '-m', subject(ctx, run));
+}
+
+/** Branches that all regenerate the board would conflict on it; `factory release` writes it on main instead. */
+export function keepBaseBoard(ctx: Context, base: string): void {
+  const { board } = ctx.config.paths;
+  ctx.git('reset', '--quiet', base, '--', board);
+  if (ctx.git('ls-files', '--', board)) ctx.git('checkout', '--', board);
+  else rmSync(join(ctx.root, board), { force: true });
 }
 
 /** A ticket closed already: publish its commit, or gate and commit one that was closed by hand. */
@@ -53,6 +65,10 @@ function ghCommand(ctx: Context): Command | undefined {
 
 /** The ticket's own entry, for a pull request's description. */
 function logEntry(ctx: Context, version: string | undefined, id: string): string | undefined {
+  if (!releasesInRun(ctx.config)) {
+    const text = reload(ctx, { id } as Ticket)?.logText;
+    return text && `- Built: ${text.built}\n- Checked: ${text.checked}`;
+  }
   const log = logSettings(ctx.config);
   if (!log || !existsSync(join(ctx.root, log.path))) return undefined;
   return logEntryFor(log, readFileSync(join(ctx.root, log.path), 'utf8'), version ?? id);
@@ -75,6 +91,7 @@ export async function publishTicket(ctx: Context, run: TicketRun, { inWorktree }
     gateSummary: `Passed: ${ctx.config.gate.map(({ name }) => name).join(', ')}`,
     logText: logEntry(ctx, version, ticket.id),
   });
+  if (result.merged) noteMain(ctx);
   ctx.log(painter(useColor()).ok(result.message));
   // The finished branch waits for a person, so the next ticket starts from main.
   if (mode !== 'merge' && !inWorktree && git('branch', '--show-current') !== mainBranch) git('switch', '--quiet', mainBranch);

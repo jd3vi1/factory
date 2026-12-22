@@ -42,7 +42,9 @@ A run that cannot finish stops, keeps the work on the ticket's branch and says w
 | `pr` | Pushes the ticket branch and opens a pull request |
 | `merge` | Merges into main, tags the version and pushes |
 
-Merging into main and pushing to it happen only when `git.mode` is `merge`. Set `git.push` to `false` to merge without pushing. `init` never chooses `merge`.
+A run merges into main only when `git.mode` is `merge`. Set `git.push` to `false` to merge without pushing. `init` never chooses `merge`.
+
+In `pr` and `local` mode, release after merging instead (`release.when: "after-merge"`, then `factory release`), so that two open branches never claim one version. See [docs/settings.md](docs/settings.md#releasing-after-the-merge).
 
 ## Commands
 
@@ -64,6 +66,7 @@ Merging into main and pushing to it happen only when `git.mode` is `merge`. Set 
 | `factory verify` | One focused check, with its full log kept |
 | `factory ports` | Check that probe ports are free |
 | `factory gate` | Run the gate alone |
+| `factory release` | Release finished tickets that have reached main |
 | `factory status` | What each run is doing |
 | `factory init` | Set up a repository |
 | `factory upgrade` | Refresh the managed guide blocks |
