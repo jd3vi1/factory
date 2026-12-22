@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { runJsonLines } from './process.ts';
-import { parseResult, type Provider, type RunOutput } from './types.ts';
+import { parseData, parseResult, type Provider, type RunOutput } from './types.ts';
 
 const count = z.number().int().nonnegative();
 const usage = z.object({
@@ -40,6 +40,7 @@ export const agy: Provider = {
     let commands = 0;
     let tokens: RunOutput['tokens'] = null;
     let result: RunOutput['result'];
+    let data: unknown;
     let reportedFailure: string | undefined;
     const { launched, failure } = await runJsonLines('agy', [
       '--no-server', '--sandbox', '--mode', 'auto', '--disable-slash-commands',
@@ -58,9 +59,11 @@ export const agy: Provider = {
       if (!parsed.success) return;
       const final = parsed.data;
       tokens = readTokens(final.usage);
-      if (final.status === 'SUCCESS') result = parseResult(final.structured_output) ?? parseResult(final.response);
-      else reportedFailure = final.error || `Antigravity finished with status ${final.status}`;
+      if (final.status === 'SUCCESS') {
+        data = parseData(final.structured_output) ?? parseData(final.response);
+        result = parseResult(final.structured_output) ?? parseResult(final.response);
+      } else reportedFailure = final.error || `Antigravity finished with status ${final.status}`;
     }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
-    return { launched, failure: /^(timed out|stalled)/.test(failure ?? '') ? failure : reportedFailure ?? failure, result, tokens, commands };
+    return { launched, failure: /^(timed out|stalled)/.test(failure ?? '') ? failure : reportedFailure ?? failure, result, data, tokens, commands };
   },
 };

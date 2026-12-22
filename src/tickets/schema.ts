@@ -71,6 +71,10 @@ function buildSchema(ctx: Context) {
     /** Changes the owner asked for after reviewing, read by the next run. */
     changes: text.optional(),
     agentUsage: z.array(attemptSchema).optional(),
+    /** Proposed by `factory draft`: nothing runs it until `factory accept`. */
+    draft: z.boolean().optional(),
+    /** What drafting cost, apart from the build attempts in agentUsage. */
+    draftUsage: z.array(attemptSchema.extend({ role: z.literal('draft') })).optional(),
   });
 }
 

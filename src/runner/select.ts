@@ -2,6 +2,7 @@
 import type { Context } from '../context.ts';
 import { mainRef } from '../git/branches.ts';
 import { painter, useColor } from '../style.ts';
+import { draftMessage } from '../tickets/accept.ts';
 import { isClosed, missingDesigns, nextTicket, waitsOn } from '../tickets/queue.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { loadTickets, parseTicket } from '../tickets/store.ts';
@@ -79,6 +80,7 @@ export function selectTicket(ctx: Context, { branch, resumed, named }: Checkout,
     return undefined;
   }
   if (named && isClosed(ctx, selected)) throw new NothingToRun(selected);
+  if (selected.draft) throw new NothingToRun(selected, draftMessage(ctx, selected.id));
   // A ticket that needs another to land first would only stop blocked again.
   const waiting = waitsOn(ctx, selected, tickets);
   if (waiting.length) {
