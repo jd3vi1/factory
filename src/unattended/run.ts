@@ -137,7 +137,7 @@ export async function runUnattended(ctx: Context, session: Session, options: Una
 
       const seen = ticket.agentUsage?.length ?? 0;
       const began = Date.now();
-      const problem = runInWorktree(ctx, [ticket.id], { choice: options.choice, retries: options.retries, rerun: false, limited });
+      const problem = await runInWorktree(ctx, [ticket.id], { choice: options.choice, retries: options.retries, rerun: false, limited });
       const after = latestTickets(ctx).find(({ id }) => id === ticket.id) ?? ticket;
       const attempts = (after.agentUsage ?? []).slice(seen);
       const hit = limitOf(ticket.id);

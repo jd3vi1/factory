@@ -21,6 +21,9 @@ for (const [path, text] of Object.entries(step.write ?? {})) {
   writeFileSync(path, text);
 }
 if (step.writeEnv) writeFileSync(step.writeEnv, process.env.FACTORY_RUN ?? '');
+// The port variables the runner handed out, to a file.
+if (step.writePorts) writeFileSync(step.writePorts, JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith('FACTORY_PORT_')))));
+if (step.sleep) await new Promise((resolve) => setTimeout(resolve, step.sleep));
 for (const path of step.remove ?? []) rmSync(path, { force: true });
 if (step.writePid) writeFileSync(step.writePid, String(process.pid));
 if (step.usage) console.log(JSON.stringify({ type: 'usage', ...step.usage }));
@@ -36,6 +39,8 @@ if (status === 'ready' && !step.noTick) {
   const file = step.ticketFile ?? `docs/tickets/${ticket}-sample.json`;
   const data = JSON.parse(readFileSync(file, 'utf8'));
   data.criteria = data.criteria.map((c) => ({ ...c, checked: true }));
+  // Asked for only when the project releases after the merge.
+  if (prompt.includes('"logText"')) data.logText = { built: `the sample of ${ticket}.`, checked: 'the gate.' };
   writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
 }
 if (existsSync('LOG.md') && status === 'ready') {

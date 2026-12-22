@@ -11,7 +11,8 @@
 | `src/tickets/` | store, schema, queue selection, board, views |
 | `src/runner/` | the stages `checkout`, `select`, `branch`, `prepare`, `build` (with `attempt`, `gate` and `gaps`), `publish`, and `run.ts` which only calls them; `batch`, `handoff`, `reload` |
 | `src/gate/` | steps and `reporters/` |
-| `src/release/` | `versionSources.ts`, `log.ts`, `modes.ts` (merge, pr, local) |
+| `src/release/` | `versionSources.ts`, `log.ts`, `modes.ts` (merge, pr, local), `after-merge.ts` (`factory release`) |
+| `src/lock/` | lock files under the Git common directory; `parallel.ts` in `src/runner/` runs tickets side by side |
 | `src/providers/` | one adapter per agent CLI, plus `stub` for tests |
 | `src/init/`, `src/doctor/` | detection, scaffolding, managed blocks; invariants |
 | `src/draft/` | `factory draft`: the prompt and the answer's shape; the agent works in a throwaway copy of the checkout |

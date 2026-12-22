@@ -120,6 +120,8 @@ export const configSchema = z.strictObject({
   release: z.strictObject({
     requireCriteria: z.boolean().default(true),
     when: z.enum(['in-run', 'after-merge']).default('in-run'),
+    /** How long a run or `factory release` waits for another release to finish. */
+    lockWaitMinutes: minutes.default(60),
   }).prefault({}),
   protected: z.array(text).default(DEFAULT_PROTECTED),
   review: z.strictObject({ enabled: z.boolean().default(false), agent: text.optional() }).prefault({}),

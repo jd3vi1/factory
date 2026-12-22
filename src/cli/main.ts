@@ -5,7 +5,9 @@ import { parseArgs } from 'node:util';
 import { findRoot, parseConfig } from '../config/load.ts';
 import { createContext, openProject, type Context } from '../context.ts';
 import { runGate } from '../gate/run.ts';
+import { releaseMerged } from '../release/after-merge.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
+import { PARALLEL_ENV, STOPPED_MARK } from '../runner/parallel.ts';
 import { painter, useColor } from '../style.ts';
 import { probePorts } from '../verify/ports.ts';
 import { runVerify } from '../verify/verify.ts';
@@ -83,6 +85,10 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
   }
   if (command?.name === 'ports') return probePorts(ctx, args);
   if (command?.name === 'gate') return gateCommand(ctx);
+  if (command?.name === 'release') {
+    await releaseMerged(ctx);
+    return 0;
+  }
   if (command?.name === 'status') return showStatus(ctx, values.json === true);
   if (command && command.name !== 'show' && args.length < required(command)) {
     console.error(painter(useColor()).fail(`Missing arguments for ${command.name}.`));
@@ -109,6 +115,8 @@ export async function main(argv: string[], cwd: string = process.cwd(), env: Nod
     return await route(ctx, factoryCli(ctx), argv);
   } catch (error) {
     console.error(painter(useColor()).fail((error as Error).message));
+    // The parent of a parallel run sums up with this line.
+    if (env[PARALLEL_ENV] === '1') console.error(`${STOPPED_MARK}${(error as Error).message.split('\n')[0]}`);
     return (error as { exitCode?: number }).exitCode ?? 1;
   }
 }

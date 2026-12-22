@@ -32,6 +32,8 @@ In a Node project, call it the way `init` printed (for example `npx factory`). M
 5. Checks that every criterion is ticked, runs your `quickCheck` commands if you set any, then your `gate` commands. On failure the agent gets one more try with the output.
 6. Commits, and releases according to `git.mode`. In `pr` and `local` mode the queue leaves a finished ticket alone until it reaches main.
 
+`--parallel <n>` runs several tickets at once, each in its own worktree ([details](docs/settings.md#running-tickets-side-by-side)).
+
 A run that cannot finish stops, keeps the work on the ticket's branch and says what to do. `--once` stops after one ticket; without it the queue carries on.
 
 ## Release modes
@@ -42,7 +44,9 @@ A run that cannot finish stops, keeps the work on the ticket's branch and says w
 | `pr` | Pushes the ticket branch and opens a pull request |
 | `merge` | Merges into main, tags the version and pushes |
 
-Merging into main and pushing to it happen only when `git.mode` is `merge`. Set `git.push` to `false` to merge without pushing. `init` never chooses `merge`.
+A run merges into main only when `git.mode` is `merge`. Set `git.push` to `false` to merge without pushing. `init` never chooses `merge`.
+
+In `pr` and `local` mode, release after merging instead (`release.when: "after-merge"`, then `factory release`), so that two open branches never claim one version. See [docs/settings.md](docs/settings.md#releasing-after-the-merge).
 
 ## Commands
 
@@ -62,12 +66,13 @@ Merging into main and pushing to it happen only when `git.mode` is `merge`. Set 
 | `factory approve` | Tick the owner-approval criteria |
 | `factory changes` | Ask for changes; the next run passes them on |
 | `factory handoff` | Pass a ticket branch to another agent |
-| `factory run` | Run the queue. `--budget <amount>` stops before a ticket it cannot cover; `--unattended` asks nothing and writes a summary; `--wait` waits out an agent's usage limit |
+| `factory run` | Run the queue. `--parallel <n>` runs several tickets at once; `--budget <amount>` stops before a ticket it cannot cover; `--unattended` asks nothing and writes a summary; `--wait` waits out an agent's usage limit |
 | `factory summary` | What the last unattended run did |
 | `factory verify-main` | Run the slow `afterRelease` checks on main |
 | `factory verify` | One focused check, with its full log kept |
 | `factory ports` | Check that probe ports are free |
 | `factory gate` | Run the gate alone |
+| `factory release` | Release finished tickets that have reached main |
 | `factory status` | What each run is doing |
 | `factory init` | Set up a repository |
 | `factory upgrade` | Refresh the managed guide blocks |

@@ -13,6 +13,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import type { Context } from '../context.ts';
 import { addedLogEntries, archiveLog, insertLogEntries, logSettings, logVersion, renameLogEntry } from '../release/log.ts';
 import { nextPatch, versionSourceFor } from '../release/versionSources.ts';
+import { releasesInRun } from '../release/when.ts';
 import type { Git } from './git.ts';
 
 export const WIP_SUBJECT = 'WIP: factory run rebase (put back uncommitted automatically)';
@@ -105,8 +106,10 @@ type Show = (ref: string, path: string) => string | undefined;
  */
 /** The files the runner writes itself, so a conflict in them can be settled without a person. */
 function bookkeepingPaths(ctx: Context) {
-  const source = ctx.config.version.source === 'none' ? undefined : ctx.config.version.source;
-  return { source, log: logSettings(ctx.config), board: ctx.config.paths.board };
+  // With releases after the merge the runner writes neither version nor log, so changes to them are real work.
+  const own = releasesInRun(ctx.config);
+  const source = !own || ctx.config.version.source === 'none' ? undefined : ctx.config.version.source;
+  return { source, log: own ? logSettings(ctx.config) : undefined, board: ctx.config.paths.board };
 }
 
 function setBookkeepingAside(ctx: Context, dir: string, show: Show, base: string): Bookkeeping {
