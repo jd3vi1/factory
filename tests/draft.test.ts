@@ -1,8 +1,12 @@
 /** `factory draft`, `accept` and the ticket warnings, with a scripted drafting agent. */
+import { spawn } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, describe, expect, it } from 'vitest';
+import { withSnapshotWorktree } from '../src/git/snapshot.ts';
 import { ticketWarnings } from '../src/tickets/quality.ts';
-import { tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
+import { CLI, tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
 
 const AGENT = join(import.meta.dirname, 'helpers/draft-agent.mjs');
 const repos: Repo[] = [];
@@ -26,7 +30,8 @@ const answer = {
 const read = (repo: Repo, file: string) => JSON.parse(repo.read(`docs/tickets/${file}`)) as Record<string, unknown>;
 const FILE = 'T-001-export-as-csv.json';
 
-describe.concurrent('factory draft', () => {
+// Several whole CLI runs a test, which outlast the default limit on a busy machine.
+describe.concurrent('factory draft', { timeout: 90_000 }, () => {
   it('writes a draft that nothing runs until it is accepted', async () => {
     const r = make({ files: { 'src/report.js': 'export const toRows = 1;\n' } });
     const made = await r.draft({ answer }, ['Export the report']);
@@ -66,21 +71,55 @@ describe.concurrent('factory draft', () => {
     expect((await r.draft({ answer }, ['--edit', 'T-001', 'x'])).out).toContain('is not a draft');
   });
 
-  it('puts back only what the agent changed', async () => {
+  it('runs the agent in a throwaway copy that sees uncommitted work and leaves the checkout alone', async () => {
     const r = make({ files: { 'a.txt': 'a\n', 'b.txt': 'b\n' } });
-    r.write('a.txt', 'mine\n');
+    r.write('a.txt', 'staged\n');
+    r.git('add', 'a.txt');
     r.write('note.txt', 'untracked\n');
-    const made = await r.draft({ answer, stage: true, write: { 'a.txt': 'agent\n', 'new.txt': 'agent\n' }, remove: ['b.txt', 'note.txt'] }, ['Anything']);
+    const refs = r.git('for-each-ref');
+    const made = await r.draft({
+      answer, see: ['a.txt', 'note.txt'], stage: true,
+      write: { 'a.txt': 'agent\n', 'new.txt': 'agent\n' }, remove: ['note.txt'],
+      meanwhile: { [join(r.dir, 'b.txt')]: 'edited during the draft\n' },
+    }, ['Anything']);
     expect(made.status, made.out).toBe(0);
-    expect(made.out).toContain('Put back: a.txt, b.txt, new.txt, note.txt.');
-    expect(r.read('a.txt')).toBe('mine\n');
-    expect(r.read('b.txt')).toBe('b\n');
+    expect(r.read('draft.json.seen', r.root)).toBe('staged\nuntracked\n');
+    expect(made.out).toContain('thrown away with its copy: a.txt, new.txt, note.txt.');
+    expect(r.read('a.txt')).toBe('staged\n');
+    expect(r.read('b.txt')).toBe('edited during the draft\n');
     expect(r.read('note.txt')).toBe('untracked\n');
     expect(r.exists('new.txt')).toBe(false);
-    expect(r.git('diff', '--cached', '--name-only')).toBe('');
-    const kept = /changed versions are in (\S+?)\.\n/.exec(made.out)![1]!;
-    expect(r.read(`${kept}/a.txt`)).toBe('agent\n');
-    expect(r.read(`${kept}/new.txt`)).toBe('agent\n');
+    expect(r.git('diff', '--cached', '--name-only')).toBe('a.txt');
+    expect(r.git('for-each-ref')).toBe(refs);
+    expect(r.git('worktree', 'list').split('\n')).toHaveLength(1);
+    expect(readdirSync(join(r.dir, '.cache/ticket-runs/snapshots'))).toEqual([]);
+  });
+
+  it('removes the copy when interrupted', async () => {
+    const r = make();
+    r.write('draft.json', JSON.stringify({ hang: true }), r.root);
+    const child = spawn(process.execPath, [CLI, 'draft', 'Anything', '--agent', 'stub'], {
+      cwd: r.dir, stdio: 'ignore', env: { ...r.env, FACTORY_STUB: AGENT, FACTORY_STUB_DRAFT: join(r.root, 'draft.json') },
+    });
+    const ended = new Promise((resolve) => child.once('exit', (_code, signal) => resolve(signal)));
+    while (!r.exists('draft.json.cwd', r.root)) await sleep(50);
+    const copy = r.read('draft.json.cwd', r.root);
+    expect(copy).toContain('snapshots');
+    child.kill('SIGINT');
+    expect(await ended).toBe('SIGINT');
+    expect(existsSync(copy)).toBe(false);
+    expect(r.git('worktree', 'list').split('\n')).toHaveLength(1);
+  });
+
+  it('copies the files of a repository with no commit yet', async () => {
+    const r = make({ remote: false });
+    const ctx = r.context();
+    r.git('update-ref', '-d', 'refs/heads/main');
+    r.write('fresh.txt', 'new\n');
+    expect(await withSnapshotWorktree(ctx, (cwd) => readFileSync(join(cwd, 'fresh.txt'), 'utf8'))).toBe('new\n');
+    await expect(withSnapshotWorktree(ctx, () => { throw new Error('broke'); })).rejects.toThrow('broke');
+    expect(r.git('for-each-ref')).toBe('');
+    expect(r.git('worktree', 'list').split('\n')).toHaveLength(1);
   });
 
   it('writes nothing when the agent fails or answers with something else', async () => {
