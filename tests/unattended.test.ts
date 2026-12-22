@@ -1,9 +1,12 @@
 /** Budgets, unattended runs, their summary and the checks on main, with the stub agent. */
+import { execFile } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { afterAll, describe, expect, it } from 'vitest';
 import { estimateAttempt } from '../src/budget/estimate.ts';
-import { entries, record } from '../src/budget/ledger.ts';
+import { entries, record, spent } from '../src/budget/ledger.ts';
+import { SESSION_ENV, startSession } from '../src/budget/session.ts';
 import type { Ticket } from '../src/tickets/schema.ts';
 import type { Summary } from '../src/unattended/summary.ts';
 import { tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
@@ -59,6 +62,36 @@ describe.concurrent('factory run --unattended', () => {
     expect(entries(join(sessions(r), session!))).toMatchObject([{ amount: 2, state: 'spent', estimated: true }, { amount: 2 }]);
   });
 
+  it('stops when two tickets in a row cannot be started', async () => {
+    const r = make();
+    const ids = [r.ticket(1), r.ticket(2), r.ticket(3)];
+    // The next release's tag is taken, so every ticket is refused before its agent.
+    r.git('tag', 'v1.0.1');
+    const run = await r.cli(['run', '--unattended']);
+    expect(run.status, run.out).toBe(1);
+    const summary = await summaryOf(r);
+    expect(summary.stopped).toBe('Two tickets in a row could not be started.');
+    expect(summary.tickets.map(({ id, outcome, attempts }) => [id, outcome, attempts])).toEqual([[ids[0], 'failed', 0], [ids[1], 'failed', 0]]);
+  });
+
+  it('leaves each release on its branch in local mode, and does not build it twice', async () => {
+    const r = make({ config: { git: { mode: 'local' } } });
+    const [one, two] = [r.ticket(1), r.ticket(2)];
+    r.plan({ [one!]: step('one.txt'), [two!]: step('two.txt') });
+    const base = r.git('rev-parse', 'main');
+    const run = await r.cli(['run', '--unattended']);
+    expect(run.status, run.out).toBe(0);
+    expect(r.git('rev-parse', 'main')).toBe(base);
+    expect(r.git('show', 'stub/T-001:one.txt')).toBe('one.txt');
+    expect((await summaryOf(r)).tickets).toMatchObject([
+      { id: one, outcome: 'waiting-merge', where: 'stub/T-001', attempts: 1, firstPass: true },
+      { id: two, outcome: 'waiting-merge', where: 'stub/T-002', attempts: 1 },
+    ]);
+    const again = await r.cli(['run', '--unattended']);
+    expect(again.status, again.out).toBe(0);
+    expect((await summaryOf(r)).tickets).toMatchObject([{ outcome: 'waiting-merge', attempts: 0 }, { outcome: 'waiting-merge', attempts: 0 }]);
+  });
+
   it('refuses to overlap another unattended run, and has no summary before the first', async () => {
     const r = make();
     expect((await r.cli(['summary'])).out).toContain('No unattended run has written a summary yet');
@@ -103,6 +136,33 @@ describe.concurrent('factory run --budget', () => {
 });
 
 describe('estimates and the ledger', () => {
+  it('never lets two processes hold more than the budget between them', async () => {
+    const r = make({ remote: false, config: { budget: { perRun: 12, assume: 1 } } });
+    const session = startSession(r.context(), { unit: 'usd', perRun: 12, assume: 1 });
+    const source = (file: string) => JSON.stringify(new URL(`../src/${file}`, import.meta.url).href);
+    // Each takes and settles attempts until it is refused, both at once.
+    const script = `
+      import { loadConfig } from ${source('config/load.ts')};
+      import { createContext } from ${source('context.ts')};
+      import { hold } from ${source('budget/session.ts')};
+      const root = process.cwd();
+      const ctx = createContext(root, loadConfig(root), process.env);
+      ctx.log = () => {};
+      let taken = 0;
+      try {
+        for (; taken < 100; taken++) hold(ctx, 'T-001', { provider: 'stub', model: 'm', effort: 'low' }).settle({ amount: 1, unit: 'usd' }, true);
+      } catch (error) {
+        if (error.exitCode !== 3) throw error;
+      }
+      console.log(taken);
+    `;
+    const writer = () => promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], { cwd: r.dir, env: { ...r.env, [SESSION_ENV]: session.dir } });
+    const taken = (await Promise.all([writer(), writer()])).map(({ stdout }) => Number(stdout));
+    expect(taken[0]! + taken[1]!).toBe(12);
+    expect(entries(session.dir)).toHaveLength(12);
+    expect(spent(session.dir, 'usd')).toBe(12);
+  });
+
   const attempt = (amount: number, extra: object = {}) => ({ provider: 'claude', model: 'm', effort: 'high', outcome: 'Check passed', cost: { amount, unit: 'usd' }, ...extra });
   const board = (...agentUsage: object[]) => [{ agentUsage }] as unknown as Ticket[];
   const setup = { provider: 'claude', model: 'm', effort: 'high' };

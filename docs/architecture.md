@@ -6,7 +6,7 @@
 |---|---|
 | `src/config/` | `schema.ts` (zod), `load.ts` (`findRoot(cwd)`, `loadConfig(root)`), `defaults.ts`. Nothing reads config at import time |
 | `src/context.ts` | `Context`: `{ root, config, git, gitRaw, commands, log, providers, env }`, made once by the CLI and passed down |
-| `src/git/` | branches and main sync, parking and rebasing, the batch worktree |
+| `src/git/` | branches and main sync, parking and rebasing, the batch worktree, `withSnapshotWorktree` for read-only agents |
 | `src/runner-status/` | `status.json` and the `factory status` view |
 | `src/tickets/` | store, schema, queue selection, board, views |
 | `src/runner/` | the stages `checkout`, `select`, `branch`, `prepare`, `build` (with `attempt`, `gate` and `gaps`), `publish`, and `run.ts` which only calls them; `batch`, `handoff`, `reload` |
@@ -14,7 +14,7 @@
 | `src/release/` | `versionSources.ts`, `log.ts`, `modes.ts` (merge, pr, local) |
 | `src/providers/` | one adapter per agent CLI, plus `stub` for tests |
 | `src/init/`, `src/doctor/` | detection, scaffolding, managed blocks; invariants |
-| `src/draft/` | `factory draft`: the prompt, the answer's shape, and the guard that undoes anything the agent wrote |
+| `src/draft/` | `factory draft`: the prompt and the answer's shape; the agent works in a throwaway copy of the checkout |
 | `src/budget/`, `src/unattended/`, `src/verify-main/` | cost estimates and the session ledger; the unattended run and its summary; `afterRelease` checks |
 | `src/usage/`, `src/verify/`, `src/cli/` | usage maths and views; focused checks and port probe; command specs, help, completion |
 | `tests/helpers/` | `tempRepo()` (Git repo plus bare remote) and the stub provider |
