@@ -23,7 +23,7 @@ export type TestFailure = { file: string; name: string; message: string };
 export type ReporterRun = { args: string[]; reportPath?: string };           // extra args, and where the report lands
 export interface Reporter {
   id: 'vitest-json' | 'junit' | 'plain';
-  prepare(options: { reportPath: string; configuredReport?: string }): ReporterRun;
+  prepare(options: { reportPath: string; configuredReport?: string; command?: string[]; root?: string }): ReporterRun; // call before every run: it deletes the old report
   read(options: { reportPath?: string; log: string; root: string }): TestFailure[];
   isTimeout(failure: TestFailure): boolean;
   rerunArgs?(files: string[]): string[];                                      // absent: no focused rerun
