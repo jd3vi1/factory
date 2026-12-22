@@ -54,6 +54,16 @@ describe('init', () => {
     expect(report.next[0]).toBe('pnpm add --save-dev github:jd3vi1/factory');
   });
 
+  it('suggests the typecheck and lint as the quick check, and keeps them in the gate, however often it runs', () => {
+    const root = project({ 'package.json': { scripts: { typecheck: 'tsc', lint: 'eslint .', test: 'vitest run' } } });
+    init(root, options());
+    const config = readJson(root, 'factory.config.json');
+    expect(config.quickCheck.map((step: { name: string }) => step.name)).toEqual(['typecheck', 'lint']);
+    expect(config.gate.map((step: { name: string }) => step.name)).toEqual(['typecheck', 'lint', 'test']);
+    init(root, options());
+    expect(readJson(root, 'factory.config.json')).toEqual(config);
+  });
+
   it('keeps a script the project already has, and leaves that command at its default', () => {
     const root = project({ 'package.json': { scripts: { tickets: 'node mine.js' } } });
     const report = init(root, options());

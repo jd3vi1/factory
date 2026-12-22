@@ -33,6 +33,12 @@ for (const [path, text] of Object.entries(step.write ?? {})) {
 }
 if (step.writeEnv) writeFileSync(step.writeEnv, process.env.FACTORY_RUN ?? '');
 for (const path of step.remove ?? []) rmSync(path, { force: true });
+if (step.writePid) writeFileSync(step.writePid, String(process.pid));
+if (step.usage) console.log(JSON.stringify({ type: 'usage', ...step.usage }));
+if (step.limit) {
+  console.log(JSON.stringify({ type: 'limit', ...step.limit }));
+  process.exit(1);
+}
 if (step.hang) await new Promise((resolve) => setTimeout(resolve, 60_000));
 if (step.exit !== undefined) process.exit(step.exit);
 

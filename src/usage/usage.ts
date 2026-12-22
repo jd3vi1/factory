@@ -55,6 +55,14 @@ export const statsSchema = z.strictObject({
 });
 export type Stats = z.infer<typeof statsSchema>;
 
+/** Why an attempt ended. */
+export const STOP_REASONS = [
+  'passed', 'quick-check', 'gate', 'review', 'incomplete', 'blocked', 'needs-human', 'usage-limit', 'timeout', 'stalled',
+  'launch-failed', 'cli-error', 'interrupted',
+] as const;
+export type StopReason = (typeof STOP_REASONS)[number];
+
+// Everything added after the first release is optional: a missing field means unknown, never zero.
 export const attemptSchema = z.strictObject({
   startedAt: z.iso.datetime(),
   provider: text,
@@ -66,13 +74,28 @@ export const attemptSchema = z.strictObject({
   role: z.enum(['draft', 'review', 'plan']).optional(),
   /** What a review asked to change, one point each. */
   reviewNotes: z.array(text).optional(),
+  stopReason: z.enum(STOP_REASONS).optional(),
+  /** Awake seconds the agent ran; time slept, agent and checks together, is apart. */
   seconds: count,
+  sleptSeconds: count.optional(),
   gateSeconds: count.optional(),
+  gateSteps: z.array(z.strictObject({ name: text, seconds: count })).optional(),
+  /** The one-minute load average when the checks started. */
+  load: z.number().nonnegative().optional(),
   /** What failed in the gate: the step, or the failing tests. */
   gateFailure: text.optional(),
   /** Tests that timed out in the full gate and passed when rerun alone. */
   flakyTests: z.array(text).optional(),
   promptBytes: count,
+  /** How many acceptance criteria the ticket had. */
+  criteria: count.optional(),
+  /** Tokens and cost cover only what was seen before the run was stopped. */
+  partial: z.boolean().optional(),
+  /** The runner that wrote a `Running` record. */
+  pid: count.optional(),
+  modelCalls: count.optional(),
+  shellCommands: count.optional(),
+  cliVersion: text.optional(),
   /** Shell commands or tool calls the agent made. */
   commands: count.optional(),
   /** The CLI's saved event stream, relative to the repository. */
@@ -130,6 +153,20 @@ export function summarizeAgentUsage(attempts: readonly AgentAttempt[]) {
   const passed = attempts.filter(({ outcome }) => outcome === 'Check passed').length;
   return { runs: attempts.length, passed, tokens, reported, costs, costed, seconds, gateSeconds, ...summarizeStats(attempts) };
 }
+/** `gate 3 · usage-limit 2 · 1 not recorded · slept 2h 10m`, or '' when no run recorded either. */
+export function formatStops(attempts: readonly AgentAttempt[]): string {
+  const counts = new Map<string, number>();
+  for (const { stopReason } of attempts) if (stopReason && stopReason !== 'passed') counts.set(stopReason, (counts.get(stopReason) ?? 0) + 1);
+  const unknown = attempts.filter(({ stopReason }) => !stopReason).length;
+  const slept = attempts.reduce((total, { sleptSeconds }) => total + (sleptSeconds ?? 0), 0);
+  if (!counts.size && !slept) return '';
+  return [
+    ...[...counts].sort((a, b) => b[1] - a[1]).map(([reason, count]) => `${reason} ${count}`),
+    unknown ? `${unknown} not recorded` : '',
+    slept ? `slept ${formatSeconds(slept)}` : '',
+  ].filter(Boolean).join(' · ');
+}
+
 /** Calls, context and images over the runs that recorded them (older runs did not). */
 export function summarizeStats(attempts: readonly AgentAttempt[]) {
   const measured = attempts.flatMap(({ stats }) => (stats ? [stats] : []));

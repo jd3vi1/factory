@@ -13,9 +13,10 @@ import { reviewWork, type Rounds } from './review.ts';
 import { recordUsage, runAttempt, type AgentRun } from './attempt.ts';
 import { LaunchError } from './errors.ts';
 import { releaseGaps } from './gaps.ts';
-import { gateSummary, gateTicket, quickCheckTicket } from './gate.ts';
+import { gateRecord, gateSummary, gateTicket, quickCheckTicket } from './gate.ts';
 import type { GateResult } from '../gate/types.ts';
 import { limitHint } from './handoff.ts';
+import { afterLimit, holdForLimit } from './limits.ts';
 import { askOwner, confirmRerun } from './owner.ts';
 import { reload, type TicketRun } from './types.ts';
 
@@ -31,6 +32,15 @@ export function assertRefs(ctx: Context, run: TicketRun): void {
   if (git('branch', '--show-current') !== run.branch || git('rev-parse', 'HEAD') !== run.start || git('rev-parse', `refs/heads/${ctx.config.git.main}`) !== run.base.sha) {
     throw new Error(`Git refs changed while working on ${run.ticket.id}. Review the checkout (git log --all --oneline -5) before continuing.`);
   }
+}
+
+/** A ticket the agent closed by itself goes back to in progress. */
+function reopen(ctx: Context, run: TicketRun): void {
+  const { status } = vocabulary(ctx.config);
+  const closed = reload(ctx, run.ticket);
+  if (closed?.status !== status.done) return;
+  moveTicket(ctx, closed, status.inProgress);
+  writeBoard(ctx);
 }
 
 /** Whether the branch holds anything beyond the runner's own bookkeeping. */
@@ -51,10 +61,13 @@ const gatePassed = (ctx: Context, gate: GateResult) =>
  */
 async function checkBeforeApproval(
   ctx: Context, run: TicketRun, version: string | undefined, rounds: Rounds,
+  /** Settles the builder's record, before any review runs. */
+  record: (gate: GateResult) => void = () => {},
 ): Promise<{ gate: GateResult; feedback?: string } | undefined> {
   const ticket = reload(ctx, run.ticket)!;
   if (!waitingOnOwner(ticket) || !hasWork(ctx, run) || releaseGaps(ctx, ticket, run.base, false).length) return undefined;
   const outcome = gateTicket(ctx, run, ticket, version);
+  record(outcome);
   if (outcome.ok) {
     moveTicket(ctx, ticket, vocabulary(ctx.config).status.inProgress);
     writeBoard(ctx);
@@ -94,12 +107,22 @@ function ownerChanges(ctx: Context, run: TicketRun): string | undefined {
   return `The owner reviewed your work and asked for these changes:\n${ticket.changes}\nMake them, then record the files to check again with \`${ctx.commands.tickets} review ${ticket.id} add <path> <what to check>\`. Leave the owner-approval criterion unticked and return blocked for approval.`;
 }
 
+type BuildOptions = { version: string | undefined; feedback: string; retries: number; rerun: boolean };
+
 /** Returns once the gate passed, with the ticket closed. Throws, leaving the work on the branch, when it cannot. */
-export async function buildTicket(
-  ctx: Context, run: TicketRun, { version, feedback, retries, rerun }: { version: string | undefined; feedback: string; retries: number; rerun: boolean },
-): Promise<void> {
-  const { status } = vocabulary(ctx.config);
+export async function buildTicket(ctx: Context, run: TicketRun, options: BuildOptions): Promise<void> {
+  try {
+    await buildRounds(ctx, run, options);
+  } catch (error) {
+    // Something broke after the agent ran (moved refs, a check that could not start): the record must not stay open.
+    if (run.open) recordUsage(ctx, run, run.ticket, 'Interrupted', run.open);
+    throw error;
+  }
+}
+
+async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, retries, rerun }: BuildOptions): Promise<void> {
   const id = run.ticket.id;
+  const { status } = vocabulary(ctx.config);
   const rounds: Rounds = { sent: 0 };
   const owner = await settleOwner(ctx, run, version, rounds);
   if (owner.approved) {
@@ -132,13 +155,15 @@ export async function buildTicket(
   let quickRetried = 0;
   /** The last run's session, continued when the checks on its work fail. */
   let session: string | undefined;
-  for (;;) {
+  for (let waits = 0; ; ) {
     const retry = retried < retries;
+    waits = await holdForLimit(ctx, run, waits);
     const attempted = { version, takeover, round: retried + quickRetried, retries: retries + quickBudget, keepSession };
     const resume = run.agent.provider.resumes ? session : undefined;
     let attempt = await runAttempt(ctx, run, { ...attempted, feedback, resume });
     // A session that cannot be picked up again costs nothing: start over with the whole prompt.
     if (resume && failedToStart(attempt)) {
+      recordUsage(ctx, run, run.ticket, 'Did not start', attempt);
       ctx.log(`Could not resume the session (${attempt.failure}); starting a new one.`);
       attempt = await runAttempt(ctx, run, { ...attempted, feedback });
     }
@@ -146,6 +171,15 @@ export async function buildTicket(
     session = undefined;
     assertRefs(ctx, run);
     const { failure, result } = attempt;
+    if (attempt.limit) {
+      addNote(ctx, run.ticket, `The run stopped on a ${run.agent.provider.id} usage limit; the work so far is kept on ${run.branch}.`);
+      reopen(ctx, run);
+      recordUsage(ctx, run, run.ticket, 'CLI failed', attempt);
+      waits = await afterLimit(ctx, run, attempt.limit, waits);
+      feedback = [feedback, `Your previous run on ${id} stopped on a usage limit. Your edits are still in the working tree: start from \`git status\` and \`git diff\`.`].filter(Boolean).join('\n\n');
+      // A limit is not the agent's failure, so no retry is counted.
+      continue;
+    }
     // Stopped mid-work, by the time cap or for going quiet: its edits are still here, so another attempt can carry on.
     if (failure && isCutOff(failure)) {
       const stalled = failure.startsWith('stalled');
@@ -159,10 +193,11 @@ export async function buildTicket(
       continue;
     }
     // Blocked on the owner's approval alone: the gate runs now, and its failure is the agent's to fix.
-    const approval = !failure && result?.status === 'blocked' && !result.question ? await checkBeforeApproval(ctx, run, version, rounds) : undefined;
+    const approval = !failure && result?.status === 'blocked' && !result.question
+      ? await checkBeforeApproval(ctx, run, version, rounds, (gate) => recordUsage(ctx, run, run.ticket, gate.ok ? 'Blocked' : 'Check failed', attempt, gateRecord(gate)))
+      : undefined;
     if (approval?.feedback !== undefined) {
       const { gate } = approval;
-      recordUsage(ctx, run, run.ticket, gate.ok ? 'Blocked' : 'Check failed', attempt, gate.ok ? {} : { gateSeconds: gate.seconds, gateFailure: gateSummary(gate) });
       if (!gate.ok) {
         if (!retry) throw new Error(`${id} failed the gate (${gateSummary(gate)}). Rerun from ${run.branch} with ${ctx.commands.run} to retry.\n${gate.excerpt}`);
         retried++;
@@ -174,11 +209,7 @@ export async function buildTicket(
     }
     if (failure || result?.status !== 'ready') {
       if (result?.handoff.trim()) addNote(ctx, run.ticket, result.handoff.slice(0, 700));
-      const closed = reload(ctx, run.ticket);
-      if (closed?.status === status.done) {
-        moveTicket(ctx, closed, status.inProgress);
-        writeBoard(ctx);
-      }
+      reopen(ctx, run);
       recordUsage(ctx, run, run.ticket, !attempt.launched ? 'Did not start' : failure ? 'CLI failed' : result ? 'Blocked' : 'Missing result', attempt);
       // A question goes to a person, and the queue goes on. Without one the run stops, as before.
       if (!failure && result?.status === 'blocked') askHuman(ctx, run, result.question);
@@ -195,11 +226,14 @@ export async function buildTicket(
       if (retry) { ctx.log(feedback); session = attempt.sessionId; retried++; continue; }
       throw new Error(`${id}: ${feedback} Fix it on ${run.branch} and rerun with ${ctx.commands.run}.`);
     }
-    if (!ctx.git('status', '--porcelain')) throw new Error(`${id} has no changes to commit.`);
+    if (!ctx.git('status', '--porcelain')) {
+      recordUsage(ctx, run, finished!, 'Incomplete release', attempt);
+      throw new Error(`${id} has no changes to commit.`);
+    }
 
     const quick = quickCheckTicket(ctx, run);
     if (quick && !quick.ok) {
-      recordUsage(ctx, run, finished!, 'Quick check failed', attempt, { gateSeconds: quick.seconds, gateFailure: gateSummary(quick) });
+      recordUsage(ctx, run, finished!, 'Quick check failed', attempt, gateRecord(quick));
       if (quickRetried >= quickBudget) throw new Error(`${id} failed the quick check (${gateSummary(quick)}). Rerun from ${run.branch} with ${ctx.commands.run} to retry.\n${quick.excerpt}`);
       feedback = quick.excerpt;
       session = attempt.sessionId;
@@ -210,7 +244,7 @@ export async function buildTicket(
 
     const outcome = gateTicket(ctx, run, finished!, version);
     if (outcome.ok) {
-      recordUsage(ctx, run, finished!, 'Check passed', attempt, { gateSeconds: outcome.seconds, flakyTests: outcome.flaky.map(({ name }) => name) });
+      recordUsage(ctx, run, finished!, 'Check passed', attempt, gateRecord(outcome));
       const asked = await reviewWork(ctx, run, gatePassed(ctx, outcome), rounds);
       if (asked === undefined) return;
       // Review rounds have their own limit (review.maxRounds), so they leave --retries alone.
@@ -220,7 +254,7 @@ export async function buildTicket(
     }
     const handoff = attempt.result?.handoff.trim();
     if (handoff) addNote(ctx, finished!, handoff.slice(0, 700));
-    recordUsage(ctx, run, finished!, 'Check failed', attempt, { gateSeconds: outcome.seconds, gateFailure: gateSummary(outcome) });
+    recordUsage(ctx, run, finished!, 'Check failed', attempt, gateRecord(outcome));
     if (!retry) throw new Error(`${id} failed the gate (${gateSummary(outcome)}). Rerun from ${run.branch} with ${ctx.commands.run} to retry.\n${outcome.excerpt}`);
     feedback = outcome.excerpt;
     session = attempt.sessionId;

@@ -49,8 +49,8 @@ describe.concurrent('retries', () => {
     const run = await r.cli(['run', '--once']);
     expect(run.status, run.out).toBe(0);
     expect(run.out).toContain('Could not resume the session');
-    expect(outcomes(r)).toEqual(['Check failed', 'Check passed']);
-    expect(prompt(r, 2)).toContain('Do the sample.');
+    expect(outcomes(r)).toEqual(['Check failed', 'Did not start', 'Check passed']);
+    expect(prompt(r, 3)).toContain('Do the sample.');
   });
 });
 

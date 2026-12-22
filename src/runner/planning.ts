@@ -24,7 +24,7 @@ export async function planTicket(ctx: Context, run: TicketRun): Promise<never> {
   const { agent } = run;
   ctx.log(`\n${p.bold(`Planning ${ticket.id}`)} ${p.dim(`(${agent.provider.name}, ${agent.model.id}, ${agent.effort} effort)`)}`);
   const { attempt, changed } = await runAside(ctx, run, agent, {
-    prompt: planPrompt(ctx, ticket), schema: RESULT_SCHEMA, name: `plan-${(ticket.agentUsage?.length ?? 0) + 1}`, phase: 'planning',
+    prompt: planPrompt(ctx, ticket), schema: RESULT_SCHEMA, name: `plan-${(ticket.agentUsage?.length ?? 0) + 1}`, phase: 'planning', role: 'plan',
   });
   if (changed.length) ctx.log(p.fail(`The planning run changed files; they were thrown away: ${changed.join(', ')}.`));
   const result = attempt.failure ? undefined : attempt.result;

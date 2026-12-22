@@ -50,26 +50,29 @@
     "agents": {
       "$ref": "#/$defs/__schema23"
     },
-    "release": {
+    "runner": {
       "$ref": "#/$defs/__schema25"
     },
-    "protected": {
+    "release": {
       "$ref": "#/$defs/__schema26"
     },
-    "review": {
+    "protected": {
       "$ref": "#/$defs/__schema27"
     },
-    "plan": {
+    "review": {
       "$ref": "#/$defs/__schema28"
     },
-    "budget": {
+    "plan": {
       "$ref": "#/$defs/__schema29"
     },
-    "afterRelease": {
+    "budget": {
       "$ref": "#/$defs/__schema30"
     },
-    "prompt": {
+    "afterRelease": {
       "$ref": "#/$defs/__schema31"
+    },
+    "prompt": {
+      "$ref": "#/$defs/__schema32"
     }
   },
   "required": [
@@ -551,6 +554,45 @@
         "idleMinutes": {
           "default": 10,
           "$ref": "#/$defs/__schema24"
+        },
+        "claude": {
+          "type": "object",
+          "properties": {
+            "promptCacheTtl": {
+              "type": "string",
+              "enum": [
+                "5m",
+                "1h"
+              ]
+            },
+            "autoCompactTokens": {
+              "type": "integer",
+              "minimum": 100000,
+              "maximum": 9007199254740991
+            }
+          },
+          "additionalProperties": false
+        },
+        "limits": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "stopAt": {
+              "default": 95,
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "warnAt": {
+              "default": 60,
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "wait": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -561,6 +603,17 @@
       "maximum": 9007199254740991
     },
     "__schema25": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "keepAwake": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema26": {
       "default": {},
       "type": "object",
       "properties": {
@@ -579,7 +632,7 @@
       },
       "additionalProperties": false
     },
-    "__schema26": {
+    "__schema27": {
       "default": [
         "factory.config.json",
         ".github/workflows/**",
@@ -595,7 +648,7 @@
         "$ref": "#/$defs/__schema1"
       }
     },
-    "__schema27": {
+    "__schema28": {
       "default": {},
       "type": "object",
       "properties": {
@@ -615,7 +668,7 @@
       },
       "additionalProperties": false
     },
-    "__schema28": {
+    "__schema29": {
       "default": {},
       "type": "object",
       "properties": {
@@ -626,7 +679,7 @@
       },
       "additionalProperties": false
     },
-    "__schema29": {
+    "__schema30": {
       "type": "object",
       "properties": {
         "perRun": {
@@ -652,7 +705,7 @@
       },
       "additionalProperties": false
     },
-    "__schema30": {
+    "__schema31": {
       "default": [],
       "type": "array",
       "items": {
@@ -672,7 +725,7 @@
         "additionalProperties": false
       }
     },
-    "__schema31": {
+    "__schema32": {
       "default": {},
       "type": "object",
       "properties": {

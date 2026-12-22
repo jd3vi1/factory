@@ -94,10 +94,11 @@ function renderUsage(attempts: AgentAttempt[]): string {
     const { tokens, cost, limits } = attempt;
     return [
       `#${index + 1}  ${formatStarted(attempt.startedAt)} · ${attempt.agent} · ${attempt.model} · ${attempt.effort} effort → ${attempt.outcome}`,
-      field('Time', `${formatSeconds(attempt.seconds)} agent` + (attempt.gateSeconds === undefined ? '' : ` · ${formatSeconds(attempt.gateSeconds)} check`) +
+      ...(attempt.stopReason && attempt.stopReason !== 'passed' ? [field('Stopped', attempt.stopReason)] : []),
+      field('Time', `${formatSeconds(attempt.seconds)} agent` + (attempt.sleptSeconds ? ` · slept ${formatSeconds(attempt.sleptSeconds)}` : '') + (attempt.gateSeconds === undefined ? '' : ` · ${formatSeconds(attempt.gateSeconds)} check`) +
         ` · prompt ${formatCount(attempt.promptBytes, true)} bytes`),
       field('Tokens', tokens ? formatTokens(tokens, true) : 'not reported'),
-      field('Cost', cost ? `${formatCosts({ [cost.unit]: { amount: cost.amount, estimated: cost.source === 'estimated' } }, true)} (${cost.source}, ${cost.basis})` : 'not reported'),
+      field('Cost', cost ? `${formatCosts({ [cost.unit]: { amount: cost.amount, estimated: cost.source === 'estimated' } }, true)} (${cost.source}${attempt.partial ? ', partial' : ''}, ${cost.basis})` : 'not reported'),
       ...(limits ? [field('Limits', formatLimits(limits))] : []),
       ...(attempt.commands !== undefined || attempt.trace
         ? [field('Run', [attempt.commands !== undefined && `${attempt.commands} commands`, attempt.trace && `trace ${attempt.trace}`].filter(Boolean).join(' · '))]

@@ -9,13 +9,14 @@ import { ticketContext } from '../tickets/views.ts';
 
 /** What the runner knows about this run, whatever rules the project uses. */
 function runFacts(ctx: Context, ticket: Ticket, version: string): string {
-  const { version: { source }, paths, ports, verify, commands } = { ...ctx.config, commands: ctx.commands };
+  const { version: { source }, paths, ports, verify, quickCheck, commands } = { ...ctx.config, commands: ctx.commands };
   const kinds = Object.keys(verify.commands);
   return [
     `Ticket file: ${ticketPath(ctx, ticket)}. Use any existing changes in the checkout and start with the remaining work.`,
     version && `${source} is already ${version}; don't change the version.`,
     paths.log !== undefined && `${paths.log} has this ticket's log entry open. Replace its TODO lines (Built, Checked) with what you built and the checks you actually ran.`,
     kinds.length && `Focused checks: ${commands.verify} <${kinds.join('|')}> <arguments>.`,
+    quickCheck.length && `Before returning ready, run these once: ${quickCheck.map(({ run }) => `\`${run.join(' ')}\``).join(', ')}.`,
     ports?.reserved.length && `Never use these ports: ${ports.reserved.join(', ')}.`,
     approvalCriteria(ticket).length && `If the only open criterion needs the owner's approval, record each file they must look at with ${commands.tickets} review ${ticket.id} add <path> <what to check>, and return blocked.`,
   ].filter(Boolean).join('\n');

@@ -46,7 +46,7 @@ function attemptRecords(ctx: Context, tickets: Ticket[]): AttemptRecord[] {
       // A review's notes say what the run before it got wrong; its own numbers are not the builder's.
       const built = records.at(-1);
       if (built && run.reviewNotes) built.reviewNotes = [...built.reviewNotes ?? [], ...run.reviewNotes];
-      if (run.role || run.outcome === 'Did not start') continue;
+      if (run.role || run.outcome === 'Did not start' || run.outcome === 'Running' || run.stopReason === 'interrupted' || run.stopReason === 'usage-limit') continue;
       records.push({
         ticket: ticket.id, epic: ticket.epic, type: ticket.type, agent: run.provider, model: run.model, effort: run.effort, startedAt: run.startedAt,
         passed: run.outcome === 'Check passed', seconds: run.seconds, cost: run.cost, gateFailure: run.gateFailure,

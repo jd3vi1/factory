@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import type { Cost, LimitSnapshot, LimitWindow, Tokens } from '../usage/usage.ts';
 import { windowName } from '../usage/usage.ts';
+import { ClaudeSpend } from './claude-usage.ts';
 import { runJsonLines } from './process.ts';
 import { ClaudeStats } from './stats.ts';
-import { parseData, parseResult, type AgentResult, type Provider } from './types.ts';
+import { OUT_OF_USAGE, parseData, parseResult, traceEvents, type AgentResult, type Provider, type RunRequest } from './types.ts';
 
 const windowMinutes: Record<string, number> = { five_hour: 300, seven_day: 10080 };
 
@@ -55,6 +56,7 @@ type ClaudeResult = {
   is_error?: boolean;
   subtype?: string;
   result?: string;
+  errors?: string[];
   structured_output?: unknown;
   total_cost_usd?: number;
   usage?: unknown;
@@ -71,9 +73,12 @@ export function readClaudeResult(event: ClaudeResult): { result?: AgentResult; d
     data: parseData(event.structured_output) ?? parseData(event.result),
     tokens: readClaudeTokens(event.usage),
     cost,
-    failure: event.is_error ? event.subtype ?? 'error' : undefined,
+    // An API error still ends as `success`, with the message as the result.
+    failure: !event.is_error ? undefined : event.subtype && event.subtype !== 'success' ? event.subtype : errorText(event) || 'error',
   };
 }
+
+const errorText = (event: ClaudeResult) => [event.result, ...(event.errors ?? [])].filter(Boolean).join(' ').replace(/\s+/g, ' ').slice(0, 300);
 
 /**
  * Flags that keep a ticket run's context small. Without them every run started at 24-38K tokens (all
@@ -86,6 +91,80 @@ export const DEFAULT_TOOLS = ['Bash', 'Read', 'Edit', 'Write'];
 export function leanFlags(tools: readonly string[]): string[] {
   if (!tools.length) return [];
   return ['--tools', tools.join(','), '--disable-slash-commands', '--strict-mcp-config', '--exclude-dynamic-system-prompt-sections'];
+}
+
+/** The environment variables behind `agents.claude` (https://code.claude.com/docs/en/env-vars); nothing when unset. */
+export function claudeEnv({ promptCacheTtl, autoCompactTokens }: NonNullable<RunRequest['claudeOptions']> = {}): NodeJS.ProcessEnv {
+  return {
+    ...(promptCacheTtl ? { CLAUDE_CODE_PROMPT_CACHE_TTL: promptCacheTtl } : {}),
+    ...(autoCompactTokens ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(autoCompactTokens) } : {}),
+  };
+}
+
+/** Reads a Claude Code event stream, live or saved. */
+function collect(modelId: string) {
+  let commands = 0;
+  let cliVersion: string | undefined;
+  let sessionId: string | undefined;
+  let first: LimitSnapshot | undefined;
+  let last: LimitSnapshot | undefined;
+  let outcome: ReturnType<typeof readClaudeResult> | undefined;
+  /** Set by a `rate_limit_event` that turned a request away. */
+  let rejected: { resetsAt: number | null } | undefined;
+  let error = '';
+  const stats = new ClaudeStats();
+  const spend = new ClaudeSpend(modelId);
+  return {
+    observe(event: Record<string, unknown>, say: (line: string) => void = () => {}) {
+      stats.observe(event);
+      spend.observe(event);
+      if (typeof event.session_id === 'string') sessionId = event.session_id;
+      if (event.type === 'system' && event.subtype === 'init' && typeof event.claude_code_version === 'string') {
+        cliVersion = event.claude_code_version;
+      } else if (event.type === 'rate_limit_event') {
+        const info = event.rate_limit_info as { status?: string; resetsAt?: unknown } | undefined;
+        if (info?.status === 'rejected') rejected = { resetsAt: isCount(info.resetsAt) ? info.resetsAt : null };
+        const snapshot = parseClaudeLimits(event);
+        if (snapshot) { first ??= snapshot; last = snapshot; }
+      } else if (event.type === 'assistant') {
+        const content = (event.message as { content?: { type?: string; name?: string }[] } | undefined)?.content ?? [];
+        for (const block of content) if (block.type === 'tool_use' && block.name !== 'StructuredOutput') {
+          commands++;
+          say(`Claude is using ${block.name ?? 'a tool'}…`);
+        }
+      } else if (event.type === 'result') {
+        outcome = readClaudeResult(event as ClaudeResult);
+        error = outcome.failure ? errorText(event as ClaudeResult) : '';
+        if (!outcome.result && typeof event.result === 'string') say(event.result);
+      }
+    },
+    output() {
+      const counted = stats.result();
+      // Turned away, or an error in the CLI's own words. A turn that still finished was not stopped by it.
+      const out = !outcome?.result && (rejected || OUT_OF_USAGE.test(error));
+      const full = last?.windows.filter(({ usedPercent }) => usedPercent >= 100).at(-1);
+      // Older versions end the message with `|<epoch seconds>`.
+      const stamp = /\|(\d{10})\b/.exec(error)?.[1];
+      const limit = out ? { resetsAt: rejected?.resetsAt ?? (stamp ? Number(stamp) : full?.resetsAt ?? null), message: error || 'usage limit reached' } : undefined;
+      const seen = outcome?.tokens ? undefined : spend.totals();
+      return {
+        failure: limit?.message ?? outcome?.failure,
+        ...(limit ? { limit } : {}),
+        result: outcome?.result,
+        sessionId,
+        data: outcome?.data,
+        tokens: outcome?.tokens ?? seen?.tokens ?? null,
+        cost: outcome?.cost ?? seen?.cost,
+        ...(seen ? { partial: true } : {}),
+        commands,
+        ...(counted.calls ? { modelCalls: counted.calls, shellCommands: counted.tools?.Bash ?? 0 } : {}),
+        cliVersion,
+        stats: counted,
+        // Claude reports meters during the turn: the first reading already includes the first request.
+        limits: first ? { before: first, after: last !== first ? last : undefined } : undefined,
+      };
+    },
+  };
 }
 
 export const claude: Provider = {
@@ -101,49 +180,21 @@ export const claude: Provider = {
   defaultEffort: 'medium',
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   resumes: true,
-  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, claudeTools, resume, keepSession }) {
-    let commands = 0;
-    let sessionId: string | undefined;
-    const stats = new ClaudeStats();
+  fromTrace(trace, model) {
+    const stream = collect(model.id);
+    for (const event of traceEvents(trace)) stream.observe(event);
+    return stream.output();
+  },
+  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, claudeTools, claudeOptions, resume, keepSession }) {
     const lean = leanFlags(claudeTools ?? DEFAULT_TOOLS);
-    let first: LimitSnapshot | undefined;
-    let last: LimitSnapshot | undefined;
-    let outcome: ReturnType<typeof readClaudeResult> | undefined;
-    const { launched, failure } = await runJsonLines('claude', [
+    const stream = collect(model.id);
+    const { launched, failure, sleptSeconds } = await runJsonLines('claude', [
       '-p', prompt, '--output-format', 'stream-json', '--verbose',
       '--model', model.id, '--effort', effort,
       '--permission-mode', 'auto', ...keepSession || resume ? [] : ['--no-session-persistence'], ...resume ? ['--resume', resume] : [],
       '--json-schema', readFileSync(schemaPath, 'utf8'), ...lean,
-    ], cwd, (event) => {
-      stats.observe(event);
-      if (typeof event.session_id === 'string') sessionId = event.session_id;
-      if (event.type === 'rate_limit_event') {
-        const snapshot = parseClaudeLimits(event);
-        if (snapshot) { first ??= snapshot; last = snapshot; }
-      } else if (event.type === 'assistant') {
-        const content = (event.message as { content?: { type?: string; name?: string }[] } | undefined)?.content ?? [];
-        for (const block of content) if (block.type === 'tool_use' && block.name !== 'StructuredOutput') {
-          commands++;
-          console.log(`Claude is using ${block.name ?? 'a tool'}…`);
-        }
-      } else if (event.type === 'result') {
-        outcome = readClaudeResult(event as ClaudeResult);
-        if (!outcome.result && typeof event.result === 'string') console.log(event.result);
-      }
-    }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
-    return {
-      launched,
-      failure: failure ?? outcome?.failure,
-      result: outcome?.result,
-      sessionId,
-      data: outcome?.data,
-      tokens: outcome?.tokens ?? null,
-      cost: outcome?.cost,
-      commands,
-      stats: stats.result(),
-      profile: lean.length ? 'lean' : 'full',
-      // Claude reports meters during the turn: the first reading already includes the first request.
-      limits: first ? { before: first, after: last !== first ? last : undefined } : undefined,
-    };
+    ], cwd, (event) => stream.observe(event, (line) => console.log(line)), { trace: tracePath, maxMs: timeoutMs, idleMs, env: { ...(env ?? process.env), ...claudeEnv(claudeOptions) }, onHeartbeat });
+    const output = stream.output();
+    return { ...output, launched, sleptSeconds, failure: output.limit?.message ?? failure ?? output.failure, profile: lean.length ? 'lean' : 'full' };
   },
 };

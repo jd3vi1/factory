@@ -81,7 +81,7 @@ export async function reviewWork(ctx: Context, run: TicketRun, gate: string, rou
     reviewer = reviewerFor(ctx);
     ctx.log(`\n${p.bold(`Reviewing ${ticket.id}`)} ${p.dim(`(${reviewer.provider.name}, ${reviewer.model.id}, ${reviewer.effort} effort)`)}`);
     reviewed = await runAside(ctx, run, reviewer, {
-      prompt: reviewPrompt(ctx, run, ticket, gate), schema: REVIEW_SCHEMA, name: `review-${(ticket.agentUsage?.length ?? 0) + 1}`, phase: 'review',
+      prompt: reviewPrompt(ctx, run, ticket, gate), schema: REVIEW_SCHEMA, name: `review-${(ticket.agentUsage?.length ?? 0) + 1}`, phase: 'review', role: 'review',
     });
   } catch (error) {
     return fail((error as Error).message, error);

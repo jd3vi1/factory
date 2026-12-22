@@ -1,4 +1,4 @@
-/** One agent run: launch it, and add what it did to the ticket. */
+/** One agent run: launch it, and keep its record on the ticket. */
 import { join, relative } from 'node:path';
 import { readFileSync } from 'node:fs';
 import type { Context } from '../context.ts';
@@ -7,23 +7,60 @@ import { logSettings } from '../release/log.ts';
 import { estimateCost, type RunOutput } from '../providers/types.ts';
 import { painter, useColor } from '../style.ts';
 import type { Ticket } from '../tickets/schema.ts';
-import { addAgentAttempt } from '../tickets/store.ts';
+import { waitingOnOwner } from '../tickets/review.ts';
+import type { AgentAttempt } from '../usage/usage.ts';
+import { rememberLimits } from './limits.ts';
 import { buildPrompt } from './prompt.ts';
+import { fromTrace, guardRecord, INTERRUPTED, RUNNING, stopReasonFor, usageFields, writeRecord } from './record.ts';
 import { heartbeat, startStatus } from './status.ts';
 import { reload, type TicketRun } from './types.ts';
 
 export type AgentRun = RunOutput & {
   started: number;
+  /** Awake seconds. */
   elapsed: number;
   promptBytes: number;
   trace: string;
+  criteria: number;
 };
 
 /** A resumed session already holds the ticket and the rules: it needs only the failure. */
 export const resumePrompt = (ticket: Ticket, feedback: string) =>
   `You are still working on ticket ${ticket.id}, in the same checkout. The runner's checks did not pass. Fix this, tick only what you verified, and return your result again.\n\n${feedback}`;
 
-export type GateRecord = { gateSeconds?: number; gateFailure?: string; flakyTests?: string[] };
+export type GateRecord = {
+  gateSeconds?: number; gateFailure?: string; flakyTests?: string[];
+  gateSteps?: { name: string; seconds: number }[];
+  load?: number;
+  /** Time slept during the checks. */
+  sleptSeconds?: number;
+};
+
+function toRecord(run: Pick<TicketRun, 'agent'>, attempt: AgentRun, outcome: string, gate: GateRecord = {}): AgentAttempt {
+  const { provider, model, effort } = run.agent;
+  const slept = (attempt.sleptSeconds ?? 0) + (gate.sleptSeconds ?? 0);
+  return {
+    startedAt: new Date(attempt.started).toISOString(),
+    provider: provider.id,
+    agent: provider.name,
+    model: model.id,
+    effort,
+    outcome,
+    seconds: attempt.elapsed,
+    ...(slept ? { sleptSeconds: slept } : {}),
+    ...gate.gateSeconds === undefined ? {} : { gateSeconds: gate.gateSeconds },
+    ...gate.gateSteps?.length ? { gateSteps: gate.gateSteps } : {},
+    ...gate.load === undefined ? {} : { load: gate.load },
+    ...gate.gateFailure ? { gateFailure: gate.gateFailure.slice(0, 300) } : {},
+    ...gate.flakyTests?.length ? { flakyTests: gate.flakyTests } : {},
+    promptBytes: attempt.promptBytes,
+    criteria: attempt.criteria,
+    trace: attempt.trace,
+    ...attempt.sessionId ? { session: attempt.sessionId } : {},
+    ...(attempt.partial ? { partial: true } : {}),
+    ...usageFields(attempt, model),
+  };
+}
 
 export async function runAttempt(
   ctx: Context, run: TicketRun, { version, feedback, takeover, round, retries, resume, keepSession }: {
@@ -42,21 +79,43 @@ export async function runAttempt(
   const prompt = resume ? resumePrompt(ticket, feedback) : buildPrompt(ctx, ticket, { progress, version, gateFailure: feedback, takeover });
   const tracePath = join(run.files.logDir, `attempt-${number}.jsonl`);
   const started = Date.now();
-  const { maxMinutes, idleMinutes, claudeTools, codexClientName } = ctx.config.agents;
+  const { maxMinutes, idleMinutes, claudeTools, codexClientName, claude: claudeOptions } = ctx.config.agents;
   const budget = hold(ctx, ticket.id, { provider: provider.id, model: model.id, effort });
   startStatus(ctx, run, 'agent');
-  const output = await provider.run({
-    cwd: ctx.root, prompt, model, effort, schemaPath: run.files.schema, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools, codexClientName, resume, keepSession,
-    // Tells hooks and tools inside the agent that the runner owns this session.
-    // A `factory run` the agent starts itself (a project's own tests, say) is not part of this session.
-    env: { ...ctx.env, FACTORY_RUN: '1', [SESSION_ENV]: undefined, FACTORY_UNATTENDED: undefined },
-    onHeartbeat: ({ lastOutputAt }) => heartbeat(run, lastOutputAt),
+
+  const launch = { started, promptBytes: Buffer.byteLength(prompt), trace: relative(ctx.root, tracePath), criteria: ticket.criteria.length };
+  const open = { ...toRecord(run, { ...launch, elapsed: 0, launched: true, tokens: null }, RUNNING), pid: process.pid };
+  writeRecord(ctx, ticket.file, open);
+  let sleptMs = 0;
+  const awake = (slept: number) => Math.max(0, Math.round((Date.now() - started) / 1000) - slept);
+  const release = guardRecord(ctx, () => {
+    const slept = Math.round(sleptMs / 1000);
+    const spent = fromTrace(ctx, provider.id, model, launch.trace);
+    const record = toRecord(run, { ...spent, ...launch, elapsed: awake(slept), sleptSeconds: slept, launched: true, partial: true, tokens: spent.tokens ?? null }, INTERRUPTED);
+    writeRecord(ctx, ticket.file, { ...record, stopReason: 'interrupted' });
   });
+  let output: RunOutput;
+  try {
+    output = await provider.run({
+      cwd: ctx.root, prompt, model, effort, schemaPath: run.files.schema, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools, claudeOptions, codexClientName, resume, keepSession,
+      // Tells hooks and tools inside the agent that the runner owns this session.
+      // A `factory run` the agent starts itself (a project's own tests, say) is not part of this session.
+      env: { ...ctx.env, FACTORY_RUN: '1', [SESSION_ENV]: undefined, FACTORY_UNATTENDED: undefined },
+      onHeartbeat: (beat) => { sleptMs = beat.sleptMs ?? sleptMs; heartbeat(run, beat.lastOutputAt); },
+    });
+  } catch (error) {
+    writeRecord(ctx, ticket.file, { ...open, outcome: INTERRUPTED, stopReason: 'cli-error', seconds: awake(Math.round(sleptMs / 1000)), partial: true });
+    throw error;
+  } finally {
+    release();
+  }
+  const attempt = { ...output, ...launch, elapsed: awake(output.sleptSeconds ?? 0) };
   budget?.settle(output.cost ?? estimateCost(output.tokens, model.rates), output.launched);
-  return {
-    ...output, started, elapsed: Math.round((Date.now() - started) / 1000),
-    promptBytes: Buffer.byteLength(prompt), trace: relative(ctx.root, tracePath),
-  };
+  rememberLimits(ctx, provider.id, output);
+  // Saved now, so that a crash in the checks still leaves the agent's spend.
+  writeRecord(ctx, ticket.file, { ...toRecord(run, attempt, RUNNING), pid: process.pid });
+  run.open = attempt;
+  return attempt;
 }
 
 export function recordUsage(
@@ -64,28 +123,13 @@ export function recordUsage(
   /** For a station that is not the builder. */
   { agent = run.agent, role, reviewNotes }: { agent?: TicketRun['agent']; role?: 'review' | 'plan'; reviewNotes?: string[] } = {},
 ): void {
-  const { provider, model, effort } = agent;
-  addAgentAttempt(ctx, ticket, {
-    startedAt: new Date(attempt.started).toISOString(),
-    provider: provider.id,
-    agent: provider.name,
-    model: model.id,
-    effort,
-    outcome,
+  const stopReason = stopReasonFor(outcome, {
+    limit: Boolean(attempt.limit), needsHuman: outcome === 'Blocked' && (Boolean(attempt.result?.question) || waitingOnOwner(ticket) || Boolean(ticket.review?.length)),
+  });
+  writeRecord(ctx, ticket.file, {
+    ...toRecord({ agent }, attempt, outcome, gate), stopReason,
     ...role ? { role } : {},
     ...reviewNotes?.length ? { reviewNotes: reviewNotes.map((note) => note.slice(0, 300)) } : {},
-    seconds: attempt.elapsed,
-    ...gate.gateSeconds === undefined ? {} : { gateSeconds: gate.gateSeconds },
-    ...gate.gateFailure ? { gateFailure: gate.gateFailure.slice(0, 300) } : {},
-    ...gate.flakyTests?.length ? { flakyTests: gate.flakyTests } : {},
-    promptBytes: attempt.promptBytes,
-    ...attempt.commands === undefined ? {} : { commands: attempt.commands },
-    trace: attempt.trace,
-    ...attempt.sessionId ? { session: attempt.sessionId } : {},
-    ...attempt.profile ? { profile: attempt.profile } : {},
-    ...attempt.stats ? { stats: attempt.stats } : {},
-    tokens: attempt.tokens,
-    cost: attempt.cost ?? estimateCost(attempt.tokens, model.rates),
-    ...(attempt.limits ? { limits: attempt.limits } : {}),
   });
+  if (run.open === attempt) run.open = undefined;
 }

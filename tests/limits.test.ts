@@ -1,0 +1,140 @@
+/** Usage limits: holding back, stopping with what to do, waiting, and telling a limit from other errors. */
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { claude } from '../src/providers/claude.ts';
+import { codex } from '../src/providers/codex.ts';
+import { OUT_OF_USAGE } from '../src/providers/types.ts';
+import { tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
+
+const repos: Repo[] = [];
+const dirs: string[] = [];
+const make = (options?: RepoOptions) => {
+  const repo = tempRepo({ remote: false, ...options });
+  repos.push(repo);
+  return repo;
+};
+afterAll(() => {
+  for (const repo of repos.splice(0)) repo.done();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const window = (usedPercent: number, inSeconds: number) => JSON.stringify({
+  capturedAt: new Date().toISOString(), windows: [{ name: '5h', minutes: 300, usedPercent, resetsAt: Math.ceil(Date.now() / 1000) + inSeconds }],
+});
+const outcomes = (repo: Repo, id: string) => (repo.readTicket(id).agentUsage ?? []) as unknown as { outcome: string; stopReason: string }[];
+
+describe.concurrent('factory run and usage limits', () => {
+  it('does not start on an account that is nearly out, and warns when one is filling', async () => {
+    const r = make();
+    const id = r.ticket(1);
+    r.plan({ [id]: [{ write: { 'a.txt': 'a' } }] });
+    const limits = join(r.root, 'limits.json');
+    writeFileSync(limits, window(96, 3600));
+    const held = await r.cli(['run', '--once'], { FACTORY_STUB_LIMITS: limits });
+    expect(held.status).toBe(1);
+    expect(held.out).toContain('the stub 5h limit is at 96%');
+    expect(held.out).toContain(`factory run ${id} (add --wait`);
+    expect(held.out).toContain('factory run --handoff codex');
+    expect(r.readTicket(id).agentUsage).toBeUndefined();
+    writeFileSync(limits, window(70, 3600));
+    const ran = await r.cli(['run', '--once'], { FACTORY_STUB_LIMITS: limits });
+    expect(ran.status, ran.out).toBe(0);
+    expect(ran.out).toContain('Note: the stub 5h limit is at 70%');
+  });
+
+  it('stops on a limit with the reset time, then holds later runs until it', async () => {
+    const r = make();
+    const one = r.ticket(1);
+    r.plan({ [one]: [{ write: { 'half.txt': 'h' }, limit: { resetsInSeconds: 3600 } }] });
+    const run = await r.cli(['run', one]);
+    expect(run.status).toBe(1);
+    expect(run.out).toContain('Stub agent is out of usage (usage limit reached), resetting');
+    expect(outcomes(r, one)).toMatchObject([{ outcome: 'CLI failed', stopReason: 'usage-limit' }]);
+    const again = await r.cli(['run', one]);
+    expect(again.out).toContain('the stub usage limit is at 100%');
+    expect(outcomes(r, one)).toHaveLength(1);
+    expect(r.read('half.txt')).toBe('h');
+  });
+
+  it('waits for the reset with --wait, keeping the work and the retries', async () => {
+    const r = make();
+    const id = r.ticket(1);
+    r.plan({ [id]: [{ write: { 'half.txt': 'h' }, limit: { resetsInSeconds: 1 } }, { write: { 'rest.txt': 'r' } }] });
+    const run = await r.cli(['run', '--once', '--wait', '--retries', '0']);
+    expect(run.status, run.out).toBe(0);
+    expect(run.out).toContain('waiting for the stub limit until');
+    expect(r.git('show', 'main:half.txt')).toBe('h');
+    expect(outcomes(r, id).map(({ stopReason }) => stopReason)).toEqual(['usage-limit', 'passed']);
+  });
+
+  it('goes on in a queue with tickets of other agents', async () => {
+    const r = make();
+    const one = r.ticket(1, { priority: 'P1', recommended: { agent: 'claude', model: 'sonnet', why: 'x' } });
+    const two = r.ticket(2);
+    r.plan({ [two]: [{ write: { 'two.txt': '2' } }] });
+    r.write('.git/factory-limits-claude.json', window(100, 3600));
+    const run = await r.cli(['run']);
+    expect(run.status).toBe(1);
+    expect(run.out).toContain(`Stopped at ${one}: the claude 5h limit is at 100%`);
+    expect(run.out).toContain('claude is out of usage');
+    expect(r.git('branch', '--show-current')).toBe('main');
+    expect(r.git('show', 'main:two.txt')).toBe('2');
+    expect(r.readTicket(two).status).toBe('done');
+  });
+});
+
+describe('telling a usage limit from other errors', () => {
+  /** A stand-in CLI that prints these events and exits 1. */
+  async function run(provider: typeof claude, name: string, events: object[]) {
+    const cwd = mkdtempSync(join(tmpdir(), 'limit-'));
+    dirs.push(cwd);
+    const binary = join(cwd, name);
+    writeFileSync(join(cwd, 'events'), events.map((event) => `${JSON.stringify(event)}\n`).join(''));
+    writeFileSync(binary, '#!/bin/sh\n[ "$1" = app-server ] && exit 0\n[ "$1" = --version ] && exit 0\ncat events\nexit 1\n');
+    chmodSync(binary, 0o755);
+    writeFileSync(join(cwd, 'schema.json'), '{}');
+    const env = { PATH: '/bin:/usr/bin', [`${name.toUpperCase()}_BIN`]: binary };
+    return provider.run({ cwd, prompt: 'x', model: { id: 'm' }, effort: 'low', schemaPath: join(cwd, 'schema.json'), env });
+  }
+  const result = (text: string) => ({ type: 'result', subtype: 'success', is_error: true, result: text });
+
+  it('reads Claude Code\'s rejected rate limit event', async () => {
+    const output = await run(claude, 'claude', [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1900000000 } }, result("You've hit your session limit · resets 3pm")]);
+    expect(output.limit).toEqual({ resetsAt: 1900000000, message: "You've hit your session limit · resets 3pm" });
+    expect(output.failure).toBe("You've hit your session limit · resets 3pm");
+  });
+
+  it('reads the limit from the error text, and leaves other errors alone', async () => {
+    expect((await run(claude, 'claude', [result('Claude AI usage limit reached|1900000000')])).limit?.resetsAt).toBe(1900000000);
+    const other = await run(claude, 'claude', [{ type: 'rate_limit_event', rate_limit_info: { status: 'allowed' } }, result('API Error: Server is temporarily limiting requests')]);
+    expect(other.limit).toBeUndefined();
+  });
+
+  it('reads Codex\'s failed turn', async () => {
+    const output = await run(codex, 'codex', [{ type: 'turn.failed', error: { message: "You've hit your usage limit. Try again at 4:00 PM." } }]);
+    expect(output.limit).toEqual({ resetsAt: null, message: "You've hit your usage limit. Try again at 4:00 PM." });
+  });
+
+  it('passes the Claude Code options on only when they are set', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'options-'));
+    dirs.push(cwd);
+    const binary = join(cwd, 'claude');
+    writeFileSync(binary, '#!/bin/sh\nenv > env.txt\n');
+    chmodSync(binary, 0o755);
+    writeFileSync(join(cwd, 'schema.json'), '{}');
+    const launch = async (claudeOptions?: { promptCacheTtl?: '5m'; autoCompactTokens?: number }) => {
+      await claude.run({ cwd, prompt: 'x', model: { id: 'm' }, effort: 'low', schemaPath: join(cwd, 'schema.json'), env: { PATH: '/bin:/usr/bin', CLAUDE_BIN: binary }, claudeOptions });
+      return readFileSync(join(cwd, 'env.txt'), 'utf8');
+    };
+    expect(await launch()).not.toMatch(/CACHE_TTL|AUTO_COMPACT/);
+    const set = await launch({ promptCacheTtl: '5m', autoCompactTokens: 150_000 });
+    expect(set).toContain('CLAUDE_CODE_PROMPT_CACHE_TTL=5m');
+    expect(set).toContain('CLAUDE_CODE_AUTO_COMPACT_WINDOW=150000');
+  });
+
+  it.each(['Credit balance is too low', "You've hit your Opus limit", 'insufficient_quota'])('counts %s', (message) => {
+    expect(OUT_OF_USAGE.test(message)).toBe(true);
+  });
+});
