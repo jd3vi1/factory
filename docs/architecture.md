@@ -15,6 +15,8 @@
 | `src/lock/` | lock files under the Git common directory; `parallel.ts` in `src/runner/` runs tickets side by side |
 | `src/providers/` | one adapter per agent CLI, plus `stub` for tests |
 | `src/init/`, `src/doctor/` | detection, scaffolding, managed blocks; invariants |
+| `src/draft/` | `factory draft`: the prompt, the answer's shape, and the guard that undoes anything the agent wrote |
+| `src/budget/`, `src/unattended/`, `src/verify-main/` | cost estimates and the session ledger; the unattended run and its summary; `afterRelease` checks |
 | `src/usage/`, `src/verify/`, `src/cli/` | usage maths and views; focused checks and port probe; command specs, help, completion |
 | `tests/helpers/` | `tempRepo()` (Git repo plus bare remote) and the stub provider |
 

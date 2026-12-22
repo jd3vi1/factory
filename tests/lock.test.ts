@@ -69,9 +69,9 @@ describe.concurrent('two runners', () => {
     const first = r.cli(['run', id]);
     await until(() => r.exists('started.txt'));
     const [same, elsewhere] = await Promise.all([r.cli(['run', id]), r.cli(['run', id], {}, other)]);
-    expect(same.status, same.out).toBe(3);
+    expect(same.status, same.out).toBe(4);
     expect(same.out).toContain('Another run is working in this checkout');
-    expect(elsewhere.status, elsewhere.out).toBe(3);
+    expect(elsewhere.status, elsewhere.out).toBe(4);
     expect(elsewhere.out).toContain(`${id} is being run by another process`);
     const done = await first;
     expect(done.status, done.out).toBe(0);

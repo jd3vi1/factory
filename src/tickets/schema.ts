@@ -75,6 +75,10 @@ function buildSchema(ctx: Context) {
     unreleased: z.boolean().optional(),
     /** `release.when: after-merge`: what the release log will say, written by the run. */
     logText: z.strictObject({ built: text, checked: text }).optional(),
+    /** Proposed by `factory draft`: nothing runs it until `factory accept`. */
+    draft: z.boolean().optional(),
+    /** What drafting cost, apart from the build attempts in agentUsage. */
+    draftUsage: z.array(attemptSchema.extend({ role: z.literal('draft') })).optional(),
   });
 }
 

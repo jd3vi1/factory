@@ -173,7 +173,7 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
       keepRecords(ctx, dir, id);
       const kept = `; ${dir} is kept on ${branch}`;
       if (interrupted) return { state: 'interrupted', detail: `stopped${kept}` };
-      if (code === 3) return { state: 'taken', detail: why };
+      if (code === 4) return { state: 'taken', detail: why };
       if (code !== 0) return { state: 'stopped', detail: `${why || `the runner ended with ${code ?? 'a signal'}`}${kept}` };
       return settle(ticket, dir, branch);
     } catch (error) {

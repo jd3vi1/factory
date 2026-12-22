@@ -54,6 +54,8 @@ export type RunOutput = {
   launched: boolean;
   failure?: string;
   result?: AgentResult;
+  /** The final message's JSON, whatever its shape: how a caller with its own schema reads the answer. */
+  data?: unknown;
   tokens: Tokens | null;
   /** Cost the CLI reported itself. Left out when the runner should estimate from rates. */
   cost?: Cost;
@@ -84,6 +86,16 @@ export interface Provider {
   defaultEffort: string;
   efforts: readonly string[];
   run(request: RunRequest): Promise<RunOutput>;
+}
+
+/** An object, or the JSON text of one. */
+export function parseData(value: unknown): unknown {
+  if (typeof value !== 'string') return typeof value === 'object' && value !== null ? value : undefined;
+  try {
+    return parseData(JSON.parse(value));
+  } catch {
+    return undefined;
+  }
 }
 
 export function parseResult(value: unknown): AgentResult | undefined {

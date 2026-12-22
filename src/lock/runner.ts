@@ -9,8 +9,10 @@ import { adoptLock, describeOwner, tryLock, type Lock, type Owner } from './lock
 /** Set by a parent on the runner it starts: `name:token` pairs it holds for the child. */
 export const LOCKS_ENV = 'FACTORY_LOCKS';
 
-/** Another run holds it, so this one does nothing. */
-export class Taken extends Error {}
+/** Another run holds it, so this one does nothing. Exit status 4. */
+export class Taken extends Error {
+  readonly exitCode = 4;
+}
 
 export const commonDir = (ctx: Context) => resolve(ctx.root, ctx.git('rev-parse', '--git-common-dir'), 'factory');
 export const locksDir = (ctx: Context) => join(commonDir(ctx), 'locks');

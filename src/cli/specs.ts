@@ -36,6 +36,8 @@ function runSpec(ctx: Context) {
       { name: 'model', arg: 'alias|id', desc: 'The model: an alias or a full model id.', values: models },
       { name: 'effort', arg: 'level', desc: 'Reasoning effort, checked against the agent’s levels.', values: efforts },
       { name: 'handoff', arg: 'agent[/model[/effort]]', desc: 'Continue the ticket branch you are on (or the named ticket\'s branch) with another agent, keeping its commits and uncommitted work. The branch is renamed to the new agent.', values: providerIds },
+      { name: 'unattended', desc: 'Never ask anything: each ticket runs in a worktree, one that needs a person is left with its question, and a summary is written. Exit 0 clean, 1 error, 2 tickets wait for a person, 3 budget reached.' },
+      { name: 'budget', arg: 'amount', desc: 'Stop before a ticket the rest of this amount is not likely to cover. In budget.unit, usd unless configured.' },
       { name: 'retries', arg: 'n', desc: 'Agent reruns after a failed gate or an incomplete release, with the failure in the prompt. 0 stops at once.', default: '1', values: ['0', '1', '2', '3'] },
     ],
     notes: [
@@ -111,6 +113,18 @@ export function factoryCli(ctx: Context): Cli {
       examples: [`${t} new feature P2 "Search" "Title here"`],
     },
     {
+      name: 'draft', summary: 'An agent reads the repository and proposes a ticket. Nothing runs it until you accept it.',
+      positionals: [{ name: 'text', desc: 'One line saying what you want; with --edit, what to change.', rest: true }],
+      options: [
+        { name: 'agent', arg: 'agent[/model[/effort]]', desc: `Who drafts, for example claude/sonnet. Default ${ctx.config.agents.default}.`, values: models },
+        { name: 'epic', arg: 'text', desc: 'Put the ticket in this epic.' },
+        { name: 'type', arg: 'type', desc: 'Make it this type.', values: types },
+        { name: 'edit', arg: 'id', desc: 'Revise this draft instead of writing a new one.', values: 'ticket' },
+      ],
+      examples: [`${t} draft "Export the report as CSV"`, `${t} draft --edit ${prefix}141 "Leave the totals out"`],
+    },
+    { name: 'accept', summary: 'Accept a draft, which makes it ready to run.', positionals: [id] },
+    {
       name: 'move', summary: 'Change a ticket’s status.',
       positionals: [id, { name: 'status', values: statuses }, { name: 'version', desc: 'The release that finished it, when the status is done.', optional: true }],
       examples: [`${t} move ${prefix}141 in-progress`, `${t} move ${prefix}141 done 2.0.44`],
@@ -123,6 +137,8 @@ export function factoryCli(ctx: Context): Cli {
     { name: 'ports', summary: 'Check that the ports in ports.probe are free.', positionals: [{ name: 'name', values: Object.keys(ctx.config.ports?.probe ?? {}), rest: true, optional: true }] },
     { name: 'gate', summary: 'Run the gate alone, without a ticket.' },
     { name: 'release', summary: 'With release.when "after-merge": release the finished tickets that have reached main.' },
+    { name: 'summary', summary: 'What the last unattended run did.', options: [json] },
+    { name: 'verify-main', summary: 'Run the afterRelease checks on main, in a worktree of their own, filing a ticket for a new failure.' },
     { name: 'status', summary: 'What each run is doing, in this checkout and its worktrees.', options: [json] },
     {
       name: 'init', summary: 'Set up this folder. It only adds, and asks nothing.',
