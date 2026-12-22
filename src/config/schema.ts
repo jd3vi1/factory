@@ -107,7 +107,13 @@ export const configSchema = z.strictObject({
     when: z.enum(['in-run', 'after-merge']).default('in-run'),
   }).prefault({}),
   protected: z.array(text).default(DEFAULT_PROTECTED),
-  review: z.strictObject({ enabled: z.boolean().default(false), agent: text.optional() }).prefault({}),
+  review: z.strictObject({
+    enabled: z.boolean().default(false),
+    /** `<agent>[/<model>[/<effort>]]`, default claude/opus. */
+    agent: text.optional(),
+    /** Times changes go back to the builder before a person is asked. */
+    maxRounds: z.number().int().min(0).max(3).default(1),
+  }).prefault({}),
   plan: z.strictObject({ approval: z.boolean().default(false) }).prefault({}),
   /** What runs may spend, in one unit; costs in different units are never added together. */
   budget: z.strictObject({

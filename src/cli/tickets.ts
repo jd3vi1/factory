@@ -40,10 +40,20 @@ function printJson(ctx: Context, ticket: Ticket | undefined, field: string | und
 
 /** The recorded runs as the suggestions read them. One that never started says nothing about the agent. */
 function attemptRecords(ctx: Context, tickets: Ticket[]): AttemptRecord[] {
-  return tickets.flatMap((ticket) => (ticket.agentUsage ?? []).filter(({ outcome }) => outcome !== 'Did not start').map((run) => ({
-    ticket: ticket.id, epic: ticket.epic, type: ticket.type, agent: run.provider, model: run.model, effort: run.effort, startedAt: run.startedAt,
-    passed: run.outcome === 'Check passed', seconds: run.seconds, cost: run.cost, gateFailure: run.gateFailure,
-  })));
+  return tickets.flatMap((ticket) => {
+    const records: AttemptRecord[] = [];
+    for (const run of ticket.agentUsage ?? []) {
+      // A review's notes say what the run before it got wrong; its own numbers are not the builder's.
+      const built = records.at(-1);
+      if (built && run.reviewNotes) built.reviewNotes = [...built.reviewNotes ?? [], ...run.reviewNotes];
+      if (run.role || run.outcome === 'Did not start') continue;
+      records.push({
+        ticket: ticket.id, epic: ticket.epic, type: ticket.type, agent: run.provider, model: run.model, effort: run.effort, startedAt: run.startedAt,
+        passed: run.outcome === 'Check passed', seconds: run.seconds, cost: run.cost, gateFailure: run.gateFailure,
+      });
+    }
+    return records;
+  });
 }
 
 /** A warning, never a failure; closed tickets are history. */

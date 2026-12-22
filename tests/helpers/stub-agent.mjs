@@ -4,7 +4,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname } from 'node:path';
 
 const prompt = readFileSync(process.env.FACTORY_STUB_PROMPT, 'utf8');
-const [, ticket] = /You are (?:still )?working on ticket ([A-Z]+-\d+)/.exec(prompt);
+// A review takes its steps from "<ticket>:review".
+const [, verb, id] = /You are (still working on|working on|reviewing) ticket ([A-Z]+-\d+)/.exec(prompt);
+const ticket = verb === 'reviewing' ? `${id}:review` : id;
 const planFile = process.env.FACTORY_STUB_PLAN;
 const steps = JSON.parse(readFileSync(planFile, 'utf8'))[ticket] ?? [];
 const counter = `${planFile}.${ticket}`;
@@ -34,9 +36,9 @@ for (const path of step.remove ?? []) rmSync(path, { force: true });
 if (step.hang) await new Promise((resolve) => setTimeout(resolve, 60_000));
 if (step.exit !== undefined) process.exit(step.exit);
 
-const status = step.status ?? 'ready';
+const status = step.status ?? (verb === 'reviewing' ? 'approve' : 'ready');
 if (status === 'ready' && !step.noTick) {
-  const file = step.ticketFile ?? `docs/tickets/${ticket}-sample.json`;
+  const file = step.ticketFile ?? `docs/tickets/${id}-sample.json`;
   const data = JSON.parse(readFileSync(file, 'utf8'));
   data.criteria = data.criteria.map((c) => ({ ...c, checked: true }));
   writeFileSync(file, JSON.stringify(data, null, 2) + '\n');

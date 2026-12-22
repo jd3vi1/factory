@@ -15,6 +15,7 @@ import { gateSummary, gateTicket } from './gate.ts';
 import { currentVersion } from './prepare.ts';
 import { protectedHits, protectedNote, restoreAllows } from './protected.ts';
 import { addNote } from '../tickets/store.ts';
+import { reviewWork } from './review.ts';
 import { setPhase } from './status.ts';
 import { reload, type TicketRun } from './types.ts';
 
@@ -32,7 +33,7 @@ export function commitTicket(ctx: Context, run: TicketRun): void {
 }
 
 /** A ticket closed already: publish its commit, or gate and commit one that was closed by hand. */
-export function commitClosedTicket(ctx: Context, run: TicketRun): void {
+export async function commitClosedTicket(ctx: Context, run: TicketRun): Promise<void> {
   const dirty = ctx.git('status', '--porcelain');
   if (run.start !== run.base.sha) {
     if (dirty || ctx.git('show', '-s', '--format=%P%n%s', run.start) !== `${run.base.sha}\n${subject(ctx, run)}`) {
@@ -46,6 +47,8 @@ export function commitClosedTicket(ctx: Context, run: TicketRun): void {
   if (!dirty) throw new Error(`${finished.id} has no changes to commit.`);
   const outcome = gateTicket(ctx, run, finished, finished.version);
   if (!outcome.ok) throw new Error(`${finished.id} failed the gate (${gateSummary(outcome)}).\n${outcome.excerpt}`);
+  const asked = await reviewWork(ctx, run, `Passed: ${ctx.config.gate.map(({ name }) => name).join(', ')}`, { sent: 0 });
+  if (asked !== undefined) throw new Error(`${finished.id}: the reviewer asked for changes. Rerun with ${ctx.commands.run} ${finished.id} to give them to the agent.\n${asked}`);
   commitTicket(ctx, run);
 }
 

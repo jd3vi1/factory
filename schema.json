@@ -605,6 +605,12 @@
         },
         "agent": {
           "$ref": "#/$defs/__schema1"
+        },
+        "maxRounds": {
+          "default": 1,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
         }
       },
       "additionalProperties": false

@@ -27,7 +27,7 @@
 | `protected` | the runner's config, CI workflows, test, lint and typecheck settings | Globs a run may not change and release by itself; `[]` turns it off |
 | `prompt.rules` | built in | Paragraphs that open every prompt. `{ticketId}`, `{guide}`, `{version}`, `{logPath}`, `{reservedPorts}`, `{tickets}`, `{run}`, `{verify}` and `{port:<name>}` are filled in |
 
-Not available yet: `release.when: "after-merge"`, `review` and `plan.approval` stop a run with a message. `ports.perRun` is ignored with a warning.
+Not available yet: `release.when: "after-merge"` and `plan.approval` stop a run with a message. `ports.perRun` is ignored with a warning.
 
 Test reports: `vitest-json` adds its own flags; `junit` adds a flag to pytest and otherwise reads `reportFile`; `plain` (the default) uses the exit status. `rerunTimeouts` runs the files that only timed out once more.
 
@@ -46,3 +46,7 @@ An agent that returns blocked with a `question` moves its ticket to `needs-human
 ## Retries
 
 After a failed quick check, gate or incomplete release, the runner continues the same agent session (`claude --resume`, `codex exec resume`) with only the failure, and starts a fresh one if that cannot start. Antigravity, and a run that hit its time cap or stalled, start fresh with the whole prompt. Sessions are kept on disk only when a retry is possible.
+
+## Review
+
+`review: { "enabled": true, "agent": "claude/opus", "maxRounds": 1 }`, off by default. After the gate passes, a fresh session of that agent reads the ticket, the diff against main, the gate's result and the list of changed images, never the builder's handoff, and approves or asks for changes. It works in a temporary copy of the checkout, so nothing it changes is kept; what it tried to change is reported. Changes go back to the builder and pass the quick check and gate again; after `maxRounds` the ticket goes to `needs-human` with the notes. A review that does not run stops the release. Reviews are recorded with role `review`, so `usage` shows their cost apart and first-pass figures leave them out.

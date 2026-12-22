@@ -59,8 +59,12 @@ export async function runAttempt(
   };
 }
 
-export function recordUsage(ctx: Context, run: TicketRun, ticket: Ticket, outcome: string, attempt: AgentRun, gate: GateRecord = {}): void {
-  const { provider, model, effort } = run.agent;
+export function recordUsage(
+  ctx: Context, run: TicketRun, ticket: Ticket, outcome: string, attempt: AgentRun, gate: GateRecord = {},
+  /** For a station that is not the builder. */
+  { agent = run.agent, role, reviewNotes }: { agent?: TicketRun['agent']; role?: 'review' | 'plan'; reviewNotes?: string[] } = {},
+): void {
+  const { provider, model, effort } = agent;
   addAgentAttempt(ctx, ticket, {
     startedAt: new Date(attempt.started).toISOString(),
     provider: provider.id,
@@ -68,6 +72,8 @@ export function recordUsage(ctx: Context, run: TicketRun, ticket: Ticket, outcom
     model: model.id,
     effort,
     outcome,
+    ...role ? { role } : {},
+    ...reviewNotes?.length ? { reviewNotes: reviewNotes.map((note) => note.slice(0, 300)) } : {},
     seconds: attempt.elapsed,
     ...gate.gateSeconds === undefined ? {} : { gateSeconds: gate.gateSeconds },
     ...gate.gateFailure ? { gateFailure: gate.gateFailure.slice(0, 300) } : {},

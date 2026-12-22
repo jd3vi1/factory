@@ -4,7 +4,7 @@ import type { Context } from '../context.ts';
 import { matchesEpic } from '../tickets/queue.ts';
 import { totalsLine, wrap } from '../tickets/list.ts';
 import type { Ticket } from '../tickets/schema.ts';
-import { agentLabel, formatCosts, formatCount, formatLimits, formatSeconds, summarizeAgentUsage, type UsageSummary } from './usage.ts';
+import { agentLabel, builderRuns, formatCosts, formatCount, formatLimits, formatSeconds, summarizeAgentUsage, type UsageSummary } from './usage.ts';
 
 type Column = { label: string; align?: 'right'; drop?: number };
 
@@ -63,7 +63,7 @@ export function renderUsageReport(
     { label: 'Calls/run', align: 'right', drop: 8 }, { label: 'Start ctx', align: 'right', drop: 9 },
   ];
 
-  const byTicket = used.map((ticket) => usageRow(ticket.id, summarizeAgentUsage(ticket.agentUsage!), ticket.agentUsage!.at(-1)!.outcome));
+  const byTicket = used.map((ticket) => usageRow(ticket.id, summarizeAgentUsage(ticket.agentUsage!), (builderRuns(ticket.agentUsage).at(-1) ?? ticket.agentUsage!.at(-1)!).outcome));
   const configurations = [...new Set(attempts.map(agentLabel))];
   const byAgent = configurations.map((label) => usageRow(label, summarizeAgentUsage(attempts.filter((attempt) => agentLabel(attempt) === label)), ''));
   // `lean` runs trim the CLI's tools and skills; `full` and unrecorded runs carry the whole default context.

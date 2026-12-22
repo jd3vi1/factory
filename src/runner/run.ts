@@ -54,7 +54,7 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
         const { version, feedback } = prepareTicket(ctx, run);
         await buildTicket(ctx, run, { version, feedback, retries, rerun });
         commitTicket(ctx, run);
-      } else commitClosedTicket(ctx, run);
+      } else await commitClosedTicket(ctx, run);
       await publishTicket(ctx, run, session);
     } catch (error) {
       if (!(error instanceof NeedsHuman)) {

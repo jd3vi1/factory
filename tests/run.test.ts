@@ -203,12 +203,12 @@ describe.concurrent('factory run', () => {
   });
 
   it('refuses settings it cannot honour before running an agent', async () => {
-    const r = make({ remote: false, config: { git: { mode: 'pr' }, review: { enabled: true } } });
+    const r = make({ remote: false, config: { git: { mode: 'pr' }, review: { enabled: true, agent: 'nobody' } } });
     r.ticket(1);
     const run = await r.cli(['run', '--once']);
     expect(run.status).toBe(1);
     expect(run.out).toContain('git.mode is "pr" but there is no "origin" remote');
-    expect(run.out).toContain('"review" is not available yet');
+    expect(run.out).toContain('review.agent: --provider must be one of');
     expect(r.git('branch', '--list', 'stub/*')).toBe('');
   });
 

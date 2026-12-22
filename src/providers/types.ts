@@ -1,6 +1,6 @@
 import type { Cost, CostUnit, Limits, Tokens } from '../usage/usage.ts';
 
-export type AgentResult = { status: 'ready' | 'blocked'; handoff: string; question?: string };
+export type AgentResult = { status: 'ready' | 'blocked' | 'approve' | 'changes'; handoff: string; question?: string };
 
 /** Per-million-token rates used to estimate cost when the CLI does not report one. */
 export type Rates = {
@@ -86,6 +86,14 @@ export const RESULT_SCHEMA = {
   additionalProperties: false,
 };
 
+/** A reviewer's answer: the handoff holds what must change. */
+export const REVIEW_SCHEMA = {
+  type: 'object',
+  properties: { status: { type: 'string', enum: ['approve', 'changes'] }, handoff: { type: 'string' } },
+  required: ['status', 'handoff'],
+  additionalProperties: false,
+};
+
 /** One agent CLI the ticket runner can drive. */
 export interface Provider {
   /** Short id used on the command line, in branch names (`<provider>/<ticket>`) and in usage records. */
@@ -120,7 +128,7 @@ export function parseResult(value: unknown): AgentResult | undefined {
     }
   }
   const parsed = value as Partial<AgentResult> | null;
-  if ((parsed?.status === 'ready' || parsed?.status === 'blocked') && typeof parsed.handoff === 'string') {
+  if (parsed?.status && ['ready', 'blocked', 'approve', 'changes'].includes(parsed.status) && typeof parsed.handoff === 'string') {
     return { status: parsed.status, handoff: parsed.handoff, ...typeof parsed.question === 'string' && parsed.question.trim() && { question: parsed.question.trim() } };
   }
 }

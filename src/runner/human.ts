@@ -2,7 +2,9 @@
 import type { Context } from '../context.ts';
 import { PARK_SUBJECT, parkBranch, worktreeOf } from '../git/rebase.ts';
 import { writeBoard } from '../tickets/board.ts';
-import type { TicketRun } from './types.ts';
+import { vocabulary } from '../tickets/schema.ts';
+import { updateTicket } from '../tickets/store.ts';
+import { reload, type TicketRun } from './types.ts';
 
 export class NeedsHuman extends Error {
   readonly ticketId: string;
@@ -10,6 +12,18 @@ export class NeedsHuman extends Error {
     super(question);
     this.ticketId = ticketId;
   }
+}
+
+/** Store the question and move the ticket to needs-human; without a question, forget an answer that was used. */
+export function askHuman(ctx: Context, run: TicketRun, question: string | undefined): void {
+  const current = reload(ctx, run.ticket)!;
+  if (!question) {
+    if (current.answer) updateTicket(ctx, current.file, () => ({ question: undefined, answer: undefined }));
+    return;
+  }
+  updateTicket(ctx, current.file, () => ({ status: vocabulary(ctx.config).status.needsHuman, question, answer: undefined }));
+  writeBoard(ctx);
+  throw new NeedsHuman(current.id, question);
 }
 
 /** Commit the work on the branch and go to main. Returns true when the checkout has to stay on the branch. */

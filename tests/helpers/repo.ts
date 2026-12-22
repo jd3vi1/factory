@@ -16,7 +16,7 @@ const STUB = resolve(import.meta.dirname, 'stub-agent.mjs');
 export type Step = {
   write?: Record<string, string>;
   remove?: string[];
-  status?: 'ready' | 'blocked';
+  status?: 'ready' | 'blocked' | 'approve' | 'changes';
   handoff?: string;
   question?: string;
   /** Fail at once when asked to resume, once. */
