@@ -16,7 +16,7 @@ import { readTicket } from '../tickets/store.ts';
 
 export type RunValues = {
   epic?: string; provider?: string; agent?: string; model?: string; effort?: string; retries?: string; handoff?: string;
-  once?: boolean; rerun?: boolean; worktree?: boolean;
+  once?: boolean; rerun?: boolean; worktree?: boolean; wait?: boolean;
 };
 
 const ticketList = /^(?:[A-Za-z][A-Za-z0-9_-]*-)?\d+(?:,(?:[A-Za-z][A-Za-z0-9_-]*-)?\d+)*$/;
@@ -45,6 +45,7 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
   }
 
   assertRunnable(ctx);
+  if (values.wait) ctx.config.agents.limits.wait = true;
   // A batch's inner runs are covered by the lock the outer one holds.
   const awake = ctx.config.runner.keepAwake && !inWorktree ? keepAwake({ env: ctx.env }) : undefined;
   if (awake) ctx.log(p.dim('Keeping the computer awake while this runs. Closing the lid still puts it to sleep.'));

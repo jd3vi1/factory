@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { cliVersion, runJsonLines } from './process.ts';
-import { parseResult, type Provider, type RunOutput } from './types.ts';
+import { OUT_OF_USAGE, parseResult, type Provider, type RunOutput } from './types.ts';
 
 const count = z.number().int().nonnegative();
 const usage = z.object({
@@ -62,6 +62,7 @@ export const agy: Provider = {
       if (final.status === 'SUCCESS') result = parseResult(final.structured_output) ?? parseResult(final.response);
       else reportedFailure = final.error || `Antigravity finished with status ${final.status}`;
     }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
-    return { launched, failure: /^(timed out|stalled)/.test(failure ?? '') ? failure : reportedFailure ?? failure, result, tokens, commands, shellCommands: commands, cliVersion: version, sleptSeconds };
+    const limit = !result && reportedFailure && OUT_OF_USAGE.test(reportedFailure) ? { resetsAt: null, message: reportedFailure } : undefined;
+    return { ...(limit ? { limit } : {}), launched, failure: /^(timed out|stalled)/.test(failure ?? '') ? failure : reportedFailure ?? failure, result, tokens, commands, shellCommands: commands, cliVersion: version, sleptSeconds };
   },
 };

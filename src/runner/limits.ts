@@ -1,0 +1,131 @@
+/**
+ * Usage limits: hold back before launching on an account that is nearly out, and when a run stops on a limit,
+ * either wait for the reset or say when it comes. A limit stop does not use up a retry.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { Context } from '../context.ts';
+import type { ModelSpec, Provider, RunOutput } from '../providers/types.ts';
+import { painter, useColor } from '../style.ts';
+import { loadTickets } from '../tickets/store.ts';
+import type { LimitSnapshot, LimitWindow } from '../usage/usage.ts';
+import { limitHint } from './handoff.ts';
+import { setPhase } from './status.ts';
+import type { TicketRun } from './types.ts';
+
+/** After this many waits on one ticket the reading is not to be trusted. */
+const MAX_WAITS = 3;
+/** Past the reset time, for clocks that differ a little. */
+const MARGIN_MS = 1000;
+
+export class LimitError extends Error {
+  readonly provider: string;
+
+  constructor(provider: string, message: string) {
+    super(message);
+    this.provider = provider;
+  }
+}
+
+/** `resetsAt` is in epoch seconds, null when unknown. */
+type Held = { why: string; resetsAt: number | null };
+
+export const resetTime = (resetsAt: number) => `${new Date(resetsAt * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+
+const FAMILIES = ['opus', 'sonnet', 'haiku', 'fable'];
+
+/** The windows that count for `model` and are still running. A recorded reading needs a reset time to be believed. */
+function open(snapshot: LimitSnapshot, model: ModelSpec, live: boolean, now: number): LimitWindow[] {
+  return snapshot.windows.filter(({ name, resetsAt }) => {
+    const applies = ['5h', 'weekly', 'limit'].includes(name) || FAMILIES.some((family) => name.includes(family) && model.id.includes(family));
+    return applies && (resetsAt === null ? live : resetsAt * 1000 > now);
+  });
+}
+
+const file = (ctx: Context, provider: string) => join(ctx.root, ctx.config.paths.runs, `limits-${provider}.json`);
+
+/** Keep the latest reading where every later run finds it, whichever branch it starts on. */
+export function rememberLimits(ctx: Context, provider: string, { limits, limit }: Pick<RunOutput, 'limits' | 'limit'>, now = Date.now()): void {
+  const read = limits?.after ?? limits?.before;
+  // A limit that was hit stands until its reset, whatever the meters say.
+  const hit: LimitWindow[] = limit?.resetsAt ? [{ name: 'limit', minutes: null, usedPercent: 100, resetsAt: limit.resetsAt }] : [];
+  const windows = [...(read?.windows ?? []), ...hit];
+  if (!windows.length) return;
+  mkdirSync(join(ctx.root, ctx.config.paths.runs), { recursive: true });
+  writeFileSync(file(ctx, provider), JSON.stringify({ capturedAt: new Date(now).toISOString(), windows }));
+}
+
+function recorded(ctx: Context, provider: string): LimitSnapshot | undefined {
+  const found: LimitSnapshot[] = [];
+  try {
+    found.push(JSON.parse(readFileSync(file(ctx, provider), 'utf8')) as LimitSnapshot);
+  } catch {
+    // No reading kept yet.
+  }
+  for (const attempt of loadTickets(ctx).flatMap((ticket) => ticket.agentUsage ?? [])) {
+    const reading = attempt.provider === provider ? attempt.limits?.after ?? attempt.limits?.before : undefined;
+    if (reading) found.push(reading);
+  }
+  return found.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt)).at(-1);
+}
+
+/** Why `provider` should not be launched now, after warning about windows that are filling. */
+export async function heldBy(ctx: Context, provider: Provider, model: ModelSpec, now = Date.now()): Promise<Held | undefined> {
+  const { stopAt, warnAt } = ctx.config.agents.limits;
+  const live = await provider.readLimits?.({ cwd: ctx.root, env: ctx.env, codexClientName: ctx.config.agents.codexClientName });
+  const snapshot = live ?? recorded(ctx, provider.id);
+  if (!snapshot) return undefined;
+  const windows = open(snapshot, model, Boolean(live), now);
+  const describe = ({ name, usedPercent, resetsAt }: LimitWindow) =>
+    `the ${provider.id} ${name === 'limit' ? 'usage limit' : `${name} limit`} is at ${Math.round(usedPercent)}%${resetsAt ? `, resetting ${resetTime(resetsAt)}` : ''}`;
+  // With several windows full, the last to reset is what a wait has to outlast.
+  const full = windows.filter(({ usedPercent }) => usedPercent >= stopAt).sort((a, b) => (b.resetsAt ?? Infinity) - (a.resetsAt ?? Infinity))[0];
+  if (full) return { why: describe(full), resetsAt: full.resetsAt };
+  for (const window of windows.filter(({ usedPercent }) => usedPercent >= warnAt)) {
+    ctx.log(painter(useColor()).warn(`Note: ${describe(window)}.`));
+  }
+}
+
+/** Wait until the limit resets. Ctrl-C ends it; the work is on the branch. */
+async function waitForReset(ctx: Context, run: TicketRun, resetsAt: number): Promise<void> {
+  const until = resetsAt * 1000 + MARGIN_MS;
+  const what = `waiting for the ${run.agent.provider.id} limit until ${resetTime(resetsAt)}`;
+  ctx.log(painter(useColor()).warn(`${run.ticket.id}: ${what}. Ctrl-C to stop; the work stays on ${run.branch}.`));
+  setPhase(run, what);
+  // In short sleeps against the wall clock, so that a computer that slept does not wait twice.
+  while (Date.now() < until) {
+    await delay(Math.min(30_000, until - Date.now()));
+    setPhase(run, what);
+  }
+}
+
+/** Wait out the limit, returning the new count of waits, or stop and say what to do instead. */
+async function waitOrStop(ctx: Context, run: TicketRun, { why, resetsAt }: Held, waits: number): Promise<number> {
+  const { wait } = ctx.config.agents.limits;
+  if (wait && resetsAt !== null && waits < MAX_WAITS) {
+    await waitForReset(ctx, run, resetsAt);
+    return waits + 1;
+  }
+  const { id } = run.ticket;
+  const provider = run.agent.provider.id;
+  const later = resetsAt === null ? 'once it resets' : `after ${resetTime(resetsAt)}`;
+  const hint = wait || resetsAt === null ? '' : ' (add --wait to have the runner wait)';
+  throw new LimitError(provider, `Stopped at ${id}: ${why}. Its work is kept on ${run.branch}; carry on ${later} with ${ctx.commands.run} ${id}${hint}.${limitHint(ctx, 'usage limit', provider)}`);
+}
+
+/** Before a launch: returns once the account has room, with the number of waits so far. */
+export async function holdForLimit(ctx: Context, run: TicketRun, waits: number): Promise<number> {
+  for (;;) {
+    const held = await heldBy(ctx, run.agent.provider, run.agent.model);
+    if (!held) return waits;
+    waits = await waitOrStop(ctx, run, held, waits);
+  }
+}
+
+/** After a run stopped on a limit. */
+export function afterLimit(ctx: Context, run: TicketRun, { resetsAt, message }: NonNullable<RunOutput['limit']>, waits: number): Promise<number> {
+  const said = message.replace(/\s+/g, ' ').slice(0, 160);
+  const why = `${run.agent.provider.name} is out of usage (${said})${resetsAt ? `, resetting ${resetTime(resetsAt)}` : ''}`;
+  return waitOrStop(ctx, run, { why, resetsAt }, waits);
+}

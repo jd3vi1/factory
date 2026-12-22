@@ -4,7 +4,7 @@ import { windowName } from '../usage/usage.ts';
 import { ClaudeSpend } from './claude-usage.ts';
 import { runJsonLines } from './process.ts';
 import { ClaudeStats } from './stats.ts';
-import { parseResult, traceEvents, type AgentResult, type Provider } from './types.ts';
+import { OUT_OF_USAGE, parseResult, traceEvents, type AgentResult, type Provider } from './types.ts';
 
 const windowMinutes: Record<string, number> = { five_hour: 300, seven_day: 10080 };
 
@@ -56,6 +56,7 @@ type ClaudeResult = {
   is_error?: boolean;
   subtype?: string;
   result?: string;
+  errors?: string[];
   structured_output?: unknown;
   total_cost_usd?: number;
   usage?: unknown;
@@ -71,9 +72,12 @@ export function readClaudeResult(event: ClaudeResult): { result?: AgentResult; t
     result: parseResult(event.structured_output) ?? parseResult(event.result),
     tokens: readClaudeTokens(event.usage),
     cost,
-    failure: event.is_error ? event.subtype ?? 'error' : undefined,
+    // An API error still ends as `success`, with the message as the result.
+    failure: !event.is_error ? undefined : event.subtype && event.subtype !== 'success' ? event.subtype : errorText(event) || 'error',
   };
 }
+
+const errorText = (event: ClaudeResult) => [event.result, ...(event.errors ?? [])].filter(Boolean).join(' ').replace(/\s+/g, ' ').slice(0, 300);
 
 /**
  * Flags that keep a ticket run's context small. Without them every run started at 24-38K tokens (all
@@ -95,6 +99,9 @@ function collect(modelId: string) {
   let first: LimitSnapshot | undefined;
   let last: LimitSnapshot | undefined;
   let outcome: ReturnType<typeof readClaudeResult> | undefined;
+  /** Set by a `rate_limit_event` that turned a request away. */
+  let rejected: { resetsAt: number | null } | undefined;
+  let error = '';
   const stats = new ClaudeStats();
   const spend = new ClaudeSpend(modelId);
   return {
@@ -104,6 +111,8 @@ function collect(modelId: string) {
       if (event.type === 'system' && event.subtype === 'init' && typeof event.claude_code_version === 'string') {
         cliVersion = event.claude_code_version;
       } else if (event.type === 'rate_limit_event') {
+        const info = event.rate_limit_info as { status?: string; resetsAt?: unknown } | undefined;
+        if (info?.status === 'rejected') rejected = { resetsAt: isCount(info.resetsAt) ? info.resetsAt : null };
         const snapshot = parseClaudeLimits(event);
         if (snapshot) { first ??= snapshot; last = snapshot; }
       } else if (event.type === 'assistant') {
@@ -114,14 +123,22 @@ function collect(modelId: string) {
         }
       } else if (event.type === 'result') {
         outcome = readClaudeResult(event as ClaudeResult);
+        error = outcome.failure ? errorText(event as ClaudeResult) : '';
         if (!outcome.result && typeof event.result === 'string') say(event.result);
       }
     },
     output() {
       const counted = stats.result();
+      // Turned away, or an error in the CLI's own words. A turn that still finished was not stopped by it.
+      const out = !outcome?.result && (rejected || OUT_OF_USAGE.test(error));
+      const full = last?.windows.filter(({ usedPercent }) => usedPercent >= 100).at(-1);
+      // Older versions end the message with `|<epoch seconds>`.
+      const stamp = /\|(\d{10})\b/.exec(error)?.[1];
+      const limit = out ? { resetsAt: rejected?.resetsAt ?? (stamp ? Number(stamp) : full?.resetsAt ?? null), message: error || 'usage limit reached' } : undefined;
       const seen = outcome?.tokens ? undefined : spend.totals();
       return {
-        failure: outcome?.failure,
+        failure: limit?.message ?? outcome?.failure,
+        ...(limit ? { limit } : {}),
         result: outcome?.result,
         tokens: outcome?.tokens ?? seen?.tokens ?? null,
         cost: outcome?.cost ?? seen?.cost,
@@ -164,6 +181,6 @@ export const claude: Provider = {
       '--json-schema', readFileSync(schemaPath, 'utf8'), ...lean,
     ], cwd, (event) => stream.observe(event, (line) => console.log(line)), { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
     const output = stream.output();
-    return { ...output, launched, sleptSeconds, failure: failure ?? output.failure, profile: lean.length ? 'lean' : 'full' };
+    return { ...output, launched, sleptSeconds, failure: output.limit?.message ?? failure ?? output.failure, profile: lean.length ? 'lean' : 'full' };
   },
 };

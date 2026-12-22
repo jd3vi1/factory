@@ -21,6 +21,8 @@
 | `agents.default`, `maxMinutes`, `idleMinutes` | `claude`, `45`, `10` | Which agent, and when to stop one |
 | `agents.claudeTools`, `codexClientName` | a lean tool set, `factory_runner` | |
 | `runner.keepAwake` | `true` | Hold a wake lock while `factory run` works (`caffeinate` on macOS, `systemd-inhibit` on Linux, nothing elsewhere). Closing the lid still sleeps the machine; time slept is left out of the time limits and durations |
+| `agents.limits.stopAt`, `warnAt` | `95`, `60` | Before a launch: do not start once a usage window is this full, and warn from `warnAt`. Codex's windows are read live; Claude's come from recent runs, until their reset. Above 100 never holds back |
+| `agents.limits.wait` | `false` | When out of usage, wait for the reset and carry on, instead of stopping with the time and commands. `factory run --wait` does the same. A limit stop does not use up a retry |
 | `release.requireCriteria` | `true` | Refuse to release with an unchecked criterion |
 | `prompt.rules` | built in | Paragraphs that open every prompt. `{ticketId}`, `{guide}`, `{version}`, `{logPath}`, `{reservedPorts}`, `{tickets}`, `{run}`, `{verify}` and `{port:<name>}` are filled in |
 

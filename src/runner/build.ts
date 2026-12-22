@@ -12,6 +12,7 @@ import { LaunchError } from './errors.ts';
 import { releaseGaps } from './gaps.ts';
 import { gateRecord, gateSummary, gateTicket, quickCheckTicket } from './gate.ts';
 import { limitHint } from './handoff.ts';
+import { afterLimit, holdForLimit } from './limits.ts';
 import { askOwner, confirmRerun } from './owner.ts';
 import { reload, type TicketRun } from './types.ts';
 
@@ -23,6 +24,15 @@ export function assertRefs(ctx: Context, run: TicketRun): void {
   if (git('branch', '--show-current') !== run.branch || git('rev-parse', 'HEAD') !== run.start || git('rev-parse', `refs/heads/${ctx.config.git.main}`) !== run.base.sha) {
     throw new Error(`Git refs changed while working on ${run.ticket.id}. Review the checkout (git log --all --oneline -5) before continuing.`);
   }
+}
+
+/** A ticket the agent closed by itself goes back to in progress. */
+function reopen(ctx: Context, run: TicketRun): void {
+  const { status } = vocabulary(ctx.config);
+  const closed = reload(ctx, run.ticket);
+  if (closed?.status !== status.done) return;
+  moveTicket(ctx, closed, status.inProgress);
+  writeBoard(ctx);
 }
 
 /** Whether the branch holds anything beyond the runner's own bookkeeping. */
@@ -73,7 +83,6 @@ export async function buildTicket(ctx: Context, run: TicketRun, options: BuildOp
 }
 
 async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, retries, rerun }: BuildOptions): Promise<void> {
-  const { status } = vocabulary(ctx.config);
   const id = run.ticket.id;
   await settleOwner(ctx, run);
   feedback = ownerChanges(ctx, run) ?? feedback;
@@ -93,12 +102,22 @@ async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, re
   }
 
   let takeover = run.takeover;
-  for (let round = 0; ; round++) {
+  for (let round = 0, waits = 0; ; round++) {
     const retry = round < retries;
+    waits = await holdForLimit(ctx, run, waits);
     const attempt = await runAttempt(ctx, run, { version, feedback, takeover, round, retries });
     takeover = '';
     assertRefs(ctx, run);
     const { failure, result } = attempt;
+    if (attempt.limit) {
+      addNote(ctx, run.ticket, `The run stopped on a ${run.agent.provider.id} usage limit; the work so far is kept on ${run.branch}.`);
+      reopen(ctx, run);
+      recordUsage(ctx, run, run.ticket, 'CLI failed', attempt);
+      waits = await afterLimit(ctx, run, attempt.limit, waits);
+      feedback = [feedback, `Your previous run on ${id} stopped on a usage limit. Your edits are still in the working tree: start from \`git status\` and \`git diff\`.`].filter(Boolean).join('\n\n');
+      round--; // A limit is not the agent's failure.
+      continue;
+    }
     // Stopped mid-work, by the time cap or for going quiet: its edits are still here, so another attempt can carry on.
     if (failure && isCutOff(failure)) {
       const stalled = failure.startsWith('stalled');
@@ -112,11 +131,7 @@ async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, re
     }
     if (failure || result?.status !== 'ready') {
       if (result?.handoff.trim()) addNote(ctx, run.ticket, result.handoff.slice(0, 700));
-      const closed = reload(ctx, run.ticket);
-      if (closed?.status === status.done) {
-        moveTicket(ctx, closed, status.inProgress);
-        writeBoard(ctx);
-      }
+      reopen(ctx, run);
       recordUsage(ctx, run, run.ticket, !attempt.launched ? 'Did not start' : failure ? 'CLI failed' : result ? 'Blocked' : 'Missing result', attempt);
       const blocked = reload(ctx, run.ticket);
       if (blocked && !failure && (waitingOnOwner(blocked) || blocked.review?.length)) ctx.log(`\n${renderReview(ctx, blocked, { styled: useColor() })}\n`);

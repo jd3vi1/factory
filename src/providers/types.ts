@@ -1,4 +1,4 @@
-import type { Cost, CostUnit, Limits, Tokens } from '../usage/usage.ts';
+import type { Cost, CostUnit, LimitSnapshot, Limits, Tokens } from '../usage/usage.ts';
 
 export type AgentResult = { status: 'ready' | 'blocked'; handoff: string };
 
@@ -96,7 +96,15 @@ export interface Provider {
   run(request: RunRequest): Promise<RunOutput>;
   /** What a saved event stream says was spent, for a run that never reported. */
   fromTrace?(trace: string, model: ModelSpec): Partial<RunOutput>;
+  /** The account's usage windows, where they can be read without a model request. */
+  readLimits?(request: { cwd: string; env?: NodeJS.ProcessEnv; codexClientName?: string }): Promise<LimitSnapshot | undefined>;
 }
+
+/**
+ * The words the CLIs use when the account is out of usage. A short server-side throttle ("rate limit", "temporarily
+ * limiting requests") is not one: it passes by itself.
+ */
+export const OUT_OF_USAGE = /you(?:'|’)ve (?:hit|reached) your [\w' ]*limit|usage limit|out of (?:usage )?credits|credit balance is too low|spend limit|insufficient_quota|quota (?:exceeded|exhausted)|RESOURCE_EXHAUSTED/i;
 
 /** The events of a saved stream; lines that are not JSON objects are passed over. */
 export function traceEvents(trace: string): Record<string, unknown>[] {

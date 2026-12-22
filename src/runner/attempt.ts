@@ -8,6 +8,7 @@ import { painter, useColor } from '../style.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { waitingOnOwner } from '../tickets/review.ts';
 import type { AgentAttempt } from '../usage/usage.ts';
+import { rememberLimits } from './limits.ts';
 import { buildPrompt } from './prompt.ts';
 import { fromTrace, guardRecord, INTERRUPTED, RUNNING, stopReasonFor, usageFields, writeRecord } from './record.ts';
 import { heartbeat, startStatus } from './status.ts';
@@ -97,6 +98,7 @@ export async function runAttempt(
     release();
   }
   const attempt = { ...output, ...launch, elapsed: awake(output.sleptSeconds ?? 0) };
+  rememberLimits(ctx, provider.id, output);
   // Saved now, so that a crash in the checks still leaves the agent's spend.
   writeRecord(ctx, ticket.file, { ...toRecord(run, attempt, RUNNING), pid: process.pid });
   run.open = attempt;

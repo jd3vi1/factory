@@ -60,7 +60,7 @@ Merging into main and pushing to it happen only when `git.mode` is `merge`. Set 
 | `factory approve` | Tick the owner-approval criteria |
 | `factory changes` | Ask for changes; the next run passes them on |
 | `factory handoff` | Pass a ticket branch to another agent |
-| `factory run` | Run the queue |
+| `factory run` | Run the queue. `--wait` waits out an agent's usage limit |
 | `factory verify` | One focused check, with its full log kept |
 | `factory ports` | Check that probe ports are free |
 | `factory gate` | Run the gate alone |

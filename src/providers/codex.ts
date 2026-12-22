@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import { type LimitSnapshot, type Tokens, windowName } from '../usage/usage.ts';
-import { cliVersion, runJsonLines } from './process.ts';
-import { parseResult, traceEvents, type Provider, type Rates } from './types.ts';
+import { cliVersion, resolveCommand, runJsonLines } from './process.ts';
+import { OUT_OF_USAGE, parseResult, traceEvents, type Provider, type Rates } from './types.ts';
 
 // Standard ChatGPT credit rates per million tokens: https://learn.chatgpt.com/docs/pricing#token-rates
 const chatgpt = (input: number, cachedInput: number, output: number): Rates =>
@@ -54,9 +54,11 @@ export function parseCodexLimits(result: unknown): LimitSnapshot | undefined {
   if (windows.length) return { capturedAt: new Date().toISOString(), windows };
 }
 
-export function readCodexLimits(cwd: string, name = 'factory_runner'): Promise<LimitSnapshot | undefined> {
+export function readCodexLimits(cwd: string, name = 'factory_runner', env: NodeJS.ProcessEnv = process.env): Promise<LimitSnapshot | undefined> {
+  const found = resolveCommand('codex', env);
+  if (!found) return Promise.resolve(undefined);
   return new Promise((resolve) => {
-    const child = spawn('codex', ['app-server', '--listen', 'stdio://'], { cwd, stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = spawn(found, ['app-server', '--listen', 'stdio://'], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] });
     const output = createInterface({ input: child.stdout, crlfDelay: Infinity });
     let finished = false;
     const finish = (snapshot?: LimitSnapshot) => {
@@ -114,6 +116,7 @@ export const codex: Provider = {
   defaultModel: 'sol',
   defaultEffort: 'medium',
   efforts: ['low', 'medium', 'high', 'xhigh'],
+  readLimits: ({ cwd, env, codexClientName }) => readCodexLimits(cwd, codexClientName, env),
   fromTrace(trace) {
     let commands = 0;
     let tokens: Tokens | null = null;
@@ -125,9 +128,10 @@ export const codex: Provider = {
   },
   async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, codexClientName }) {
     let commands = 0;
-    const before = await readCodexLimits(cwd, codexClientName);
+    const before = await readCodexLimits(cwd, codexClientName, env);
     let tokens: Tokens | null = null;
     let result;
+    let outOfUsage: string | undefined;
     const version = cliVersion('codex', cwd, env);
     const { launched, failure, sleptSeconds } = await runJsonLines('codex', [
       'exec', '--approve-for-me', '--ephemeral', '--json',
@@ -137,7 +141,11 @@ export const codex: Provider = {
     ], cwd, (raw) => {
       const event = raw as CodexEvent;
       if (event.type === 'turn.completed') tokens = readCodexTokens(event.usage);
-      if (event.type === 'error' || event.type === 'turn.failed') console.error(event.message ?? event.error?.message ?? event.type);
+      if (event.type === 'error' || event.type === 'turn.failed') {
+        const message = event.message ?? event.error?.message ?? event.type;
+        if (OUT_OF_USAGE.test(message)) outOfUsage = message;
+        console.error(message);
+      }
       if (event.type === 'item.started' && event.item?.type === 'command_execution') {
         commands++;
         console.log('Codex is running a command…');
@@ -148,7 +156,10 @@ export const codex: Provider = {
         else console.log(event.item.text);
       }
     }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
-    const after = launched ? await readCodexLimits(cwd, codexClientName) : undefined;
-    return { launched, failure, sleptSeconds, result, tokens, commands, shellCommands: commands, cliVersion: version, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
+    const after = launched ? await readCodexLimits(cwd, codexClientName, env) : undefined;
+    // The message names no time the runner can rely on; a window that reads full does.
+    const resets = after?.windows.filter(({ usedPercent }) => usedPercent >= 100).map(({ resetsAt }) => resetsAt ?? 0) ?? [];
+    const limit = !result && outOfUsage ? { resetsAt: Math.max(0, ...resets) || null, message: outOfUsage } : undefined;
+    return { launched, failure: limit?.message ?? failure, ...(limit ? { limit } : {}), sleptSeconds, result, tokens, commands, shellCommands: commands, cliVersion: version, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
   },
 };

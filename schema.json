@@ -528,6 +528,27 @@
         "idleMinutes": {
           "default": 10,
           "$ref": "#/$defs/__schema23"
+        },
+        "limits": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "stopAt": {
+              "default": 95,
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "warnAt": {
+              "default": 60,
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "wait": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

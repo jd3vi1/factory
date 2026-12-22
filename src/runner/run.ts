@@ -1,9 +1,13 @@
 /** The ticket queue: sequences the stages, one ticket at a time. */
 import type { Context } from '../context.ts';
+import { parkBranch } from '../git/rebase.ts';
+import { agentFor } from '../providers/index.ts';
+import type { Ticket } from '../tickets/schema.ts';
 import { vocabulary } from '../tickets/schema.ts';
-import { enterTicketBranch } from './branch.ts';
+import { agentSettings, enterTicketBranch } from './branch.ts';
 import { buildTicket } from './build.ts';
 import { openCheckout } from './checkout.ts';
+import { LimitError } from './limits.ts';
 import { prepareTicket } from './prepare.ts';
 import { commitClosedTicket, commitTicket, publishTicket } from './publish.ts';
 import { recoverRecords } from './record.ts';
@@ -23,6 +27,14 @@ export type Session = {
 export async function runQueue(ctx: Context, options: RunOptions, session: Session): Promise<void> {
   const { once, rerun, retries, epic, ticketId } = options;
   let { choice, handoff } = options;
+  // Agents out of usage: their tickets are left while the others go on.
+  const limited = new Set<string>();
+  let limitStop: LimitError | undefined;
+  const unavailable = (ticket: Ticket) => {
+    if (!limited.size) return undefined;
+    const { id } = agentFor(agentSettings(ctx), ticket.recommended, choice).provider;
+    return limited.has(id) ? `${id} is out of usage` : undefined;
+  };
   do {
     let checkout = openCheckout(ctx, { ticketId, epic, handoff });
     let handedFrom: string | undefined;
@@ -38,8 +50,9 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
     bringMainUpToDate(ctx);
     session.restartOnNewCode();
 
-    const ticket = selectTicket(ctx, checkout, epic);
+    const ticket = selectTicket(ctx, checkout, epic, unavailable);
     if (!ticket) {
+      if (limitStop) throw limitStop;
       ctx.log('No runnable tickets in progress, ready, or in the backlog.');
       return;
     }
@@ -55,7 +68,12 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
       await publishTicket(ctx, run, session);
     } catch (error) {
       setPhase(run, 'stopped');
-      throw error;
+      // In a queue, set this ticket aside and go on with the others.
+      if (!(error instanceof LimitError) || once || parkBranch(ctx, run.branch).action === 'stop') throw error;
+      ctx.log(error.message);
+      limited.add(error.provider);
+      limitStop = error;
+      continue;
     }
     setPhase(run, 'finished');
   } while (!once);
