@@ -6,6 +6,7 @@ import { buildTicket } from './build.ts';
 import { openCheckout } from './checkout.ts';
 import { prepareTicket } from './prepare.ts';
 import { commitClosedTicket, commitTicket, publishTicket } from './publish.ts';
+import { recoverRecords } from './record.ts';
 import { selectTicket } from './select.ts';
 import { bringMainUpToDate, commitTicketEdits } from './sync.ts';
 import { applyHandoff } from './takeover.ts';
@@ -44,6 +45,7 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
     }
     const run = enterTicketBranch(ctx, { ticket, checkout, choice, handedFrom }, session.restartOnNewCode);
     startStatus(ctx, run, 'preparing');
+    recoverRecords(ctx, run.ticket);
     try {
       if (run.ticket.status !== vocabulary(ctx.config).status.done) {
         const { version, feedback } = prepareTicket(ctx, run);

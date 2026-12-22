@@ -11,6 +11,12 @@ import { moveTicket } from '../tickets/store.ts';
 import { setPhase } from './status.ts';
 import type { TicketRun } from './types.ts';
 
+/** What the checks add to the attempt's record. */
+export const gateRecord = (gate: GateResult) => ({
+  gateSeconds: gate.seconds, gateSteps: gate.steps, load: gate.load, sleptSeconds: gate.sleptSeconds,
+  ...(gate.ok ? { flakyTests: gate.flaky.map(({ name }) => name) } : { gateFailure: gateSummary(gate) }),
+});
+
 export const gateSummary = (gate: Extract<GateResult, { ok: false }>) =>
   gate.failures.length ? gate.failures.map(({ file, name }) => `${file} > ${name}`).join('; ') : gate.command;
 

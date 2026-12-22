@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import { type LimitSnapshot, type Tokens, windowName } from '../usage/usage.ts';
-import { runJsonLines } from './process.ts';
-import { parseResult, type Provider, type Rates } from './types.ts';
+import { cliVersion, runJsonLines } from './process.ts';
+import { parseResult, traceEvents, type Provider, type Rates } from './types.ts';
 
 // Standard ChatGPT credit rates per million tokens: https://learn.chatgpt.com/docs/pricing#token-rates
 const chatgpt = (input: number, cachedInput: number, output: number): Rates =>
@@ -114,11 +114,21 @@ export const codex: Provider = {
   defaultModel: 'sol',
   defaultEffort: 'medium',
   efforts: ['low', 'medium', 'high', 'xhigh'],
+  fromTrace(trace) {
+    let commands = 0;
+    let tokens: Tokens | null = null;
+    for (const event of traceEvents(trace) as CodexEvent[]) {
+      if (event.type === 'turn.completed') tokens = readCodexTokens(event.usage) ?? tokens;
+      if (event.type === 'item.started' && event.item?.type === 'command_execution') commands++;
+    }
+    return { tokens, commands, shellCommands: commands };
+  },
   async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, codexClientName }) {
     let commands = 0;
     const before = await readCodexLimits(cwd, codexClientName);
     let tokens: Tokens | null = null;
     let result;
+    const version = cliVersion('codex', cwd, env);
     const { launched, failure, sleptSeconds } = await runJsonLines('codex', [
       'exec', '--approve-for-me', '--ephemeral', '--json',
       '--model', model.id, '-c', `model_reasoning_effort="${effort}"`,
@@ -139,6 +149,6 @@ export const codex: Provider = {
       }
     }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
     const after = launched ? await readCodexLimits(cwd, codexClientName) : undefined;
-    return { launched, failure, sleptSeconds, result, tokens, commands, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
+    return { launched, failure, sleptSeconds, result, tokens, commands, shellCommands: commands, cliVersion: version, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
   },
 };

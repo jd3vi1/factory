@@ -63,6 +63,14 @@ export type RunOutput = {
   /** Shell commands or tool calls the agent made. */
   commands?: number;
   stats?: RunStats;
+  /** Model requests and shell commands, apart, where the provider tells them apart. */
+  modelCalls?: number;
+  shellCommands?: number;
+  cliVersion?: string;
+  /** The run stopped because the account is out of usage; `resetsAt` is in epoch seconds, null when unknown. */
+  limit?: { resetsAt: number | null; message: string };
+  /** Tokens and cost cover only what was seen: the CLI stopped before its report. */
+  partial?: boolean;
   /** How the CLI was launched when that changes what it loads, such as `lean` (trimmed tools and no skills). */
   profile?: string;
 };
@@ -86,6 +94,20 @@ export interface Provider {
   defaultEffort: string;
   efforts: readonly string[];
   run(request: RunRequest): Promise<RunOutput>;
+  /** What a saved event stream says was spent, for a run that never reported. */
+  fromTrace?(trace: string, model: ModelSpec): Partial<RunOutput>;
+}
+
+/** The events of a saved stream; lines that are not JSON objects are passed over. */
+export function traceEvents(trace: string): Record<string, unknown>[] {
+  return trace.split('\n').flatMap((line) => {
+    try {
+      const event: unknown = JSON.parse(line);
+      return typeof event === 'object' && event !== null ? [event as Record<string, unknown>] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 export function parseResult(value: unknown): AgentResult | undefined {

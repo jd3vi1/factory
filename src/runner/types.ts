@@ -4,6 +4,7 @@ import type { Agent } from '../providers/index.ts';
 import type { RunStatus } from '../runner-status/status.ts';
 import { loadTickets } from '../tickets/store.ts';
 import type { Ticket } from '../tickets/schema.ts';
+import type { AgentRun } from './attempt.ts';
 import type { Handoff } from './handoff.ts';
 
 export type AgentChoice = { provider?: string; model?: string; effort?: string };
@@ -39,6 +40,8 @@ export type TicketRun = {
   /** Told to the first attempt after a handoff. */
   takeover: string;
   files: { logDir: string; log: string; failure: string; schema: string };
+  /** The attempt whose record on the ticket is still `Running`. */
+  open?: AgentRun;
   /** As last written to status.json. */
   status?: RunStatus;
 };

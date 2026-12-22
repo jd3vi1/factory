@@ -10,7 +10,7 @@ import { addNote, moveTicket } from '../tickets/store.ts';
 import { recordUsage, runAttempt } from './attempt.ts';
 import { LaunchError } from './errors.ts';
 import { releaseGaps } from './gaps.ts';
-import { gateSummary, gateTicket, quickCheckTicket } from './gate.ts';
+import { gateRecord, gateSummary, gateTicket, quickCheckTicket } from './gate.ts';
 import { limitHint } from './handoff.ts';
 import { askOwner, confirmRerun } from './owner.ts';
 import { reload, type TicketRun } from './types.ts';
@@ -59,10 +59,20 @@ function ownerChanges(ctx: Context, run: TicketRun): string | undefined {
   return `The owner reviewed your work and asked for these changes:\n${ticket.changes}\nMake them, then record the files to check again with \`${ctx.commands.tickets} review ${ticket.id} add <path> <what to check>\`. Leave the owner-approval criterion unticked and return blocked for approval.`;
 }
 
+type BuildOptions = { version: string | undefined; feedback: string; retries: number; rerun: boolean };
+
 /** Returns once the gate passed, with the ticket closed. Throws, leaving the work on the branch, when it cannot. */
-export async function buildTicket(
-  ctx: Context, run: TicketRun, { version, feedback, retries, rerun }: { version: string | undefined; feedback: string; retries: number; rerun: boolean },
-): Promise<void> {
+export async function buildTicket(ctx: Context, run: TicketRun, options: BuildOptions): Promise<void> {
+  try {
+    await buildRounds(ctx, run, options);
+  } catch (error) {
+    // Something broke after the agent ran (moved refs, a check that could not start): the record must not stay open.
+    if (run.open) recordUsage(ctx, run, run.ticket, 'Interrupted', run.open);
+    throw error;
+  }
+}
+
+async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, retries, rerun }: BuildOptions): Promise<void> {
   const { status } = vocabulary(ctx.config);
   const id = run.ticket.id;
   await settleOwner(ctx, run);
@@ -121,11 +131,14 @@ export async function buildTicket(
       if (retry) { ctx.log(feedback); continue; }
       throw new Error(`${id}: ${feedback} Fix it on ${run.branch} and rerun with ${ctx.commands.run}.`);
     }
-    if (!ctx.git('status', '--porcelain')) throw new Error(`${id} has no changes to commit.`);
+    if (!ctx.git('status', '--porcelain')) {
+      recordUsage(ctx, run, finished!, 'Incomplete release', attempt);
+      throw new Error(`${id} has no changes to commit.`);
+    }
 
     const quick = quickCheckTicket(ctx, run);
     if (quick && !quick.ok) {
-      recordUsage(ctx, run, finished!, 'Quick check failed', attempt, { gateSeconds: quick.seconds, gateFailure: gateSummary(quick) });
+      recordUsage(ctx, run, finished!, 'Quick check failed', attempt, gateRecord(quick));
       if (!retry) throw new Error(`${id} failed the quick check (${gateSummary(quick)}). Rerun from ${run.branch} with ${ctx.commands.run} to retry.\n${quick.excerpt}`);
       feedback = quick.excerpt;
       ctx.log(`Retrying ${id} with the quick check failure.`);
@@ -134,12 +147,12 @@ export async function buildTicket(
 
     const outcome = gateTicket(ctx, run, finished!, version);
     if (outcome.ok) {
-      recordUsage(ctx, run, finished!, 'Check passed', attempt, { gateSeconds: outcome.seconds, flakyTests: outcome.flaky.map(({ name }) => name) });
+      recordUsage(ctx, run, finished!, 'Check passed', attempt, gateRecord(outcome));
       return;
     }
     const handoff = attempt.result?.handoff.trim();
     if (handoff) addNote(ctx, finished!, handoff.slice(0, 700));
-    recordUsage(ctx, run, finished!, 'Check failed', attempt, { gateSeconds: outcome.seconds, gateFailure: gateSummary(outcome) });
+    recordUsage(ctx, run, finished!, 'Check failed', attempt, gateRecord(outcome));
     if (!retry) throw new Error(`${id} failed the gate (${gateSummary(outcome)}). Rerun from ${run.branch} with ${ctx.commands.run} to retry.\n${outcome.excerpt}`);
     feedback = outcome.excerpt;
     ctx.log(`Retrying ${id} with the gate failure.`);

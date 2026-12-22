@@ -5,7 +5,7 @@ export type { TestFailure };
 export type StepTime = { name: string; seconds: number };
 
 /** `seconds` are awake seconds; the time slept is apart. */
-type Timing = { seconds: number; steps: StepTime[]; sleptSeconds?: number };
+type Timing = { seconds: number; steps: StepTime[]; sleptSeconds?: number; load: number };
 
 export type GateResult = Timing & (
   | { ok: true; flaky: TestFailure[] }

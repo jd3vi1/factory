@@ -22,6 +22,10 @@ export type Step = {
   noTick?: boolean;
   /** Never finish. */
   hang?: boolean;
+  /** Tokens spent so far, reported before anything else happens. */
+  usage?: { input: number; cachedInput: number; output: number };
+  /** Write the agent's process id to this file. */
+  writePid?: string;
   /** Write FACTORY_RUN, as the agent sees it, to this file. */
   writeEnv?: string;
   /** The ticket's file, when its name is not the fixtures' usual one. */

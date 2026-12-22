@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -21,6 +21,17 @@ export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process
     '/opt/homebrew/bin', '/usr/local/bin', ...versions].filter(Boolean);
   for (const dir of dirs) if (executable(join(dir, command))) return join(dir, command);
   return undefined;
+}
+
+/** `1.2.3` from `<command> --version`, or undefined when it cannot say. */
+export function cliVersion(command: string, cwd: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const found = resolveCommand(command, env);
+  if (!found) return undefined;
+  try {
+    return /\d+\.\d+\.\d+[\w.-]*/.exec(execFileSync(found, ['--version'], { cwd, encoding: 'utf8', env, timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }))?.[0];
+  } catch {
+    return undefined;
+  }
 }
 
 /** How long a stopped CLI gets to exit after SIGTERM before it is killed outright. */

@@ -4,6 +4,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { closeSync, openSync, writeSync } from 'node:fs';
+import { loadavg } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { GateStep } from '../config/schema.ts';
 import type { Context } from '../context.ts';
@@ -32,9 +33,10 @@ export function runGate(
   const since = (from: Clock) => Math.max(0, Math.round((Date.now() - from.at - (meter.read() - from.slept)) / 1000));
   const started = clock();
   const timings: StepTime[] = [];
+  const load = Math.round(loadavg()[0]! * 100) / 100;
   const timing = () => {
     const slept = Math.round((meter.read() - started.slept) / 1000);
-    return { seconds: since(started), steps: timings, ...(slept > 0 ? { sleptSeconds: slept } : {}) };
+    return { seconds: since(started), steps: timings, load, ...(slept > 0 ? { sleptSeconds: slept } : {}) };
   };
   const fd = openSync(log, 'w');
   try {
