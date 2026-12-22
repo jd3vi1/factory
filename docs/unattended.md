@@ -25,6 +25,7 @@ A ticket is left, with the reason in the summary, when it is a draft, waits on a
 |---|---|---|
 | The queue is empty | Summary, then done | 0, or 2 if anything needs you |
 | A ticket needs a person, or fails | It is left and the next one runs | 2 |
+| An agent is out of usage | Its tickets are left, with the reset time in the summary; other agents' tickets go on. With `--wait` the run waits instead | 2 |
 | An `afterRelease` check fails | A bug ticket is filed | 2 |
 | The budget will not cover the next ticket | No further ticket starts | 3 |
 | The agent CLI does not start, or two tickets in a row cannot be started | The run ends | 1 |

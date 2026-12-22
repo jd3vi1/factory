@@ -5,6 +5,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Context } from '../context.ts';
 import { CONFIG_FILE } from '../config/defaults.ts';
@@ -18,6 +19,7 @@ import { loadTickets, readTicket } from '../tickets/store.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { agentSettings, assertReleasable, readBase } from './branch.ts';
 import { ensureIgnored } from './ignore.ts';
+import { LIMIT_REPORT_ENV, leftOut, noteLimit, setAside, takeReport, type Limited } from './limited.ts';
 import { CLI_PATH } from './reload.ts';
 import { logSkip, pendingMessage, pendingReleases, withBranchRecords } from './select.ts';
 import { bringMainUpToDate, commitTicketEdits } from './sync.ts';
@@ -25,7 +27,7 @@ import type { AgentChoice } from './types.ts';
 
 export const WORKTREE_ENV = 'FACTORY_WORKTREE';
 
-export type BatchOptions = { choice: AgentChoice; retries: number; rerun: boolean };
+export type BatchOptions = { choice: AgentChoice; retries: number; rerun: boolean; limited?: Limited };
 
 /** The tickets `--epic` would run, in queue order. */
 export function batchForEpic(ctx: Context, epic: string): string[] {
@@ -55,7 +57,7 @@ function install(ctx: Context, dir: string): void {
 }
 
 /** Returns why the batch stopped, or nothing. */
-export function runInWorktree(ctx: Context, ids: string[], { choice, retries, rerun }: BatchOptions): string | undefined {
+export function runInWorktree(ctx: Context, ids: string[], { choice, retries, rerun, limited = new Map() }: BatchOptions): string | undefined {
   if (!ids.length) return undefined;
   const p = painter(useColor());
   const { git } = ctx;
@@ -84,7 +86,10 @@ export function runInWorktree(ctx: Context, ids: string[], { choice, retries, re
     if (ticket.draft) { ctx.log(p.dim(draftMessage(ctx, ticket.id))); continue; }
     const waiting = pendingReleases(ctx, [ticket]).get(ticket.id);
     if (waiting) { ctx.log(p.dim(pendingMessage(ctx, ticket.id, waiting))); continue; }
+    const left = leftOut(ctx, limited, ticket, choice);
+    if (left) { ctx.log(p.dim(left)); continue; }
     ctx.log(p.dim(`Ticket ${ticket.id} (${index + 1} of ${ids.length}).`));
+    const report = join(tmpdir(), `factory-limit-${process.pid}-${ticket.id}.json`);
     try {
       bringMainUpToDate(ctx);
       const base = readBase(ctx);
@@ -106,11 +111,17 @@ export function runInWorktree(ctx: Context, ids: string[], { choice, retries, re
       if (rerun) args.push('--rerun');
       if (ctx.config.agents.limits.wait) args.push('--wait');
       // Its output says why it stopped.
-      execFileSync(process.execPath, args, { cwd: batch.dir, stdio: 'inherit', env: { ...ctx.env, [WORKTREE_ENV]: '1' } });
+      execFileSync(process.execPath, args, { cwd: batch.dir, stdio: 'inherit', env: { ...ctx.env, [WORKTREE_ENV]: '1', [LIMIT_REPORT_ENV]: report } });
       // Only a merged branch can go; in pr and local mode it is the release.
       if (ctx.config.git.mode === 'merge') dropBranch(inside, plan.branch);
       else inside('switch', '--quiet', '--detach');
     } catch (error) {
+      const hit = takeReport(report);
+      if (hit) {
+        noteLimit(limited, hit, ticket.id);
+        setAside(inside);
+        continue;
+      }
       ctx.log(p.fail((error as { status?: number }).status === undefined ? (error as Error).message : `${ticket.id} did not finish.`));
       return `${ticket.id} stopped the batch; ${batch.dir} is kept with its work. Rerun the same command to resume there.`;
     }

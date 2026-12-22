@@ -92,7 +92,7 @@ export function recoverRecords(ctx: Context, ticket: Ticket): void {
 }
 
 export function stopReasonFor(outcome: string, { limit, needsHuman }: { limit?: boolean; needsHuman?: boolean } = {}): StopReason {
-  if (limit) return 'usage-limit';
+  if (limit || outcome === 'Usage limit') return 'usage-limit';
   const reasons: Record<string, StopReason> = {
     'Check passed': 'passed', 'Check failed': 'gate', 'Quick check failed': 'quick-check', 'Incomplete release': 'incomplete',
     'Blocked': needsHuman ? 'needs-human' : 'blocked', 'Did not start': 'launch-failed', 'Timed out': 'timeout', 'Stalled': 'stalled',

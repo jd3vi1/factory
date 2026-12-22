@@ -9,6 +9,7 @@ import { painter, useColor } from '../style.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { waitingOnOwner } from '../tickets/review.ts';
 import type { AgentAttempt } from '../usage/usage.ts';
+import { LIMIT_REPORT_ENV } from './limited.ts';
 import { rememberLimits } from './limits.ts';
 import { buildPrompt } from './prompt.ts';
 import { fromTrace, guardRecord, INTERRUPTED, RUNNING, stopReasonFor, usageFields, writeRecord } from './record.ts';
@@ -91,7 +92,7 @@ export async function runAttempt(
       cwd: ctx.root, prompt, model, effort, schemaPath: run.files.schema, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools, claudeOptions, codexClientName,
       // Tells hooks and tools inside the agent that the runner owns this session.
       // A `factory run` the agent starts itself (a project's own tests, say) is not part of this session.
-      env: { ...ctx.env, FACTORY_RUN: '1', [SESSION_ENV]: undefined, FACTORY_UNATTENDED: undefined },
+      env: { ...ctx.env, FACTORY_RUN: '1', [SESSION_ENV]: undefined, FACTORY_UNATTENDED: undefined, [LIMIT_REPORT_ENV]: undefined },
       onHeartbeat: (beat) => { sleptMs = beat.sleptMs ?? sleptMs; heartbeat(run, beat.lastOutputAt); },
     });
   } catch (error) {

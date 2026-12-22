@@ -10,6 +10,7 @@ import { budgetRefusal } from '../budget/check.ts';
 import { sessionEntries, type Session } from '../budget/session.ts';
 import { isAlive } from '../runner-status/status.ts';
 import { runInWorktree } from '../runner/batch.ts';
+import { leftOut, outOfUsage, type Limited } from '../runner/limited.ts';
 import { pendingReleases } from '../runner/select.ts';
 import type { AgentChoice } from '../runner/types.ts';
 import { matchesEpic, isClosed, stuckReason } from '../tickets/queue.ts';
@@ -99,6 +100,9 @@ export async function runUnattended(ctx: Context, session: Session, options: Una
   let outOfBudget = false;
   let error = false;
   let checks: Summary['checks'] = [];
+  const limited: Limited = new Map();
+  /** Where a ticket left for a limit says so: its agent's reset. */
+  const limitOf = (id: string) => [...limited].find(([, { tickets }]) => tickets.includes(id));
   const none = (ticket: Ticket) => ({ id: ticket.id, title: ticket.title, costs: {}, seconds: 0, attempts: 0 });
   try {
     for (;;) {
@@ -114,6 +118,13 @@ export async function runUnattended(ctx: Context, session: Session, options: Una
         results.push({ ...none(ticket), outcome: left.outcome, ...left.question ? { question: left.question } : { where: reason }, ...ticketWorktrees(ctx).has(ticket.id) ? { where: ticketWorktrees(ctx).get(ticket.id)!.dir } : {} });
         continue;
       }
+      const limit = leftOut(ctx, limited, ticket, options.choice);
+      if (limit) {
+        ctx.log(limit);
+        const [provider, { resetsAt }] = limitOf(ticket.id)!;
+        results.push({ ...none(ticket), outcome: 'out-of-usage', where: outOfUsage(provider, resetsAt) });
+        continue;
+      }
       const refused = budgetRefusal(ctx, ticket, options.choice);
       if (refused) {
         ctx.log(refused.message);
@@ -126,9 +137,19 @@ export async function runUnattended(ctx: Context, session: Session, options: Una
 
       const seen = ticket.agentUsage?.length ?? 0;
       const began = Date.now();
-      const problem = runInWorktree(ctx, [ticket.id], { choice: options.choice, retries: options.retries, rerun: false });
+      const problem = runInWorktree(ctx, [ticket.id], { choice: options.choice, retries: options.retries, rerun: false, limited });
       const after = latestTickets(ctx).find(({ id }) => id === ticket.id) ?? ticket;
       const attempts = (after.agentUsage ?? []).slice(seen);
+      const hit = limitOf(ticket.id);
+      if (hit) {
+        const [provider, { resetsAt }] = hit;
+        results.push({ ...none(ticket), outcome: 'out-of-usage', where: outOfUsage(provider, resetsAt), costs: costsSince(after, seen), seconds: Math.round((Date.now() - began) / 1000) });
+        // A ticket that never got to run is not the one `--once` asked for.
+        if (options.once && attempts.length) break;
+        continue;
+      }
+      // A wait for a reset leaves an attempt behind that says nothing about the work.
+      const tried = attempts.filter(({ outcome }) => outcome !== 'Usage limit');
       const merged = !problem && isClosed(ctx, after);
       const waiting = !problem && !merged && pendingReleases(ctx, [after]).get(after.id);
       const last = attempts.at(-1);
@@ -141,8 +162,8 @@ export async function runUnattended(ctx: Context, session: Session, options: Una
         outcome: merged ? 'released' : waiting ? 'waiting-merge' : needs ? 'needs-person' : 'failed',
         costs: costsSince(after, seen),
         seconds: Math.round((Date.now() - began) / 1000),
-        attempts: attempts.length,
-        ...attempts.length ? { firstPass: attempts[0]!.outcome === 'Check passed' } : {},
+        attempts: tried.length,
+        ...tried.length ? { firstPass: tried[0]!.outcome === 'Check passed' } : {},
         ...merged ? {
           version: after.version,
           untouched: !(ticket.notes ?? []).some(({ text }) => text.startsWith('Owner asked for changes')) && !(ticket.agentUsage ?? []).some(({ outcome }) => NEEDS_PERSON.has(outcome)),
@@ -176,7 +197,7 @@ export async function runUnattended(ctx: Context, session: Session, options: Una
   } finally {
     unlock();
   }
-  const waitingForPerson = results.some((t) => t.outcome === 'needs-person' || t.outcome === 'failed') || checks.some((c) => !c.ok);
+  const waitingForPerson = results.some((t) => t.outcome === 'needs-person' || t.outcome === 'failed' || t.outcome === 'out-of-usage') || checks.some((c) => !c.ok);
   const exitCode = error ? EXIT.error : outOfBudget ? EXIT.budget : waitingForPerson ? EXIT.needsPerson : EXIT.clean;
   writeSummary(session.dir, { startedAt, finishedAt: new Date().toISOString(), exitCode, ...stopped ? { stopped } : {}, tickets: results, checks, ...totals(results) });
   const spentNow = sessionEntries(session).filter((e) => e.estimated).length;

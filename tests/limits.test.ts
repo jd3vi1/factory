@@ -33,7 +33,7 @@ describe.concurrent('factory run and usage limits', () => {
     const limits = join(r.root, 'limits.json');
     writeFileSync(limits, window(96, 3600));
     const held = await r.cli(['run', '--once'], { FACTORY_STUB_LIMITS: limits });
-    expect(held.status).toBe(1);
+    expect(held.status).toBe(2);
     expect(held.out).toContain('the stub 5h limit is at 96%');
     expect(held.out).toContain(`factory run ${id} (add --wait`);
     expect(held.out).toContain('factory run --handoff codex');
@@ -49,9 +49,9 @@ describe.concurrent('factory run and usage limits', () => {
     const one = r.ticket(1);
     r.plan({ [one]: [{ write: { 'half.txt': 'h' }, limit: { resetsInSeconds: 3600 } }] });
     const run = await r.cli(['run', one]);
-    expect(run.status).toBe(1);
+    expect(run.status).toBe(2);
     expect(run.out).toContain('Stub agent is out of usage (usage limit reached), resetting');
-    expect(outcomes(r, one)).toMatchObject([{ outcome: 'CLI failed', stopReason: 'usage-limit' }]);
+    expect(outcomes(r, one)).toMatchObject([{ outcome: 'Usage limit', stopReason: 'usage-limit' }]);
     const again = await r.cli(['run', one]);
     expect(again.out).toContain('the stub usage limit is at 100%');
     expect(outcomes(r, one)).toHaveLength(1);
@@ -76,12 +76,49 @@ describe.concurrent('factory run and usage limits', () => {
     r.plan({ [two]: [{ write: { 'two.txt': '2' } }] });
     r.write('.git/factory-limits-claude.json', window(100, 3600));
     const run = await r.cli(['run']);
-    expect(run.status).toBe(1);
+    expect(run.status).toBe(2);
     expect(run.out).toContain(`Stopped at ${one}: the claude 5h limit is at 100%`);
     expect(run.out).toContain('claude is out of usage');
     expect(r.git('branch', '--show-current')).toBe('main');
     expect(r.git('show', 'main:two.txt')).toBe('2');
     expect(r.readTicket(two).status).toBe('done');
+  });
+});
+
+describe.concurrent('a usage limit with several tickets', () => {
+  const claude = { recommended: { agent: 'claude', model: 'sonnet', why: 'x' } };
+
+  it('leaves the agent\'s tickets and finishes the others, unattended, then retries them', async () => {
+    const r = make();
+    const [one, two, three] = [r.ticket(1), r.ticket(2), r.ticket(3, claude)];
+    r.plan({ [one]: [{ write: { 'half.txt': 'h' }, limit: { resetsInSeconds: 3600 } }, { write: { 'rest.txt': 'r' } }], [two]: [{ write: { 'two.txt': '2' } }] });
+    r.write('.git/factory-limits-claude.json', window(100, 3600));
+    const run = await r.cli(['run', '--unattended']);
+    expect(run.status, run.out).toBe(2);
+    expect(run.out).toContain(`${two} skipped: stub is out of usage until`);
+    expect(run.out).not.toContain('could not be started');
+    const summary = JSON.parse((await r.cli(['summary', '--json'])).stdout) as { exitCode: number; tickets: { id: string; outcome: string; where: string }[] };
+    expect(summary.tickets.map(({ id, outcome }) => [id, outcome])).toEqual([[one, 'out-of-usage'], [two, 'out-of-usage'], [three, 'out-of-usage']]);
+    expect(summary.tickets[1]!.where).toMatch(/^stub is out of usage until \d{4}-/);
+    expect((await r.cli(['summary'])).out).toContain('3 left for a usage limit');
+    // The work is parked on the ticket's branch and comes back when it is next run.
+    expect(r.git('show', `stub/${one}:half.txt`)).toBe('h');
+    rmSync(join(r.dir, '.git/factory-limits-stub.json'));
+    const again = await r.cli(['run', '--unattended']);
+    expect(r.git('show', 'main:half.txt'), again.out).toBe('h');
+    expect(r.git('show', 'main:two.txt')).toBe('2');
+  });
+
+  it('goes on in a worktree batch with another agent\'s ticket', async () => {
+    const r = make();
+    const [one, two, three] = [r.ticket(1, claude), r.ticket(2), r.ticket(3, claude)];
+    r.plan({ [two]: [{ write: { 'two.txt': '2' } }] });
+    r.write('.git/factory-limits-claude.json', window(100, 3600));
+    const run = await r.cli(['run', '1,2,3', '--worktree']);
+    expect(run.status, run.out).toBe(2);
+    expect(run.out).toContain(`${three} skipped: claude is out of usage until`);
+    expect(run.out).toContain(`Left for a usage limit: ${one}, ${three}`);
+    expect(r.git('show', 'main:two.txt')).toBe('2');
   });
 });
 
