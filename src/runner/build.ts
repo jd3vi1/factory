@@ -2,6 +2,7 @@
 import type { Context } from '../context.ts';
 import { changedPaths, isTicketEdit } from '../git/branches.ts';
 import { logSettings } from '../release/log.ts';
+import { movedByRunner } from '../release/moves.ts';
 import { painter, useColor } from '../style.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { approveTicket, clearChanges, renderReview, waitingOnOwner } from '../tickets/review.ts';
@@ -21,7 +22,8 @@ const isCutOff = (failure: string) => /^(timed out after|stalled)/.test(failure)
 /** The refs the runner relies on must not move while an agent works. */
 export function assertRefs(ctx: Context, run: TicketRun): void {
   const { git } = ctx;
-  if (git('branch', '--show-current') !== run.branch || git('rev-parse', 'HEAD') !== run.start || git('rev-parse', `refs/heads/${ctx.config.git.main}`) !== run.base.sha) {
+  const mainMoved = git('rev-parse', `refs/heads/${ctx.config.git.main}`) !== run.base.sha && !movedByRunner(ctx, run.base.sha);
+  if (git('branch', '--show-current') !== run.branch || git('rev-parse', 'HEAD') !== run.start || mainMoved) {
     throw new Error(`Git refs changed while working on ${run.ticket.id}. Review the checkout (git log --all --oneline -5) before continuing.`);
   }
 }

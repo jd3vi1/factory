@@ -101,7 +101,9 @@ export function updateTicket(ctx: Context, file: string, update: (data: TicketDa
 }
 
 export function moveTicket(ctx: Context, ticket: Ticket, status: Status, version?: string): Ticket {
-  return updateTicket(ctx, ticket.file, (current) => ({ status, version: version ?? current.version }));
+  // Finished without a version while releases happen after the merge: `release` picks it up.
+  const pending = ctx.config.release.when === 'after-merge' && status === vocabulary(ctx.config).status.done && !version;
+  return updateTicket(ctx, ticket.file, (current) => ({ status, version: version ?? current.version, unreleased: pending || undefined }));
 }
 
 export function recommend(ctx: Context, ticket: Ticket, recommended: Recommended): Ticket {

@@ -175,6 +175,14 @@ describe('doctor', () => {
     expect(doctor(root, withGh).find((c) => c.id === 'git-mode')!.ok).toBe(true);
   });
 
+  it('recommends releasing after the merge where unmerged branches would share a version', () => {
+    const version = { source: 'package.json' };
+    failing(setup({ version, release: { when: 'in-run' } }).check('release'), /same version/);
+    expect(setup({ version, release: { when: 'after-merge' } }).check('release').ok).toBe(true);
+    expect(setup({ release: { when: 'in-run' } }).check('release').ok).toBe(true);
+    expect(setup({ version, release: { when: 'in-run' }, git: { main: 'main', remote: 'origin', mode: 'merge' } }).check('release').ok).toBe(true);
+  });
+
   it('reports ports that clash', () => {
     expect(setup({ ports: { reserved: [3000], probe: { a: 4000 }, perRun: { base: 5000, size: 10 } } }).check('ports').ok).toBe(true);
     const { check } = setup({ ports: { reserved: [3000, 5001], probe: { a: 3000, b: 5009 }, perRun: { base: 5000, size: 10 } } });

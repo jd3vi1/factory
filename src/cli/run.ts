@@ -7,8 +7,9 @@ import { getProvider } from '../providers/index.ts';
 import { batchForEpic, runInWorktree, WORKTREE_ENV } from '../runner/batch.ts';
 import { LaunchError, NothingToRun } from '../runner/errors.ts';
 import { parseHandoff } from '../runner/handoff.ts';
+import { runParallel } from '../runner/parallel.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
-import { assertRunnable, ignoredSettings } from '../runner/preflight.ts';
+import { assertRunnable } from '../runner/preflight.ts';
 import { createReloader } from '../runner/reload.ts';
 import { keepAwake } from '../runner/sleep.ts';
 import { runQueue } from '../runner/run.ts';
@@ -20,7 +21,7 @@ import { readTicket } from '../tickets/store.ts';
 
 export type RunValues = {
   epic?: string; provider?: string; agent?: string; model?: string; effort?: string; retries?: string; handoff?: string;
-  once?: boolean; rerun?: boolean; worktree?: boolean; unattended?: boolean; budget?: string; wait?: boolean;
+  once?: boolean; rerun?: boolean; worktree?: boolean; parallel?: string; unattended?: boolean; budget?: string; wait?: boolean;
 };
 
 const ticketList = /^(?:[A-Za-z][A-Za-z0-9_-]*-)?\d+(?:,(?:[A-Za-z][A-Za-z0-9_-]*-)?\d+)*$/;
@@ -49,9 +50,15 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
     if (list === undefined && !epic) throw new Error(`--worktree runs a batch: name tickets (${ctx.commands.run} 141,142 --worktree) or an epic (--epic design --worktree).`);
   }
 
+  const limit = values.parallel === undefined ? undefined : Number(values.parallel);
+  if (limit !== undefined) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 32) throw new Error('--parallel must be a whole number from 1 to 32.');
+    if (handoff || values.worktree || values.once) throw new Error('--parallel cannot be combined with --handoff, --worktree or --once.');
+    if (inWorktree) throw new Error('--parallel is already in effect for this run.');
+  }
   const budget = values.budget === undefined ? undefined : Number(values.budget);
   if (budget !== undefined && !(budget > 0)) throw new Error('--budget must be a number above 0, in the unit of budget.unit (usd unless configured).');
-  if (values.unattended && (values.worktree || handoff || rerun)) throw new Error('--unattended runs each ticket in a worktree of its own and asks nothing; drop --worktree, --handoff and --rerun.');
+  if (values.unattended && (values.worktree || handoff || rerun || limit !== undefined)) throw new Error('--unattended runs each ticket in a worktree of its own and asks nothing; drop --worktree, --parallel, --handoff and --rerun.');
 
   assertRunnable(ctx);
   if (values.wait) ctx.config.agents.limits.wait = true;
@@ -59,7 +66,7 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
   const awake = ctx.config.runner.keepAwake && !inWorktree ? keepAwake({ env: ctx.env }) : undefined;
   if (awake) ctx.log(p.dim('Keeping the computer awake while this runs. Closing the lid still puts it to sleep.'));
   try {
-    return await runChosen(ctx, { list, ids, epic, rerun, retries, handoff, choice, budget, unattended: values.unattended, once: values.once ?? false, worktree: values.worktree, inWorktree });
+    return await runChosen(ctx, { list, ids, epic, rerun, retries, handoff, choice, budget, unattended: values.unattended, once: values.once ?? false, worktree: values.worktree, inWorktree, limit });
   } finally {
     awake?.release();
   }
@@ -68,12 +75,11 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
 type Chosen = {
   list?: string; ids: (string | undefined)[]; epic?: string; rerun: boolean; retries: number; handoff?: ReturnType<typeof parseHandoff>;
   choice: { provider?: string; model?: string; effort?: string }; once: boolean; worktree?: boolean; inWorktree: boolean;
-  budget?: number; unattended?: boolean;
+  budget?: number; unattended?: boolean; limit?: number;
 };
 
-async function runChosen(ctx: Context, { list, ids, epic, rerun, retries, handoff, choice, budget, unattended, once, worktree, inWorktree }: Chosen): Promise<number> {
+async function runChosen(ctx: Context, { list, ids, epic, rerun, retries, handoff, choice, budget, unattended, once, worktree, inWorktree, limit }: Chosen): Promise<number> {
   const p = painter(useColor());
-  for (const line of ignoredSettings(ctx)) ctx.log(p.warn(line));
   ensureIgnored(ctx, join(ctx.root, ctx.config.paths.runs));
 
   // A child of a run that is already counting keeps to that run's session.
@@ -95,10 +101,20 @@ async function runChosen(ctx: Context, { list, ids, epic, rerun, retries, handof
     return verifyMain(ctx).some(({ ok }) => !ok) ? 1 : 0;
   };
 
+  if (limit !== undefined) {
+    try {
+      await runParallel(ctx, { limit, ids: list === undefined ? undefined : (ids as string[]), epic, choice, retries, rerun });
+    } catch (error) {
+      checkReleases();
+      throw error;
+    }
+    return checkReleases();
+  }
+
   if (worktree) {
     const batch = list === undefined ? batchForEpic(ctx, epic!) : ids.map((id) => readTicket(ctx, id).id);
     if (!batch.length) ctx.log('No matching tickets in progress, ready, or in the backlog.');
-    const problem = runInWorktree(ctx, batch, { choice, retries, rerun });
+    const problem = await runInWorktree(ctx, batch, { choice, retries, rerun });
     const failed = checkReleases();
     if (problem) throw new Error(problem);
     return failed;

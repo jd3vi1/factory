@@ -15,7 +15,11 @@ export type RunStatus = {
   worktree: string;
 };
 
-export type RunView = RunStatus & { alive: boolean; elapsedSeconds: number; quietSeconds: number; resume: string };
+/** `finished` and `stopped` are how a run ended; `dead` is one whose process vanished while it was working. */
+export type RunState = 'running' | 'finished' | 'stopped' | 'dead';
+
+/** A finished run has nothing to resume. */
+export type RunView = RunStatus & { alive: boolean; state: RunState; elapsedSeconds: number; quietSeconds: number; resume?: string };
 
 export type ViewOptions = {
   now?: number;
@@ -77,13 +81,18 @@ export function isAlive(pid: number): boolean {
 export function statusData(statuses: readonly RunStatus[], { now = Date.now(), alive = isAlive, runCommand = 'factory run' }: ViewOptions = {}): RunView[] {
   const since = (iso: string) => Math.max(0, Math.round((now - Date.parse(iso)) / 1000)) || 0;
   const quote = (path: string) => (/^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
-  return statuses.map((status) => ({
-    ...status,
-    alive: alive(status.pid),
-    elapsedSeconds: since(status.startedAt),
-    quietSeconds: since(status.lastOutputAt),
-    resume: `${status.worktree ? `cd ${quote(status.worktree)} && ` : ''}${runCommand} ${status.ticket}`,
-  }));
+  return statuses.map((status) => {
+    const running = alive(status.pid);
+    const state: RunState = status.phase === 'finished' || status.phase === 'stopped' ? status.phase : running ? 'running' : 'dead';
+    return {
+      ...status,
+      alive: running,
+      state,
+      elapsedSeconds: since(status.startedAt),
+      quietSeconds: since(status.lastOutputAt),
+      ...(state !== 'finished' && { resume: `${status.worktree ? `cd ${quote(status.worktree)} && ` : ''}${runCommand} ${status.ticket}` }),
+    };
+  });
 }
 
 function duration(total: number): string {
@@ -95,8 +104,8 @@ function duration(total: number): string {
 export function renderStatus(statuses: readonly RunStatus[], options: ViewOptions = {}): string {
   if (!statuses.length) return 'No runs recorded.';
   return statusData(statuses, options).map((run) => [
-    `${run.ticket}  ${run.alive ? 'alive' : 'dead'} · ${run.phase} · ${run.provider} ${run.model}`,
+    `${run.ticket}  ${run.state === 'running' ? `alive · ${run.phase}` : run.state === 'dead' ? `dead · ${run.phase}` : run.state} · ${run.provider} ${run.model}`,
     `  elapsed ${duration(run.elapsedSeconds)} · quiet for ${duration(run.quietSeconds)} · branch ${run.branch}`,
-    `  resume: ${run.resume}`,
+    ...(run.resume ? [`  resume: ${run.resume}`] : []),
   ].join('\n')).join('\n\n');
 }
