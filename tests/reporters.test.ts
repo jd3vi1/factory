@@ -148,7 +148,8 @@ describe('junit', () => {
     expect(junit.prepare({ reportPath, command: ['pytest'] })).toEqual({ args: [`--junitxml=${reportPath}`], reportPath });
     expect(junit.prepare({ reportPath, command: ['npm', 'test'], configuredReport: 'out/j.xml', root })).toEqual({ args: [], reportPath: join(root, 'out/j.xml') });
     expect(junit.prepare({ reportPath, command: ['pytest', '--junitxml=own.xml'], root })).toEqual({ args: [], reportPath: join(root, 'own.xml') });
-    expect(junit.prepare({ reportPath, command: ['npm', 'test'] })).toEqual({ args: [] });
+    expect(junit.prepare({ reportPath, command: ['pytest'], configuredReport: 'out/p.xml', root })).toEqual({ args: [`--junitxml=${join(root, 'out/p.xml')}`], reportPath: join(root, 'out/p.xml') });
+    expect(junit.prepare({ reportPath, command: ['npm', 'test'] })).toEqual({ args: [], reportPath: undefined });
   });
 });
 

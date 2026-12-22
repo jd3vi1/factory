@@ -6,7 +6,7 @@ import type { Reporter, TestFailure } from './types.ts';
 export function describeFailures(failures: readonly TestFailure[], limit = 3600): string {
   let text = '';
   for (const [index, { file, name, message }] of failures.entries()) {
-    const lines = message.split('\n').filter((line) => !/node_modules|node:internal|site-packages/.test(line));
+    const lines = message.split('\n').filter((line) => !/node_modules|node:internal/.test(line));
     const entry = `FAIL ${file} > ${name}\n${lines.slice(0, 8).join('\n')}\n\n`;
     if (text.length + entry.length > limit) {
       text += `…and ${failures.length - index} more; see the log.`;

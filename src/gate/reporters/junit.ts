@@ -102,10 +102,10 @@ export const junit: Reporter = {
   prepare({ reportPath, configuredReport, command = [], root }) {
     const pytest = isPytest(command);
     const own = pytest ? ownJunitPath(command) : undefined;
-    const existing = own ?? configuredReport;
-    if (existing !== undefined) return { args: [], reportPath: freshReport(existing, root) };
-    if (!pytest) return { args: [] };
-    const path = freshReport(reportPath, root);
+    // A command that already says where to write, or one we do not know, is left as it is.
+    if (own !== undefined) return { args: [], reportPath: freshReport(own, root) };
+    if (!pytest) return { args: [], reportPath: configuredReport === undefined ? undefined : freshReport(configuredReport, root) };
+    const path = freshReport(configuredReport ?? reportPath, root);
     return { args: [`--junitxml=${path}`], reportPath: path };
   },
   read({ reportPath, root }) {
