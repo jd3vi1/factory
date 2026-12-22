@@ -71,7 +71,7 @@ export function snapshot(root: string, under = ''): Record<string, string> {
   return result;
 }
 
-export const readJson = (root: string, path: string) => JSON.parse(readFileSync(join(root, path), 'utf8')) as Record<string, any>;
+export const readJson = (root: string, path: string) => JSON.parse(readFileSync(join(root, path), 'utf8')) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export const viteApp = {
   'package.json': {

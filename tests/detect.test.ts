@@ -58,6 +58,11 @@ describe('detect', () => {
     expect(detect(project({ 'poetry.lock': '', 'pyproject.toml': '[tool.poetry]\nversion = "2.0.0"\n' })).packageManager).toBe('poetry');
   });
 
+  it('leaves mypy its own file list when the config has one', () => {
+    const found = detect(project({ 'uv.lock': '', 'pyproject.toml': '[tool.mypy]\nfiles = ["src"]\n' }));
+    expect(found.gate[0]?.run).toEqual(['uv', 'run', 'mypy']);
+  });
+
   it('reads Cargo and Go projects', () => {
     const rust = detect(project(cargoProject));
     expect(runs(rust)).toEqual({ typecheck: 'cargo check --all-targets', lint: 'cargo clippy --all-targets', test: 'cargo test' });

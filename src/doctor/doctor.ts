@@ -216,13 +216,8 @@ function idCollisions(dir: string, config: DoctorConfig, tickets: DoctorTicket[]
   const prefix = exec('git', ['rev-parse', '--show-prefix'], dir).stdout.trim();
   for (const tree of worktrees(dir, exec)) {
     const other = join(tree.path, prefix, folder);
-    let files: string[] = [];
-    try {
-      files = readdirSync(other);
-    } catch {
-      continue;
-    }
-    for (const file of files) add(`worktree ${tree.path}`, file, () => readText(join(other, file)));
+    if (!existsSync(other)) continue;
+    for (const file of readdirSync(other)) add(`worktree ${tree.path}`, file, () => readText(join(other, file)));
   }
 
   const collisions: string[] = [];

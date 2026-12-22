@@ -229,7 +229,9 @@ function pythonFacts(dir: string, env: NodeJS.ProcessEnv, warnings: string[]): S
 
   const steps: GateStep[] = [];
   const verify: StackFacts['verify'] = {};
-  if (configured('mypy', 'mypy.ini', '.mypy.ini')) steps.push({ name: 'typecheck', run: tool('mypy', '.') });
+  // A config that names what to check must not be overridden by a path on the command line.
+  const mypyScoped = /^\s*(files|packages|modules)\s*=/m.test(tomlTable(toml, 'tool.mypy') ?? readText(join(dir, 'mypy.ini')) ?? '');
+  if (configured('mypy', 'mypy.ini', '.mypy.ini')) steps.push({ name: 'typecheck', run: tool('mypy', ...(mypyScoped ? [] : ['.'])) });
   else if (configured('pyright', 'pyrightconfig.json')) steps.push({ name: 'typecheck', run: tool('pyright') });
   if (configured('ruff', 'ruff.toml', '.ruff.toml')) steps.push({ name: 'lint', run: tool('ruff', 'check', '.') });
 
