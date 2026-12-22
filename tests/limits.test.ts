@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { claude } from '../src/providers/claude.ts';
 import { codex } from '../src/providers/codex.ts';
 import { OUT_OF_USAGE } from '../src/providers/types.ts';
+import { latestSummary, renderSummary } from '../src/unattended/summary.ts';
 import { tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
 
 const repos: Repo[] = [];
@@ -97,10 +98,10 @@ describe.concurrent('a usage limit with several tickets', () => {
     expect(run.status, run.out).toBe(2);
     expect(run.out).toContain(`${two} skipped: stub is out of usage until`);
     expect(run.out).not.toContain('could not be started');
-    const summary = JSON.parse((await r.cli(['summary', '--json'])).stdout) as { exitCode: number; tickets: { id: string; outcome: string; where: string }[] };
+    const summary = latestSummary(r.context());
     expect(summary.tickets.map(({ id, outcome }) => [id, outcome])).toEqual([[one, 'out-of-usage'], [two, 'out-of-usage'], [three, 'out-of-usage']]);
     expect(summary.tickets[1]!.where).toMatch(/^stub is out of usage until \d{4}-/);
-    expect((await r.cli(['summary'])).out).toContain('3 left for a usage limit');
+    expect(renderSummary(summary)).toContain('3 left for a usage limit');
     // The work is parked on the ticket's branch and comes back when it is next run.
     expect(r.git('show', `stub/${one}:half.txt`)).toBe('h');
     rmSync(join(r.dir, '.git/factory-limits-stub.json'));

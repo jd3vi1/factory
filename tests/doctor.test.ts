@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { doctor, type Check, type DoctorConfig, type DoctorDeps, type DoctorTicket } from '../src/doctor/doctor.ts';
 import { init } from '../src/init/init.ts';
 import { START } from '../src/init/managed.ts';
@@ -12,10 +13,15 @@ const ticket = (id: string, extra: Partial<DoctorTicket> & Record<string, unknow
   ({ id, title: `Title ${id}`, status: 'ready', created: '2026-01-15', recommended: { agent: 'claude' }, ...extra });
 
 /** Stand-ins for the runner's modules: the config is the file plus defaults, tickets are the JSON files. */
+let installed: string | undefined;
+afterAll(() => { if (installed) rmSync(installed, { recursive: true, force: true }); });
+
 function setup(config: Partial<DoctorConfig> = {}) {
-  const root = project({ '.gitkeep': '' });
+  // Installed and committed once; every test after that works on a copy.
+  const root = installed ? join(tempDir(), 'demo-app') : project({ '.gitkeep': '' });
+  if (installed) cpSync(installed, root, { recursive: true, verbatimSymlinks: true });
   const env = { PATH: `${envWith('claude').PATH}:/usr/bin:/bin` };
-  init(root, { yes: true, env, prefix: 'T', today: '2026-01-15' });
+  if (!installed) init(root, { yes: true, env, prefix: 'T', today: '2026-01-15' });
   const deps: DoctorDeps = {
     env,
     exec: defaultExec,
@@ -43,8 +49,12 @@ function setup(config: Partial<DoctorConfig> = {}) {
     if (!found) throw new Error(`no check ${id}`);
     return found;
   };
-  doctor(root, deps, { fix: true });
-  commit(root, 'set up');
+  if (!installed) {
+    doctor(root, deps, { fix: true });
+    commit(root, 'set up');
+    installed = mkdtempSync(join(tmpdir(), 'factory-installed-'));
+    cpSync(root, installed, { recursive: true, verbatimSymlinks: true });
+  }
   return { root, deps, add, check };
 }
 

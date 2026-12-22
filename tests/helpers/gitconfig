@@ -1,0 +1,14 @@
+# The only global Git settings tests see: an identity, no signing, and no background upkeep after commits.
+[user]
+	name = Test
+	email = test@example.com
+[init]
+	defaultBranch = main
+[commit]
+	gpgsign = false
+[tag]
+	gpgsign = false
+[gc]
+	auto = 0
+[maintenance]
+	auto = false

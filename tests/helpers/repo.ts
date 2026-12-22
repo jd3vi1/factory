@@ -3,10 +3,11 @@
  * provider, scripted by a plan; the real agent CLIs cannot be launched from here.
  */
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import { afterAll } from 'vitest';
 import { loadConfig } from '../../src/config/load.ts';
 import { createContext, type Context } from '../../src/context.ts';
 
@@ -56,18 +57,58 @@ export const BASE_CONFIG = {
   gate: [{ name: 'check', run: ['node', 'check.mjs'] }],
 };
 
+const run = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+/** Each distinct starting project is built by Git once a test file, and copied after that. */
+const templates = new Map<string, string>();
+afterAll(() => {
+  for (const root of templates.values()) rmSync(root, { recursive: true, force: true });
+  templates.clear();
+});
+
+function template(files: Record<string, string>, remote: boolean): string {
+  const key = JSON.stringify([files, remote]);
+  let root = templates.get(key);
+  if (root) return root;
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'factory-template-')));
+  const dir = join(root, 'work');
+  mkdirSync(dir);
+  run(dir, 'init', '--quiet', '--template=', '--initial-branch=main');
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), text);
+  }
+  run(dir, 'add', '-A');
+  run(dir, 'commit', '--quiet', '-m', 'base');
+  if (remote) {
+    run(root, 'init', '--quiet', '--bare', '--template=', '--initial-branch=main', 'origin.git');
+    run(dir, 'remote', 'add', 'origin', join(root, 'origin.git'));
+    run(dir, 'push', '--quiet', 'origin', 'main');
+  }
+  templates.set(key, root);
+  return root;
+}
+
 export function tempRepo({ config = {}, remote = true, files = {} }: RepoOptions = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'factory-test-')));
   const dir = join(root, 'work');
   const origin = join(root, 'origin.git');
   const planFile = join(root, 'plan.json');
-  mkdirSync(dir);
 
-  const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const git = (...args: string[]) => sh(dir, ...args);
-  const identify = (cwd: string) => {
-    for (const [key, value] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['commit.gpgsign', 'false'], ['tag.gpgsign', 'false']] as const) sh(cwd, 'config', key, value);
+  /** Ticket commits are pushed together, when something is about to look. */
+  let unpushed = false;
+  const flush = () => {
+    if (!unpushed) return;
+    unpushed = false;
+    run(dir, 'push', '--quiet', 'origin', 'main');
   };
+  const sh = (cwd: string, ...args: string[]) => {
+    flush();
+    return run(cwd, ...args);
+  };
+  const git = (...args: string[]) => sh(dir, ...args);
+  /** The tests' global Git settings already name an author, in clones too. */
+  const identify = (_cwd: string) => {};
   const write = (file: string, text: string, at = dir) => {
     mkdirSync(dirname(join(at, file)), { recursive: true });
     writeFileSync(join(at, file), text);
@@ -78,24 +119,23 @@ export function tempRepo({ config = {}, remote = true, files = {} }: RepoOptions
     sh(at, 'commit', '--quiet', '-m', message);
   };
 
-  git('init', '--quiet', '--initial-branch=main');
-  identify(dir);
   const merged: Record<string, unknown> = { ...BASE_CONFIG };
   for (const [key, value] of Object.entries(config)) {
     const base = merged[key];
     if (value === undefined) delete merged[key];
     else merged[key] = base && typeof value === 'object' && !Array.isArray(value) ? { ...base as object, ...value } : value;
   }
-  write('factory.config.json', JSON.stringify(merged, null, 2));
-  write('package.json', '{\n  "name": "sample",\n  "version": "1.0.0",\n  "private": true\n}\n');
-  write('LOG.md', LOG);
-  write('check.mjs', "import { existsSync } from 'node:fs';\nif (existsSync('bad.txt')) { console.log('bad.txt is present'); process.exit(1); }\n");
-  for (const [file, text] of Object.entries(files)) write(file, text);
-  commit('base');
+  const from = template({
+    'factory.config.json': JSON.stringify(merged, null, 2),
+    'package.json': '{\n  "name": "sample",\n  "version": "1.0.0",\n  "private": true\n}\n',
+    'LOG.md': LOG,
+    'check.mjs': "import { existsSync } from 'node:fs';\nif (existsSync('bad.txt')) { console.log('bad.txt is present'); process.exit(1); }\n",
+    ...files,
+  }, remote);
+  cpSync(from, root, { recursive: true, verbatimSymlinks: true });
   if (remote) {
-    sh(root, 'init', '--quiet', '--bare', '--initial-branch=main', 'origin.git');
-    git('remote', 'add', 'origin', origin);
-    git('push', '--quiet', 'origin', 'main');
+    const settings = join(dir, '.git/config');
+    writeFileSync(settings, readFileSync(settings, 'utf8').replace(join(from, 'origin.git'), origin));
   }
 
   const env: NodeJS.ProcessEnv = {
@@ -124,8 +164,9 @@ export function tempRepo({ config = {}, remote = true, files = {} }: RepoOptions
         what: 'Do the sample.', criteria: [{ checked: false, text: 'It is done.' }],
         recommended: { agent: 'stub', model: 'echo', why: 'Tests.' }, ...fields,
       }, null, 2) + '\n');
-      commit(`ticket ${id}`);
-      if (remote) git('push', '--quiet', 'origin', 'main');
+      run(dir, 'add', '-A');
+      run(dir, 'commit', '--quiet', '-m', `ticket ${id}`);
+      unpushed = remote;
       return id;
     },
     readTicket(id: string, at = dir) {
@@ -137,6 +178,7 @@ export function tempRepo({ config = {}, remote = true, files = {} }: RepoOptions
     },
     /** Asynchronous, so tests in one file can run side by side. */
     cli(args: string[], extra: NodeJS.ProcessEnv = {}, cwd = dir): Promise<{ status: number | null; stdout: string; out: string }> {
+      flush();
       return new Promise((resolve) => {
         const child = execFile(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', timeout: 60_000, env: { ...env, ...extra } }, (_error, stdout, stderr) => {
           resolve({ status: child.exitCode, stdout, out: stripVTControlCharacters(`${stdout}${stderr}`) });
@@ -146,6 +188,7 @@ export function tempRepo({ config = {}, remote = true, files = {} }: RepoOptions
     },
     /** An in-process context whose messages are collected. */
     context(): Context & { lines: string[] } {
+      flush();
       const lines: string[] = [];
       const ctx = createContext(dir, loadConfig(dir), env);
       return Object.assign(ctx, { lines, log: (line: string) => { lines.push(line); } });
