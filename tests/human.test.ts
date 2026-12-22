@@ -56,6 +56,20 @@ describe.concurrent('a question from the agent', () => {
     expect(r.readTicket(one).status).toBe('done');
   });
 
+  it('is listed by an unattended run until answered, then run by the next one', async () => {
+    const r = make();
+    const one = r.ticket(1);
+    r.plan({ [one]: [ask, { write: { 'rest.txt': 'blue' } }] });
+    expect((await r.cli(['run', '--unattended'])).status).toBe(2);
+    const waiting = await r.cli(['run', '--unattended']);
+    expect(waiting.status, waiting.out).toBe(2);
+    expect(waiting.out).toContain('Which colour?');
+    expect((await r.cli(['answer', one, 'Blue'])).status).toBe(0);
+    const resumed = await r.cli(['run', '--unattended']);
+    expect(resumed.status, resumed.out).toBe(0);
+    expect(r.git('show', 'main:rest.txt')).toBe('blue');
+  });
+
   it('goes on to the next ticket of a worktree batch', async () => {
     const r = make();
     const one = r.ticket(1);

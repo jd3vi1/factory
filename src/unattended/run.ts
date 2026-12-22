@@ -15,6 +15,7 @@ import type { AgentChoice } from '../runner/types.ts';
 import { matchesEpic, isClosed, stuckReason } from '../tickets/queue.ts';
 import { approvalCriteria, waitingOnOwner } from '../tickets/review.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
+import { builderRuns } from '../usage/usage.ts';
 import { verifyMain } from '../verify-main/verify.ts';
 import { latestTickets, ticketWorktrees } from './records.ts';
 import { totals, writeSummary, type Summary, type SummaryTicket } from './summary.ts';
@@ -27,7 +28,7 @@ export const EXIT = { clean: 0, error: 1, needsPerson: 2, budget: 3 } as const;
 export type UnattendedOptions = { ids?: string[]; epic?: string; choice: AgentChoice; retries: number; once: boolean };
 
 /** Outcomes that a second run would only repeat without a person. The others, such as a time cap, are retried. */
-const NEEDS_PERSON = new Set(['Blocked', 'Check failed', 'Quick check failed', 'Incomplete release']);
+const NEEDS_PERSON = new Set(['Blocked', 'Check failed', 'Quick check failed', 'Incomplete release', 'Changes requested']);
 
 /** One unattended run at a time: a schedule can fire while the last one still works. */
 function takeLock(ctx: Context): () => void {
@@ -67,7 +68,7 @@ function leftAlone(ctx: Context, ticket: Ticket, tickets: Ticket[], held: Map<st
   if (branch) return { outcome: 'waiting-merge', question: `Finished on ${branch}; merge it.` };
   if (ticket.status === vocabulary(ctx.config).status.needsHuman) return { outcome: 'needs-person', question: question(ctx, ticket) };
   const last = ticket.agentUsage?.at(-1)?.outcome;
-  if (!ticket.changes && (waitingOnOwner(ticket) || (last && NEEDS_PERSON.has(last)))) return { outcome: 'needs-person', question: question(ctx, ticket) };
+  if (!ticket.changes && !ticket.answer && (waitingOnOwner(ticket) || (last && NEEDS_PERSON.has(last)))) return { outcome: 'needs-person', question: question(ctx, ticket) };
   return stuckReason(ctx, ticket, tickets) ? { outcome: 'skipped' } : undefined;
 }
 
@@ -140,7 +141,7 @@ export async function runUnattended(ctx: Context, session: Session, options: Una
       // A question or a rejected review ends the child cleanly, with the ticket parked for a person.
       const parked = after.status === vocabulary(ctx.config).status.needsHuman;
       const needs = parked || (problem && ((last && NEEDS_PERSON.has(last.outcome)) || waitingOnOwner(after)));
-      const first = after.agentUsage?.[0];
+      const first = builderRuns(after.agentUsage)[0];
       results.push({
         id: ticket.id,
         title: ticket.title,
@@ -148,10 +149,10 @@ export async function runUnattended(ctx: Context, session: Session, options: Una
         costs: costsSince(after, seen),
         seconds: Math.round((Date.now() - began) / 1000),
         attempts: attempts.length,
-        ...attempts.length ? { firstPass: attempts[0]!.outcome === 'Check passed' } : {},
+        ...builderRuns(attempts).length ? { firstPass: builderRuns(attempts)[0]!.outcome === 'Check passed' } : {},
         ...merged ? {
           version: after.version,
-          untouched: !(ticket.notes ?? []).some(({ text }) => text.startsWith('Owner asked for changes')) && !(ticket.agentUsage ?? []).some(({ outcome }) => NEEDS_PERSON.has(outcome)),
+          untouched: !(ticket.notes ?? []).some(({ text }) => text.startsWith('Owner asked for changes')) && !builderRuns(ticket.agentUsage).some(({ outcome }) => NEEDS_PERSON.has(outcome)),
           ...first ? { releaseSeconds: Math.round((Date.now() - Date.parse(first.startedAt)) / 1000) } : {},
         } : {},
         ...parked && !problem ? { question: question(ctx, after) } : {},
