@@ -22,6 +22,10 @@ export type Step = {
   noTick?: boolean;
   /** Never finish. */
   hang?: boolean;
+  /** Write FACTORY_RUN, as the agent sees it, to this file. */
+  writeEnv?: string;
+  /** The ticket's file, when its name is not the fixtures' usual one. */
+  ticketFile?: string;
   /** Exit with this code, without a result. */
   exit?: number;
 };

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname } from 'node:path';
 
 const prompt = readFileSync(process.env.FACTORY_STUB_PROMPT, 'utf8');
-const [, ticket] = /\b(T-\d+)\b/.exec(prompt);
+const [, ticket] = /You are working on ticket ([A-Z]+-\d+)/.exec(prompt);
 const planFile = process.env.FACTORY_STUB_PLAN;
 const steps = JSON.parse(readFileSync(planFile, 'utf8'))[ticket] ?? [];
 const counter = `${planFile}.${ticket}`;
@@ -20,13 +20,14 @@ for (const [path, text] of Object.entries(step.write ?? {})) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
 }
+if (step.writeEnv) writeFileSync(step.writeEnv, process.env.FACTORY_RUN ?? '');
 for (const path of step.remove ?? []) rmSync(path, { force: true });
 if (step.hang) await new Promise((resolve) => setTimeout(resolve, 60_000));
 if (step.exit !== undefined) process.exit(step.exit);
 
 const status = step.status ?? 'ready';
 if (status === 'ready' && !step.noTick) {
-  const file = `docs/tickets/${ticket}-sample.json`;
+  const file = step.ticketFile ?? `docs/tickets/${ticket}-sample.json`;
   const data = JSON.parse(readFileSync(file, 'utf8'));
   data.criteria = data.criteria.map((c) => ({ ...c, checked: true }));
   writeFileSync(file, JSON.stringify(data, null, 2) + '\n');

@@ -1,6 +1,8 @@
 /** `init`, `upgrade` and `doctor`: they work where there is no valid config yet. */
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { CONFIG_FILE } from '../config/defaults.ts';
 import { findRoot, loadConfig } from '../config/load.ts';
 import { createContext } from '../context.ts';
 import { doctor, type Check, type DoctorDeps } from '../doctor/doctor.ts';
@@ -10,7 +12,7 @@ import { upgrade } from '../init/upgrade.ts';
 import { createProviders } from '../providers/index.ts';
 import { resolveCommand } from '../providers/process.ts';
 import { painter, useColor } from '../style.ts';
-import { renderBoard } from '../tickets/board.ts';
+import { renderBoard, writeBoard } from '../tickets/board.ts';
 import { loadTickets } from '../tickets/store.ts';
 import type { Config } from '../config/schema.ts';
 import type { Ticket } from '../tickets/schema.ts';
@@ -47,9 +49,22 @@ function runInit(args: string[], cwd: string, env: NodeJS.ProcessEnv): number {
   });
   const options: InitOptions = { env, yes: values.yes, dryRun: values['dry-run'], prefix: values.prefix, log: log.value, adopt: adopt.value };
   const report = init(cwd, options);
+  if (!options.dryRun) addBoard(cwd, env, report);
   if (values.json) say(JSON.stringify(report, null, 2));
   else printInit(report);
   return 0;
+}
+
+/** The board is generated from the tickets init just wrote; `doctor` expects it to be there. */
+function addBoard(root: string, env: NodeJS.ProcessEnv, report: InitReport): void {
+  try {
+    const config = loadConfig(root);
+    if (existsSync(join(root, config.paths.board))) return;
+    writeBoard(createContext(root, config, env));
+    report.created.push(config.paths.board);
+  } catch (error) {
+    report.warnings.push(`${(error as Error).message} The board was not written.`);
+  }
 }
 
 function runUpgrade(args: string[], root: string): number {
@@ -70,7 +85,10 @@ function doctorDeps(env: NodeJS.ProcessEnv): DoctorDeps<Config, Ticket> {
   return {
     env,
     exec: defaultExec,
-    loadConfig,
+    loadConfig: (root) => {
+      if (!existsSync(join(root, CONFIG_FILE))) throw new Error(`There is no ${CONFIG_FILE} in ${root}.`);
+      return loadConfig(root);
+    },
     loadTickets: (root, config) => loadTickets(createContext(root, config, env)),
     renderBoard: (tickets, config) => renderBoard(createContext(resolve('.'), config, env), tickets),
     provider: (id) => {

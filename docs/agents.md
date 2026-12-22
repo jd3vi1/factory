@@ -23,7 +23,18 @@ Claude Code users can also add the plugin (a skill, `/ticket`, `/next` and the n
 
 ## Reading `factory doctor`
 
-Each check passes or fails with a message, and a failure usually names the fix. An `error` means the queue should not run unattended. A `warning` (a missing agent CLI, an ignore line, a leftover worktree) does not stop it. `factory doctor --fix` regenerates the board and repairs the managed blocks and `.gitignore`. Fix the rest as the message says, then run it again. If a fix means changing a setting that decides what gets released (`gate`, `git.mode`, `protected`), ask first.
+One line a check: `✔` passed, `✖` failed, `!` warned, and a failure or warning is followed by a `fix:` line. The last line is `Everything checks out.` or a count such as `1 error, 2 warnings.`
+
+```
+✔ factory.config.json is valid
+✖ docs/tickets/BOARD.md is out of date
+  fix: factory (or factory doctor --fix)
+! The codex CLI ("codex") was not found
+  fix: Install codex and sign in, or recommend another agent
+1 error, 1 warning.
+```
+
+An error means the queue should not run unattended, and `factory doctor` exits with status 1. A warning (a missing agent CLI, an ignore line, a leftover worktree) does not. `factory doctor --fix` regenerates the board and repairs the managed blocks and `.gitignore`. Fix the rest as the message says, then run it again. If a fix means changing a setting that decides what gets released (`gate`, `git.mode`, `protected`), ask first. `--json` prints a list of `{ id, ok, level, message, fix }`.
 
 ## Pick and finish a ticket
 
