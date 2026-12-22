@@ -20,6 +20,8 @@
 | `designs` | none | `{ folder, command }`: skip a ticket whose design export is missing |
 | `agents.default`, `maxMinutes`, `idleMinutes` | `claude`, `45`, `10` | Which agent, and when to stop one |
 | `agents.claudeTools`, `codexClientName` | a lean tool set, `factory_runner` | |
+| `budget` | none | `{ perRun, perTicket, unit, assume }`. `unit` is `usd` (default) or `credits`; costs in different units are never added together. See [unattended.md](unattended.md) |
+| `afterRelease` | `[]` | Steps `{ name, run }`: slow checks on main after a release, never part of the gate. A new failure files a bug ticket |
 | `release.requireCriteria` | `true` | Refuse to release with an unchecked criterion |
 | `prompt.rules` | built in | Paragraphs that open every prompt. `{ticketId}`, `{guide}`, `{version}`, `{logPath}`, `{reservedPorts}`, `{tickets}`, `{run}`, `{verify}` and `{port:<name>}` are filled in |
 

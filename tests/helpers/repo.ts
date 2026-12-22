@@ -103,6 +103,8 @@ export function tempRepo({ config = {}, remote = true, files = {} }: RepoOptions
   };
   delete env.FACTORY_WORKTREE;
   delete env.FACTORY_RELOADED;
+  delete env.FACTORY_SESSION;
+  delete env.FACTORY_UNATTENDED;
 
   return {
     root, dir, origin, env, git, sh, identify, write, read, commit,

@@ -37,6 +37,10 @@ Every feature, bug and chore is one JSON file in this folder, named `{{prefix}}-
 
 A good ticket can be read cold: one outcome, criteria someone could check, and enough pointers to start without asking.
 
+- One outcome per ticket. At 7 or more criteria, split it: large tickets rarely pass the first time.
+- Every ticket has criteria, and each one is something a reader can check: a behaviour, an output or a command that passes.
+- Avoid "works well", "looks good" or "as expected". Say what happens, with the input and the result.
+
 ## Commands
 
 | Command | Does |
@@ -45,6 +49,8 @@ A good ticket can be read cold: one outcome, criteria someone could check, and e
 | `{{tickets}} next` | The ticket to work on now |
 | `{{tickets}} show <id> --brief` | One ticket, short form |
 | `{{tickets}} new <type> <priority> "<epic>" "<title>"` | Create a ticket |
+| `{{tickets}} draft "<one line>"` | An agent proposes a ticket; nothing runs it until you accept |
+| `{{tickets}} accept <id>` | Make a draft ready |
 | `{{tickets}} recommend <id> <agent>/<model>[/<effort>] "<why>"` | Set who should run it |
 | `{{tickets}} note <id> "<text>"` | Add a dated note |
 | `{{tickets}} move <id> <status> [version]` | Change status |

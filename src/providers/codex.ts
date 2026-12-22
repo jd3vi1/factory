@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import { type LimitSnapshot, type Tokens, windowName } from '../usage/usage.ts';
 import { runJsonLines } from './process.ts';
-import { parseResult, type Provider, type Rates } from './types.ts';
+import { parseData, parseResult, type Provider, type Rates } from './types.ts';
 
 // Standard ChatGPT credit rates per million tokens: https://learn.chatgpt.com/docs/pricing#token-rates
 const chatgpt = (input: number, cachedInput: number, output: number): Rates =>
@@ -119,6 +119,7 @@ export const codex: Provider = {
     const before = await readCodexLimits(cwd, codexClientName);
     let tokens: Tokens | null = null;
     let result;
+    let data: unknown;
     const { launched, failure } = await runJsonLines('codex', [
       'exec', '--approve-for-me', '--ephemeral', '--json',
       '--model', model.id, '-c', `model_reasoning_effort="${effort}"`,
@@ -133,12 +134,13 @@ export const codex: Provider = {
         console.log('Codex is running a command…');
       }
       if (event.type === 'item.completed' && event.item?.type === 'agent_message' && event.item.text) {
+        data = parseData(event.item.text) ?? data;
         const parsed = parseResult(event.item.text);
         if (parsed) result = parsed;
         else console.log(event.item.text);
       }
     }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
     const after = launched ? await readCodexLimits(cwd, codexClientName) : undefined;
-    return { launched, failure, result, tokens, commands, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
+    return { launched, failure, result, data, tokens, commands, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
   },
 };

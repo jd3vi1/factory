@@ -13,6 +13,8 @@ const project = { ticketPrefix: 'T' };
 const valid: Record<string, unknown> = {
   'the smallest': { project },
   'every section': {
+    budget: { perRun: 10, perTicket: 2.5, unit: 'credits', assume: 1 },
+    afterRelease: [{ name: 'browser', run: ['npm', 'run', 'e2e'] }],
     project: { name: 'Sample', ticketPrefix: 'T', ticketDigits: 2 },
     paths: { tickets: 'queue', log: 'LOG.md', logArchive: 'OLD.md' },
     git: { mode: 'pr', push: false, tag: 'release-{version}' },
