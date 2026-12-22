@@ -5,7 +5,7 @@ import type { Context } from '../context.ts';
 import { sessionsDir } from '../budget/session.ts';
 import { formatCost, formatSeconds, type CostUnit } from '../usage/usage.ts';
 
-export type Outcome = 'released' | 'waiting-merge' | 'needs-person' | 'failed' | 'skipped';
+export type Outcome = 'released' | 'waiting-release' | 'waiting-merge' | 'needs-person' | 'failed' | 'skipped';
 
 export type SummaryTicket = {
   id: string;
@@ -61,15 +61,20 @@ const costText = (costs: SummaryTicket['costs']) =>
   (Object.entries(costs) as [CostUnit, { amount: number; estimated: boolean }][])
     .map(([unit, { amount, estimated }]) => formatCost(amount, unit, estimated)).join(' + ') || 'no cost';
 
+const WORDS: Partial<Record<Outcome, string>> = {
+  'waiting-release': 'merged, waiting for release',
+  'waiting-merge': 'on a branch or PR, waiting to be merged',
+};
+
 const percent = (value: number | null) => (value === null ? 'n/a' : `${Math.round(value * 100)}%`);
 
 export function renderSummary(summary: Summary): string {
   const count = (outcome: Outcome) => summary.tickets.filter((t) => t.outcome === outcome).length;
-  const line = (t: SummaryTicket) => `- ${t.id} ${t.title}: ${t.outcome}${t.version ? ` ${t.version}` : ''} · ${costText(t.costs)} · ${formatSeconds(t.seconds)}${t.where ? ` · ${t.where}` : ''}`;
+  const line = (t: SummaryTicket) => `- ${t.id} ${t.title}: ${WORDS[t.outcome] ?? t.outcome}${t.version ? ` ${t.version}` : ''} · ${costText(t.costs)} · ${formatSeconds(t.seconds)}${t.where ? ` · ${t.where}` : ''}`;
   const waiting = summary.tickets.filter((t) => t.question);
   return [
     `# Run of ${summary.startedAt.slice(0, 16).replace('T', ' ')} UTC`,
-    `${count('released')} released, ${count('waiting-merge')} waiting for a merge, ${count('needs-person')} waiting for a person, ${count('failed')} failed, ${count('skipped')} skipped. Exit ${summary.exitCode}.`,
+    `${count('released')} released, ${count('waiting-release') ? `${count('waiting-release')} merged and waiting for release, ` : ''}${count('waiting-merge')} waiting for a merge, ${count('needs-person')} waiting for a person, ${count('failed')} failed, ${count('skipped')} skipped. Exit ${summary.exitCode}.`,
     summary.stopped ? `Stopped early: ${summary.stopped}` : '',
     `First-pass rate ${percent(summary.firstPassRate)} · released without human edits ${percent(summary.untouchedRate)} · median ticket-to-release ${summary.medianReleaseSeconds === null ? 'n/a' : formatSeconds(summary.medianReleaseSeconds)}`,
     summary.tickets.length ? `## Tickets\n\n${summary.tickets.map(line).join('\n')}` : 'No tickets to run.',

@@ -22,9 +22,13 @@ const MARGIN_MS = 1000;
 export class LimitError extends Error {
   readonly provider: string;
 
-  constructor(provider: string, message: string) {
+  /** In epoch seconds, null when unknown. */
+  readonly resetsAt: number | null;
+
+  constructor(provider: string, message: string, resetsAt: number | null) {
     super(message);
     this.provider = provider;
+    this.resetsAt = resetsAt;
   }
 }
 
@@ -111,7 +115,7 @@ async function waitOrStop(ctx: Context, run: TicketRun, { why, resetsAt }: Held,
   const provider = run.agent.provider.id;
   const later = resetsAt === null ? 'once it resets' : `after ${resetTime(resetsAt)}`;
   const hint = wait || resetsAt === null ? '' : ' (add --wait to have the runner wait)';
-  throw new LimitError(provider, `Stopped at ${id}: ${why}. Its work is kept on ${run.branch}; carry on ${later} with ${ctx.commands.run} ${id}${hint}.${limitHint(ctx, 'usage limit', provider)}`);
+  throw new LimitError(provider, `Stopped at ${id}: ${why}. Its work is kept on ${run.branch}; carry on ${later} with ${ctx.commands.run} ${id}${hint}.${limitHint(ctx, 'usage limit', provider)}`, resetsAt);
 }
 
 /** Before a launch: returns once the account has room, with the number of waits so far. */

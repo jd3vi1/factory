@@ -138,12 +138,12 @@ export async function runUnattended(ctx: Context, session: Session, options: Una
       results.push({
         id: ticket.id,
         title: ticket.title,
-        outcome: merged ? 'released' : waiting ? 'waiting-merge' : needs ? 'needs-person' : 'failed',
+        outcome: merged ? (after.unreleased ? 'waiting-release' : 'released') : waiting ? 'waiting-merge' : needs ? 'needs-person' : 'failed',
         costs: costsSince(after, seen),
         seconds: Math.round((Date.now() - began) / 1000),
         attempts: attempts.length,
         ...attempts.length ? { firstPass: attempts[0]!.outcome === 'Check passed' } : {},
-        ...merged ? {
+        ...merged && !after.unreleased ? {
           version: after.version,
           untouched: !(ticket.notes ?? []).some(({ text }) => text.startsWith('Owner asked for changes')) && !(ticket.agentUsage ?? []).some(({ outcome }) => NEEDS_PERSON.has(outcome)),
           ...first ? { releaseSeconds: Math.round((Date.now() - Date.parse(first.startedAt)) / 1000) } : {},
@@ -168,7 +168,7 @@ export async function runUnattended(ctx: Context, session: Session, options: Una
       }
       if (options.once) break;
     }
-    if (results.some((t) => t.outcome === 'released')) checks = verifyMain(ctx);
+    if (results.some((t) => t.outcome === 'released' || t.outcome === 'waiting-release')) checks = verifyMain(ctx);
   } catch (caught) {
     stopped = (caught as Error).message;
     error = true;
