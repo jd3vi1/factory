@@ -1,6 +1,7 @@
 /** Get the ticket through the gate: ask the owner if only they are left, else run the agent, retrying once or more. */
 import type { Context } from '../context.ts';
 import { changedPaths, isTicketEdit } from '../git/branches.ts';
+import { lockFilesFor } from '../release/lockFiles.ts';
 import { logSettings } from '../release/log.ts';
 import { movedByRunner } from '../release/moves.ts';
 import { painter, useColor } from '../style.ts';
@@ -48,7 +49,7 @@ function reopen(ctx: Context, run: TicketRun): void {
 /** Whether the branch holds anything beyond the runner's own bookkeeping. */
 function hasWork(ctx: Context, run: TicketRun): boolean {
   const log = logSettings(ctx.config);
-  const own = new Set([ctx.config.version.source, log?.path, log?.archivePath]);
+  const own = new Set([ctx.config.version.source, ...lockFilesFor(ctx.config.version.source), log?.path, log?.archivePath]);
   const committed = ctx.git('diff', '--name-only', run.base.sha, 'HEAD').split('\n').filter(Boolean);
   const uncommitted = changedPaths(ctx.gitRaw('status', '--porcelain', '--untracked-files=all'));
   return [...committed, ...uncommitted].some((path) => !own.has(path) && !isTicketEdit(ctx, path));

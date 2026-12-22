@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { Context } from '../context.ts';
 import { isBasedOn } from '../git/branches.ts';
 import { archiveLog, logSettings, openLogEntry } from '../release/log.ts';
+import { writeVersion } from '../release/lockFiles.ts';
 import { nextPatch, versionSourceFor } from '../release/versionSources.ts';
 import { releasesInRun } from '../release/when.ts';
 import { RESULT_SCHEMA } from '../providers/types.ts';
@@ -25,8 +26,7 @@ export function prepareRelease(ctx: Context, ticket: Ticket, baseVersion: string
   let version = currentVersion(ctx);
   if (baseVersion !== undefined && version === baseVersion) {
     version = nextPatch(baseVersion);
-    const path = join(ctx.root, source);
-    writeFileSync(path, versionSourceFor(source).write(readFileSync(path, 'utf8'), version));
+    writeVersion(ctx.root, source, version);
   }
   const log = logSettings(ctx.config);
   if (!log) return version;

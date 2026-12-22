@@ -32,6 +32,7 @@ export async function installOnce(
   const inside = gitIn(dir);
   const mark = resolve(dir, inside('rev-parse', '--git-path', 'factory-installed'));
   if (existsSync(mark)) return;
+  const clean = !worktreeDirty(inside);
   const [command, ...args] = ctx.config.install;
   const child = spawn(command, args, { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   track(child);
@@ -46,6 +47,14 @@ export async function installOnce(
     // Drop the half-made worktree so the next run installs again.
     try { removeWorktree(ctx.git, dir); } catch { /* kept: it holds changes */ }
     throw new Error(`The install command (${ctx.config.install.join(' ')}) failed in ${dir}. Fix "install" in factory.config.json and rerun.`);
+  }
+  // An install may rewrite tracked files, such as an outdated lock file. That is not a ticket's work.
+  if (clean) {
+    const rewritten = inside('diff', '--name-only', 'HEAD');
+    if (rewritten) {
+      onLine(`The install changed ${rewritten.split('\n').join(', ')}; put back as committed.`);
+      inside('checkout', '--quiet', 'HEAD', '--', ':/');
+    }
   }
   writeFileSync(mark, '');
 }
