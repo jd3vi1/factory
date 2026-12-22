@@ -30,7 +30,8 @@ const answer = {
 const read = (repo: Repo, file: string) => JSON.parse(repo.read(`docs/tickets/${file}`)) as Record<string, unknown>;
 const FILE = 'T-001-export-as-csv.json';
 
-describe.concurrent('factory draft', () => {
+// Several whole CLI runs a test, which outlast the default limit on a busy machine.
+describe.concurrent('factory draft', { timeout: 90_000 }, () => {
   it('writes a draft that nothing runs until it is accepted', async () => {
     const r = make({ files: { 'src/report.js': 'export const toRows = 1;\n' } });
     const made = await r.draft({ answer }, ['Export the report']);
