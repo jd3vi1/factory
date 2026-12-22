@@ -4,12 +4,14 @@
 
 ```sh
 factory run --parallel 3
-factory run T-004,T-007,T-009 --parallel 2 --budget 10
+factory run T-004 T-007 T-009 --parallel 2 --budget 10
 ```
 
 ## When to use it
 
 It helps when the open tickets touch different parts of the project and the time goes into the agent and the gate. Stay with a plain `factory run` when tickets edit the same files (each conflict costs a rerun), when the gate needs something there is only one of (a database, a device), or when the account is close to its usage limit.
+
+When two tickets name the same source file in `startHere`, the later one waits for the first to finish, so list the files a ticket will edit. This applies in `merge` mode.
 
 A ticket waits until what it `dependsOn` is in main. In `pr` and `local` mode that means you have merged it, so the dependent is reported as not run. It does not combine with `--unattended`, `--worktree`, `--once` or `--handoff`.
 

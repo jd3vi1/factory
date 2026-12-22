@@ -4,7 +4,7 @@
  * keeps its worktree and branch and never stops the others.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { cpSync, existsSync } from 'node:fs';
+import { cpSync, existsSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Context } from '../context.ts';
 import { CONFIG_FILE } from '../config/defaults.ts';
@@ -88,6 +88,12 @@ function ticketAt(ctx: Context, ref: string, ticket: Ticket): Ticket | undefined
   } catch {
     return undefined;
   }
+}
+
+/** The source files a ticket's `startHere` names. Prose is left out: many tickets read the same guide. */
+export function sharedFiles(ctx: Context, ticket: Ticket): string[] {
+  return (ticket.startHere ?? []).map((entry) => entry.trim().split(/[\s:#]/)[0]!.replace(/^`|`$/g, ''))
+    .filter((path) => path && !/\.(md|mdx|txt|html|png|jpe?g|svg)$/i.test(path) && statSync(join(ctx.root, path), { throwIfNoEntry: false })?.isFile());
 }
 
 /** The run's logs and status outlive its worktree. */
@@ -242,11 +248,22 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
 
   const running = new Map<string, Promise<void>>();
   const pending = [...queue];
+  const files = new Map(queue.map((ticket) => [ticket.id, sharedFiles(ctx, ticket)]));
+  const held = new Set<string>();
+  /** A running ticket that starts from the same file: side by side they would conflict, one after the other they don't. */
+  const clash = (ticket: Ticket) => (mode !== 'merge' ? undefined
+    : [...running.keys()].flatMap((id) => files.get(ticket.id)!.filter((path) => files.get(id)!.includes(path)).map((path) => ({ id, path })))[0]);
   try {
     for (;;) {
       for (const ticket of [...pending]) {
         if (interrupted || running.size >= limit) break;
         if ((ticket.dependsOn ?? []).some((id) => !landed(id)) || outOfUsage(ticket)) continue;
+        const other = clash(ticket);
+        if (other) {
+          if (!held.has(ticket.id)) ctx.log(p.dim(`${ticket.id} waits for ${other.id}: both start from ${other.path}.`));
+          held.add(ticket.id);
+          continue;
+        }
         pending.splice(pending.indexOf(ticket), 1);
         running.set(ticket.id, runOne(ticket).then((outcome) => {
           outcomes.set(ticket.id, outcome);

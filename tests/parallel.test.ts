@@ -22,6 +22,26 @@ const until = async (check: () => boolean) => {
 };
 
 describe.concurrent('factory run --parallel', () => {
+  it('runs tickets that start from the same file one after the other, and takes ids apart by spaces', async () => {
+    const r = make();
+    r.write('src/shared.ts', 'one\n');
+    r.write('GUIDE.md', 'Read me.\n');
+    r.git('add', '-A');
+    r.git('commit', '-qm', 'Shared file');
+    r.git('push', '-q', 'origin', 'main');
+    const ids = [r.ticket(1, { startHere: ['GUIDE.md', 'src/shared.ts (the list)'] }), r.ticket(2, { startHere: ['`src/shared.ts`'] }), r.ticket(3, { startHere: ['GUIDE.md'] })];
+    r.plan({
+      [ids[0]!]: [{ write: { 'src/shared.ts': 'two\n' }, sleep: 500 }],
+      [ids[1]!]: [{ write: { 'src/shared.ts': 'three\n' } }],
+      [ids[2]!]: [{ write: { 'other.txt': 'other' } }],
+    });
+    const run = await r.cli(['run', ...ids, '--parallel', '3']);
+    expect(run.status, run.out).toBe(0);
+    expect(run.out).toContain('T-002 waits for T-001: both start from src/shared.ts.');
+    expect(run.out).not.toContain('T-003 waits');
+    expect(r.git('show', 'main:src/shared.ts')).toBe('three');
+  });
+
   it('releases tickets that edit different files, in turn and with consecutive versions', { timeout: 120_000 }, async () => {
     const r = make({
       config: {

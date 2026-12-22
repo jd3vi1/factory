@@ -221,7 +221,7 @@ describe.concurrent('factory run', () => {
     const prompt = r.read('.cache/ticket-runs/T-001/attempt-1.prompt.txt');
     expect(prompt).toContain('make tickets review T-001 add');
     expect(prompt).not.toContain('factory ');
-    expect((await r.cli(['run', '--help'])).out).toContain('make run [id]');
+    expect((await r.cli(['run', '--help'])).out).toContain('make run [id…]');
   });
 });
 
