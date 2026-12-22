@@ -26,6 +26,12 @@ export type Step = {
   sleep?: number;
   /** Never finish. */
   hang?: boolean;
+  /** Tokens spent so far, reported before anything else happens. */
+  usage?: { input: number; cachedInput: number; output: number };
+  /** Stop on a usage limit, after writing its files. */
+  limit?: { resetsInSeconds?: number; message?: string };
+  /** Write the agent's process id to this file. */
+  writePid?: string;
   /** Write FACTORY_RUN, as the agent sees it, to this file. */
   writeEnv?: string;
   /** The ticket's file, when its name is not the fixtures' usual one. */

@@ -2,7 +2,6 @@
 import type { Context } from '../context.ts';
 import type { Lock } from '../lock/lock.ts';
 import { lockTicket, Taken, ticketLockName } from '../lock/runner.ts';
-import { painter, useColor } from '../style.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { selectTicket } from './select.ts';
 import type { Checkout } from './types.ts';
@@ -26,17 +25,18 @@ export function ticketClaim(ctx: Context): Claim {
 }
 
 /** The next ticket nobody else is running, claimed. A named or resumed ticket that is taken stops the run. */
-export function claimNext(ctx: Context, claim: Claim, checkout: Checkout, epic?: string): Ticket | undefined {
+export function claimNext(
+  ctx: Context, claim: Claim, checkout: Checkout, epic?: string, unavailable?: (ticket: Ticket) => string | undefined,
+): Ticket | undefined {
   const busy = new Set<string>();
   for (;;) {
-    const ticket = selectTicket(ctx, checkout, epic, busy);
+    const ticket = selectTicket(ctx, checkout, epic, (other) => (busy.has(other.id) ? 'another run has it' : unavailable?.(other)));
     if (!ticket) return undefined;
     try {
       claim.take(ticket.id);
       return ticket;
     } catch (error) {
       if (!(error instanceof Taken) || checkout.named || checkout.resumed) throw error;
-      ctx.log(painter(useColor()).dim(`Skipping ${ticket.id} (${ticket.title}): another run has it.`));
       busy.add(ticket.id);
     }
   }

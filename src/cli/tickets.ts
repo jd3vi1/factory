@@ -38,7 +38,8 @@ function printJson(ctx: Context, ticket: Ticket | undefined, field: string | und
 
 /** The recorded runs as the suggestions read them. One that never started says nothing about the agent. */
 function attemptRecords(ctx: Context, tickets: Ticket[]): AttemptRecord[] {
-  return tickets.flatMap((ticket) => (ticket.agentUsage ?? []).filter(({ outcome }) => outcome !== 'Did not start').map((run) => ({
+  return tickets.flatMap((ticket) => (ticket.agentUsage ?? []).filter(({ outcome, stopReason }) =>
+    outcome !== 'Did not start' && outcome !== 'Running' && stopReason !== 'interrupted' && stopReason !== 'usage-limit').map((run) => ({
     ticket: ticket.id, epic: ticket.epic, type: ticket.type, agent: run.provider, model: run.model, effort: run.effort, startedAt: run.startedAt,
     passed: run.outcome === 'Check passed', seconds: run.seconds, cost: run.cost, gateFailure: run.gateFailure,
   })));

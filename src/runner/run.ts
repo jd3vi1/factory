@@ -1,15 +1,20 @@
 /** The ticket queue: sequences the stages, one ticket at a time. */
 import type { Context } from '../context.ts';
+import { parkBranch } from '../git/rebase.ts';
+import { agentFor } from '../providers/index.ts';
+import type { Ticket } from '../tickets/schema.ts';
 import { assertAffordable } from '../budget/check.ts';
 import { lockCheckout, withReleaseLock } from '../lock/runner.ts';
 import { readTicket } from '../tickets/store.ts';
 import { vocabulary } from '../tickets/schema.ts';
-import { enterTicketBranch } from './branch.ts';
+import { agentSettings, enterTicketBranch } from './branch.ts';
 import { buildTicket } from './build.ts';
 import { openCheckout } from './checkout.ts';
+import { LimitError } from './limits.ts';
 import { prepareTicket } from './prepare.ts';
 import { commitClosedTicket, commitTicket, publishTicket } from './publish.ts';
 import { claimNext, ticketClaim } from './claim.ts';
+import { recoverRecords } from './record.ts';
 import { bringMainUpToDate, commitTicketEdits } from './sync.ts';
 import { applyHandoff } from './takeover.ts';
 import { setPhase, startStatus } from './status.ts';
@@ -28,12 +33,24 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
   const checkoutLock = lockCheckout(ctx);
   const claim = ticketClaim(ctx);
   let current: TicketRun | undefined;
-  // Ctrl-C keeps the work, records that the run was stopped and frees its locks. Deferred, so the agent hears it first.
-  const interrupt = () => setImmediate(() => {
+  // Ctrl-C keeps the work, records that the run was stopped and frees its locks. Deferred, so the agent hears it
+  // first; then the signal is sent again with nothing left to catch it.
+  const interrupt = (signal: NodeJS.Signals) => setImmediate(() => {
     if (current) setPhase(current, 'stopped');
-    process.exit(130);
+    claim.release();
+    checkoutLock.release();
+    process.off('SIGINT', interrupt).off('SIGTERM', interrupt);
+    process.kill(process.pid, signal);
   });
   process.on('SIGINT', interrupt).on('SIGTERM', interrupt);
+  // Agents out of usage: their tickets are left while the others go on.
+  const limited = new Set<string>();
+  let limitStop: LimitError | undefined;
+  const unavailable = (ticket: Ticket) => {
+    if (!limited.size) return undefined;
+    const { id } = agentFor(agentSettings(ctx), ticket.recommended, choice).provider;
+    return limited.has(id) ? `${id} is out of usage` : undefined;
+  };
   try {
     do {
       // The ticket asked for is claimed before this run changes anything.
@@ -55,14 +72,16 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
       });
       session.restartOnNewCode();
 
-      const ticket = claimNext(ctx, claim, checkout, epic);
+      const ticket = claimNext(ctx, claim, checkout, epic, unavailable);
       if (!ticket) {
+        if (limitStop) throw limitStop;
         ctx.log('No runnable tickets in progress, ready, or in the backlog.');
         return;
       }
       assertAffordable(ctx, ticket, choice, resumed?.provider);
       const run = current = enterTicketBranch(ctx, { ticket, checkout, choice, handedFrom }, session.restartOnNewCode);
       startStatus(ctx, run, 'preparing');
+      recoverRecords(ctx, run.ticket);
       try {
         if (run.ticket.status !== vocabulary(ctx.config).status.done) {
           const { version, feedback } = prepareTicket(ctx, run);
@@ -72,7 +91,12 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
         await publishTicket(ctx, run, session);
       } catch (error) {
         setPhase(run, 'stopped');
-        throw error;
+        // In a queue, set this ticket aside and go on with the others.
+        if (!(error instanceof LimitError) || once || parkBranch(ctx, run.branch).action === 'stop') throw error;
+        ctx.log(error.message);
+        limited.add(error.provider);
+        limitStop = error;
+        continue;
       }
       setPhase(run, 'finished');
       current = undefined;

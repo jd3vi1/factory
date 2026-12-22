@@ -11,6 +11,7 @@ import { runParallel } from '../runner/parallel.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
 import { assertRunnable } from '../runner/preflight.ts';
 import { createReloader } from '../runner/reload.ts';
+import { keepAwake } from '../runner/sleep.ts';
 import { runQueue } from '../runner/run.ts';
 import { painter, useColor } from '../style.ts';
 import { runUnattended } from '../unattended/run.ts';
@@ -20,7 +21,7 @@ import { readTicket } from '../tickets/store.ts';
 
 export type RunValues = {
   epic?: string; provider?: string; agent?: string; model?: string; effort?: string; retries?: string; handoff?: string;
-  once?: boolean; rerun?: boolean; worktree?: boolean; parallel?: string; unattended?: boolean; budget?: string;
+  once?: boolean; rerun?: boolean; worktree?: boolean; parallel?: string; unattended?: boolean; budget?: string; wait?: boolean;
 };
 
 const ticketList = /^(?:[A-Za-z][A-Za-z0-9_-]*-)?\d+(?:,(?:[A-Za-z][A-Za-z0-9_-]*-)?\d+)*$/;
@@ -60,6 +61,25 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
   if (values.unattended && (values.worktree || handoff || rerun || limit !== undefined)) throw new Error('--unattended runs each ticket in a worktree of its own and asks nothing; drop --worktree, --parallel, --handoff and --rerun.');
 
   assertRunnable(ctx);
+  if (values.wait) ctx.config.agents.limits.wait = true;
+  // A batch's inner runs are covered by the lock the outer one holds.
+  const awake = ctx.config.runner.keepAwake && !inWorktree ? keepAwake({ env: ctx.env }) : undefined;
+  if (awake) ctx.log(p.dim('Keeping the computer awake while this runs. Closing the lid still puts it to sleep.'));
+  try {
+    return await runChosen(ctx, { list, ids, epic, rerun, retries, handoff, choice, budget, unattended: values.unattended, once: values.once ?? false, worktree: values.worktree, inWorktree, limit });
+  } finally {
+    awake?.release();
+  }
+}
+
+type Chosen = {
+  list?: string; ids: (string | undefined)[]; epic?: string; rerun: boolean; retries: number; handoff?: ReturnType<typeof parseHandoff>;
+  choice: { provider?: string; model?: string; effort?: string }; once: boolean; worktree?: boolean; inWorktree: boolean;
+  budget?: number; unattended?: boolean; limit?: number;
+};
+
+async function runChosen(ctx: Context, { list, ids, epic, rerun, retries, handoff, choice, budget, unattended, once, worktree, inWorktree, limit }: Chosen): Promise<number> {
+  const p = painter(useColor());
   ensureIgnored(ctx, join(ctx.root, ctx.config.paths.runs));
 
   // A child of a run that is already counting keeps to that run's session.
@@ -67,11 +87,11 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
   const limits = limitsFrom(ctx, budget);
   // A restarted runner keeps its session too, so what was spent is not forgotten.
   const counted = outer ? outer
-    : values.unattended || limits.perRun !== undefined || limits.perTicket !== undefined ? startSession(ctx, limits) : undefined;
+    : unattended || limits.perRun !== undefined || limits.perTicket !== undefined ? startSession(ctx, limits) : undefined;
 
-  if (values.unattended) {
+  if (unattended) {
     const named = list === undefined ? undefined : ids.map((id) => readTicket(ctx, id).id);
-    return runUnattended(ctx, counted!, { ids: named, epic, choice, retries, once: values.once ?? false });
+    return runUnattended(ctx, counted!, { ids: named, epic, choice, retries, once });
   }
 
   // The `afterRelease` checks run once, after everything, and only in the run a person started.
@@ -91,7 +111,7 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
     return checkReleases();
   }
 
-  if (values.worktree) {
+  if (worktree) {
     const batch = list === undefined ? batchForEpic(ctx, epic!) : ids.map((id) => readTicket(ctx, id).id);
     if (!batch.length) ctx.log('No matching tickets in progress, ready, or in the backlog.');
     const problem = await runInWorktree(ctx, batch, { choice, retries, rerun });
@@ -109,7 +129,7 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
       ctx.log(p.dim(`Ticket ${ticket.id} (${index + 1} of ${ids.length}).`));
     }
     try {
-      await runQueue(ctx, { epic, rerun, retries, handoff, choice, ticketId, once: (values.once ?? false) || ticketId !== undefined }, session);
+      await runQueue(ctx, { epic, rerun, retries, handoff, choice, ticketId, once: once || ticketId !== undefined }, session);
     } catch (error) {
       // One stuck ticket should not waste the rest of the list; a CLI that will not start would fail them all.
       if (error instanceof NothingToRun && ids.length > 1) { ctx.log(p.dim(error.message.replace('; there is nothing to run.', '; skipped.'))); continue; }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { runJsonLines } from './process.ts';
-import { parseData, parseResult, type Provider, type RunOutput } from './types.ts';
+import { cliVersion, runJsonLines } from './process.ts';
+import { OUT_OF_USAGE, parseData, parseResult, type Provider, type RunOutput } from './types.ts';
 
 const count = z.number().int().nonnegative();
 const usage = z.object({
@@ -42,7 +42,8 @@ export const agy: Provider = {
     let result: RunOutput['result'];
     let data: unknown;
     let reportedFailure: string | undefined;
-    const { launched, failure } = await runJsonLines('agy', [
+    const version = cliVersion('agy', cwd, env);
+    const { launched, failure, sleptSeconds } = await runJsonLines('agy', [
       '--no-server', '--sandbox', '--mode', 'auto', '--disable-slash-commands',
       '--model', model.id, '--effort', effort, '--json-schema', schemaPath,
       '--output-format', 'stream-json', '--print', prompt,
@@ -64,6 +65,7 @@ export const agy: Provider = {
         result = parseResult(final.structured_output) ?? parseResult(final.response);
       } else reportedFailure = final.error || `Antigravity finished with status ${final.status}`;
     }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
-    return { launched, failure: /^(timed out|stalled)/.test(failure ?? '') ? failure : reportedFailure ?? failure, result, data, tokens, commands };
+    const limit = !result && reportedFailure && OUT_OF_USAGE.test(reportedFailure) ? { resetsAt: null, message: reportedFailure } : undefined;
+    return { ...(limit ? { limit } : {}), launched, data, failure: /^(timed out|stalled)/.test(failure ?? '') ? failure : reportedFailure ?? failure, result, tokens, commands, shellCommands: commands, cliVersion: version, sleptSeconds };
   },
 };

@@ -9,7 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 export type WatchReason = 'idle' | 'max' | 'exit';
 
-export type Heartbeat = { startedAt: number; lastOutputAt: number };
+export type Heartbeat = { startedAt: number; lastOutputAt: number; sleptMs: number };
 
 export type WatchOptions = {
   /** Stop after this long with no output and nothing busy. Needs stdout or stderr piped. */
@@ -23,6 +23,10 @@ export type WatchOptions = {
   heartbeatMs?: number;
   /** Time between SIGTERM and SIGKILL. Default 30 seconds. */
   killGraceMs?: number;
+  /** The wall clock. A test can make it jump, the way it does when a computer wakes. */
+  now?: () => number;
+  /** A timer this much later than scheduled means the computer slept. Default 15 seconds. */
+  sleepGapMs?: number;
 };
 
 export type WatchResult = {
@@ -30,6 +34,8 @@ export type WatchResult = {
   code: number | null;
   signal: NodeJS.Signals | null;
   lastOutputAt: number;
+  /** Time the computer was asleep, which counts towards neither limit. */
+  sleptMs: number;
   /** The process never started. */
   error?: Error;
 };
@@ -44,11 +50,29 @@ const FORWARDED = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
  * detached child no longer receives the terminal's Ctrl-C, SIGINT, SIGTERM and SIGHUP are passed on.
  */
 export function watchProcess(child: ChildProcess, options: WatchOptions = {}): Promise<WatchResult> {
-  const { idleMs, maxMs, isBusy, onHeartbeat, heartbeatMs = 30_000, killGraceMs = 30_000 } = options;
+  const { idleMs, maxMs, isBusy, onHeartbeat, heartbeatMs = 30_000, killGraceMs = 30_000, now = Date.now, sleepGapMs = 15_000 } = options;
   const { pid } = child;
-  const startedAt = Date.now();
+  let startedAt = now();
   let lastOutputAt = startedAt;
   let aliveAt = startedAt;
+  const limits = [idleMs, maxMs].filter((ms) => ms !== undefined && ms > 0) as number[];
+  const tickMs = limits.length ? Math.max(10, Math.min(1000, Math.min(...limits) / 10)) : 1000;
+  let seenAt = startedAt;
+  let sleptMs = 0;
+  /**
+   * The wall clock runs on while the computer sleeps, and so does Node's monotonic clock on macOS, so a timer
+   * firing far later than scheduled is the sign. The time slept is taken out of the maximum, and the CLI gets a
+   * fresh idle window: it has had no chance to print anything yet.
+   */
+  const catchUp = () => {
+    const at = now();
+    const late = at - seenAt - tickMs;
+    seenAt = at;
+    if (late <= sleepGapMs) return;
+    sleptMs += late;
+    startedAt += late;
+    aliveAt = at;
+  };
 
   return new Promise((resolve) => {
     let reason: WatchReason | undefined;
@@ -58,7 +82,7 @@ export function watchProcess(child: ChildProcess, options: WatchOptions = {}): P
     const timers: NodeJS.Timeout[] = [];
     const exited = () => child.exitCode !== null || child.signalCode !== null;
     const streams = [child.stdout, child.stderr].filter((stream) => stream !== null);
-    const onData = () => { lastOutputAt = aliveAt = Date.now(); };
+    const onData = () => { catchUp(); lastOutputAt = aliveAt = now(); };
     for (const stream of streams) stream.on('data', onData);
 
     const signalGroup = (signal: NodeJS.Signals) => {
@@ -97,6 +121,7 @@ export function watchProcess(child: ChildProcess, options: WatchOptions = {}): P
     const finish = (error?: Error) => {
       if (settled) return;
       settled = true;
+      catchUp();
       for (const timer of timers) clearTimeout(timer);
       release();
       // A process that left the group may still hold a pipe: end it so readers are not left waiting.
@@ -105,7 +130,7 @@ export function watchProcess(child: ChildProcess, options: WatchOptions = {}): P
         stream.once('end', () => stream.destroy());
         stream.push(null);
       }
-      resolve({ reason: reason ?? 'exit', code: child.exitCode, signal: child.signalCode, lastOutputAt, error });
+      resolve({ reason: reason ?? 'exit', code: child.exitCode, signal: child.signalCode, lastOutputAt, sleptMs, error });
     };
 
     const stop = (why: WatchReason) => {
@@ -113,14 +138,14 @@ export function watchProcess(child: ChildProcess, options: WatchOptions = {}): P
       if (stopping) return;
       stopping = true;
       signalGroup('SIGTERM');
-      const killAt = Date.now() + killGraceMs;
+      const killAt = now() + killGraceMs;
       let killedAt: number | undefined;
       timers.push(setInterval(() => {
         if (exited() && !groupAlive()) finish();
-        else if (killedAt === undefined && Date.now() >= killAt) {
-          killedAt = Date.now();
+        else if (killedAt === undefined && now() >= killAt) {
+          killedAt = now();
           signalGroup('SIGKILL');
-        } else if (killedAt !== undefined && Date.now() - killedAt > DRAIN_MS) finish();
+        } else if (killedAt !== undefined && now() - killedAt > DRAIN_MS) finish();
       }, 20));
     };
 
@@ -138,7 +163,7 @@ export function watchProcess(child: ChildProcess, options: WatchOptions = {}): P
     if (settled) return;
 
     const idle = async () => {
-      if (!idleMs || !streams.length || asking || Date.now() - aliveAt < idleMs) return;
+      if (!idleMs || !streams.length || asking || now() - aliveAt < idleMs) return;
       asking = true;
       let busy = false;
       try {
@@ -147,22 +172,22 @@ export function watchProcess(child: ChildProcess, options: WatchOptions = {}): P
         // A check that fails says nothing; the output is still quiet.
       }
       asking = false;
-      if (settled || stopping || exited() || Date.now() - aliveAt < idleMs) return;
-      if (busy) aliveAt = Date.now();
+      catchUp();
+      if (settled || stopping || exited() || now() - aliveAt < idleMs) return;
+      if (busy) aliveAt = now();
       else stop('idle');
     };
-    const limits = [idleMs, maxMs].filter((ms) => ms !== undefined && ms > 0) as number[];
-    if (limits.length) {
-      timers.push(setInterval(() => {
-        if (stopping || exited()) return;
-        if (maxMs && Date.now() - startedAt >= maxMs) stop('max');
-        else void idle();
-      }, Math.max(10, Math.min(1000, Math.min(...limits) / 10))));
-    }
+    timers.push(setInterval(() => {
+      catchUp();
+      if (!limits.length || stopping || exited()) return;
+      if (maxMs && now() - startedAt >= maxMs) stop('max');
+      else void idle();
+    }, tickMs));
     if (onHeartbeat) {
       timers.push(setInterval(() => {
+        catchUp();
         try {
-          onHeartbeat({ startedAt, lastOutputAt });
+          onHeartbeat({ startedAt, lastOutputAt, sleptMs });
         } catch (error) {
           console.error(`Heartbeat failed: ${(error as Error).message}`);
         }

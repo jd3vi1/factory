@@ -160,6 +160,7 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
       if (choice.model) args.push('--model', choice.model);
       if (choice.effort) args.push('--effort', choice.effort);
       if (rerun) args.push('--rerun');
+      if (ctx.config.agents.limits.wait) args.push('--wait');
       const child = spawn(process.execPath, args, {
         cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
         env: { ...ctx.env, ...ports.env, [WORKTREE_ENV]: '1', [PARALLEL_ENV]: '1', [LOCKS_ENV]: `${lock.name}:${lock.token}` },

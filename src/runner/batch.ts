@@ -95,6 +95,8 @@ function batchTickets(ctx: Context, ids: string[], dir: string, ports: Record<st
       if (choice.model) args.push('--model', choice.model);
       if (choice.effort) args.push('--effort', choice.effort);
       if (rerun) args.push('--rerun');
+      if (ctx.config.agents.limits.wait) args.push('--wait');
+      if (ctx.config.agents.limits.wait) args.push('--wait');
       // Its output says why it stopped.
       execFileSync(process.execPath, args, {
         cwd: dir, stdio: 'inherit', env: { ...ctx.env, ...ports, [WORKTREE_ENV]: '1', [LOCKS_ENV]: `${lock.name}:${lock.token}` },

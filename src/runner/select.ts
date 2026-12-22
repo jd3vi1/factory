@@ -65,14 +65,16 @@ export const logSkip = (ctx: Context) => (ticket: Ticket, reason: string) =>
   ctx.log(painter(useColor()).dim(`Skipping ${ticket.id} (${ticket.title}): ${reason}.`));
 
 /** Undefined when the queue has nothing to run. */
-export function selectTicket(ctx: Context, { branch, resumed, named }: Checkout, epic?: string, busy: ReadonlySet<string> = new Set()): Ticket | undefined {
+export function selectTicket(
+  ctx: Context, { branch, resumed, named }: Checkout, epic?: string, unavailable?: (ticket: Ticket) => string | undefined,
+): Ticket | undefined {
   const { main: mainBranch } = ctx.config.git;
   const onMain = branch === mainBranch;
   const tickets = loadTickets(ctx);
   const pending = onMain ? pendingReleases(ctx, tickets) : new Map<string, string>();
   if (named && pending.has(named.id)) throw new NothingToRun(named, pendingMessage(ctx, named.id, pending.get(named.id)!));
   const selected = named && onMain ? tickets.find(({ id }) => id === named.id)
-    : onMain ? nextTicket(ctx, withBranchRecords(ctx, tickets).filter(({ id }) => !busy.has(id)), epic, { includeBacklog: true, onSkip: logSkip(ctx), held: pending })
+    : onMain ? nextTicket(ctx, withBranchRecords(ctx, tickets), epic, { includeBacklog: true, onSkip: logSkip(ctx), held: pending, unavailable })
       : tickets.find(({ id }) => id === resumed?.ticketId);
   if (!selected) {
     if (named) throw new Error(`${named.id} is missing from ${mainBranch}. Add its ticket file to ${mainBranch}, then rerun.`);
