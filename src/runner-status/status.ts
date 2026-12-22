@@ -1,0 +1,102 @@
+/** What each run is doing, in `status.json` in its run folder, and the `factory status` view of it. */
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export type RunStatus = {
+  ticket: string;
+  provider: string;
+  model: string;
+  /** The process whose death means the run is over. */
+  pid: number;
+  startedAt: string;
+  lastOutputAt: string;
+  phase: string;
+  branch: string;
+  worktree: string;
+};
+
+export type RunView = RunStatus & { alive: boolean; elapsedSeconds: number; quietSeconds: number; resume: string };
+
+export type ViewOptions = {
+  now?: number;
+  alive?: (pid: number) => boolean;
+  /** How this project starts a run (`commands.run`). Default `factory run`. */
+  runCommand?: string;
+};
+
+const FILE = 'status.json';
+
+/** Written to a temporary file and renamed, so a reader never sees half of it. */
+export function writeStatus(dir: string, status: RunStatus): void {
+  mkdirSync(dir, { recursive: true });
+  const temporary = join(dir, `${FILE}.${process.pid}.tmp`);
+  writeFileSync(temporary, `${JSON.stringify(status, null, 2)}\n`);
+  renameSync(temporary, join(dir, FILE));
+}
+
+const TEXT_FIELDS = ['ticket', 'provider', 'model', 'startedAt', 'lastOutputAt', 'phase', 'branch', 'worktree'] as const;
+
+/** The status in `dir`; undefined when there is none or it cannot be understood. */
+export function readStatus(dir: string): RunStatus | undefined {
+  try {
+    const status = JSON.parse(readFileSync(join(dir, FILE), 'utf8')) as RunStatus | null;
+    const valid = status !== null && Number.isInteger(status.pid) && status.pid > 0 && TEXT_FIELDS.every((field) => typeof status[field] === 'string');
+    return valid ? status : undefined;
+  } catch (error) {
+    if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === 'ENOENT' || (error as NodeJS.ErrnoException).code === 'ENOTDIR') return undefined;
+    throw error;
+  }
+}
+
+/** Every run recorded in `runsDir` or one folder below it, newest first. */
+export function readStatuses(runsDir: string): RunStatus[] {
+  let folders: string[] = [];
+  try {
+    folders = readdirSync(runsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join(runsDir, entry.name));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  return [runsDir, ...folders].flatMap((dir) => readStatus(dir) ?? []).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+
+export function clearStatus(dir: string): void {
+  rmSync(join(dir, FILE), { force: true });
+}
+
+/** A reused process id reads as alive; the quiet time shows that something is off. */
+export function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** The `--json` data. */
+export function statusData(statuses: readonly RunStatus[], { now = Date.now(), alive = isAlive, runCommand = 'factory run' }: ViewOptions = {}): RunView[] {
+  const since = (iso: string) => Math.max(0, Math.round((now - Date.parse(iso)) / 1000)) || 0;
+  const quote = (path: string) => (/^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
+  return statuses.map((status) => ({
+    ...status,
+    alive: alive(status.pid),
+    elapsedSeconds: since(status.startedAt),
+    quietSeconds: since(status.lastOutputAt),
+    resume: `${status.worktree ? `cd ${quote(status.worktree)} && ` : ''}${runCommand} ${status.ticket}`,
+  }));
+}
+
+function duration(total: number): string {
+  if (total < 60) return `${total}s`;
+  const minutes = Math.floor(total / 60);
+  return minutes < 60 ? `${minutes}m ${String(total % 60).padStart(2, '0')}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+export function renderStatus(statuses: readonly RunStatus[], options: ViewOptions = {}): string {
+  if (!statuses.length) return 'No runs recorded.';
+  return statusData(statuses, options).map((run) => [
+    `${run.ticket}  ${run.alive ? 'alive' : 'dead'} · ${run.phase} · ${run.provider} ${run.model}`,
+    `  elapsed ${duration(run.elapsedSeconds)} · quiet for ${duration(run.quietSeconds)} · branch ${run.branch}`,
+    `  resume: ${run.resume}`,
+  ].join('\n')).join('\n\n');
+}
