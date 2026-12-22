@@ -126,14 +126,21 @@ export function tryLock(dir: string, name: string): Lock | { holder: Owner } {
   return { holder: read(path) ?? owner };
 }
 
-/** A lock the parent process took for this one: the same token, now under this process's pid. */
+/**
+ * A lock the parent process took for this one: the same token, now under this process's pid, so it holds even if
+ * the parent dies. Releasing hands it back.
+ */
 export function adoptLock(dir: string, name: string, token: string): Lock | undefined {
   const path = pathOf(dir, name);
-  if (read(path)?.token !== token) return undefined;
-  const temporary = `${path}.${token}.${process.pid}.tmp`;
-  writeFileSync(temporary, `${JSON.stringify(newOwner(token))}\n`);
-  renameSync(temporary, path);
-  return mine(path, name, token);
+  const parent = read(path);
+  if (parent?.token !== token) return undefined;
+  const put = (owner: Owner) => {
+    const temporary = `${path}.${token}.${process.pid}.tmp`;
+    writeFileSync(temporary, `${JSON.stringify(owner)}\n`);
+    renameSync(temporary, path);
+  };
+  put(newOwner(token));
+  return { name, token, release: () => { if (read(path)?.token === token) put(parent); } };
 }
 
 /** The live owner of a lock, if it has one. */

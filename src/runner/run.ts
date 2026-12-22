@@ -1,16 +1,18 @@
 /** The ticket queue: sequences the stages, one ticket at a time. */
 import type { Context } from '../context.ts';
+import { lockCheckout, withReleaseLock } from '../lock/runner.ts';
+import { readTicket } from '../tickets/store.ts';
 import { vocabulary } from '../tickets/schema.ts';
 import { enterTicketBranch } from './branch.ts';
 import { buildTicket } from './build.ts';
 import { openCheckout } from './checkout.ts';
 import { prepareTicket } from './prepare.ts';
 import { commitClosedTicket, commitTicket, publishTicket } from './publish.ts';
-import { selectTicket } from './select.ts';
+import { claimNext, ticketClaim } from './claim.ts';
 import { bringMainUpToDate, commitTicketEdits } from './sync.ts';
 import { applyHandoff } from './takeover.ts';
 import { setPhase, startStatus } from './status.ts';
-import type { RunOptions } from './types.ts';
+import type { RunOptions, TicketRun } from './types.ts';
 
 export type Session = {
   /** Restarts the process when a pull or rebase changed the runner or its config. */
@@ -22,39 +24,61 @@ export type Session = {
 export async function runQueue(ctx: Context, options: RunOptions, session: Session): Promise<void> {
   const { once, rerun, retries, epic, ticketId } = options;
   let { choice, handoff } = options;
-  do {
-    let checkout = openCheckout(ctx, { ticketId, epic, handoff });
-    let handedFrom: string | undefined;
-    if (handoff) {
-      ({ checkout, choice, handedFrom } = applyHandoff(ctx, checkout, choice, handoff, ticketId));
-      handoff = undefined; // Only the first ticket of a queue.
-    }
-    const { resumed, branch } = checkout;
-    if (resumed && choice.provider && choice.provider !== resumed.provider) {
-      throw new Error(`${branch} belongs to ${resumed.provider}. Rerun with --provider ${resumed.provider}, hand it over (${ctx.commands.run} --handoff ${choice.provider}), or start ${choice.provider} from ${ctx.config.git.main}.`);
-    }
-    if (branch === ctx.config.git.main && ctx.git('status', '--porcelain')) commitTicketEdits(ctx);
-    bringMainUpToDate(ctx);
-    session.restartOnNewCode();
+  const checkoutLock = lockCheckout(ctx);
+  const claim = ticketClaim(ctx);
+  let current: TicketRun | undefined;
+  // Ctrl-C keeps the work, records that the run was stopped and frees its locks. Deferred, so the agent hears it first.
+  const interrupt = () => setImmediate(() => {
+    if (current) setPhase(current, 'stopped');
+    process.exit(130);
+  });
+  process.on('SIGINT', interrupt).on('SIGTERM', interrupt);
+  try {
+    do {
+      // The ticket asked for is claimed before this run changes anything.
+      if (ticketId !== undefined) claim.take(readTicket(ctx, ticketId).id);
+      let checkout = openCheckout(ctx, { ticketId, epic, handoff });
+      let handedFrom: string | undefined;
+      if (checkout.resumed) claim.take(checkout.resumed.ticketId);
+      if (handoff) {
+        ({ checkout, choice, handedFrom } = applyHandoff(ctx, checkout, choice, handoff, ticketId));
+        handoff = undefined; // Only the first ticket of a queue.
+      }
+      const { resumed, branch } = checkout;
+      if (resumed && choice.provider && choice.provider !== resumed.provider) {
+        throw new Error(`${branch} belongs to ${resumed.provider}. Rerun with --provider ${resumed.provider}, hand it over (${ctx.commands.run} --handoff ${choice.provider}), or start ${choice.provider} from ${ctx.config.git.main}.`);
+      }
+      await withReleaseLock(ctx, () => {
+        if (branch === ctx.config.git.main && ctx.git('status', '--porcelain')) commitTicketEdits(ctx);
+        bringMainUpToDate(ctx);
+      });
+      session.restartOnNewCode();
 
-    const ticket = selectTicket(ctx, checkout, epic);
-    if (!ticket) {
-      ctx.log('No runnable tickets in progress, ready, or in the backlog.');
-      return;
-    }
-    const run = enterTicketBranch(ctx, { ticket, checkout, choice, handedFrom }, session.restartOnNewCode);
-    startStatus(ctx, run, 'preparing');
-    try {
-      if (run.ticket.status !== vocabulary(ctx.config).status.done) {
-        const { version, feedback } = prepareTicket(ctx, run);
-        await buildTicket(ctx, run, { version, feedback, retries, rerun });
-        commitTicket(ctx, run);
-      } else commitClosedTicket(ctx, run);
-      await publishTicket(ctx, run, session);
-    } catch (error) {
-      setPhase(run, 'stopped');
-      throw error;
-    }
-    setPhase(run, 'finished');
-  } while (!once);
+      const ticket = claimNext(ctx, claim, checkout, epic);
+      if (!ticket) {
+        ctx.log('No runnable tickets in progress, ready, or in the backlog.');
+        return;
+      }
+      const run = current = enterTicketBranch(ctx, { ticket, checkout, choice, handedFrom }, session.restartOnNewCode);
+      startStatus(ctx, run, 'preparing');
+      try {
+        if (run.ticket.status !== vocabulary(ctx.config).status.done) {
+          const { version, feedback } = prepareTicket(ctx, run);
+          await buildTicket(ctx, run, { version, feedback, retries, rerun });
+          commitTicket(ctx, run);
+        } else commitClosedTicket(ctx, run);
+        await publishTicket(ctx, run, session);
+      } catch (error) {
+        setPhase(run, 'stopped');
+        throw error;
+      }
+      setPhase(run, 'finished');
+      current = undefined;
+      claim.release();
+    } while (!once);
+  } finally {
+    process.off('SIGINT', interrupt).off('SIGTERM', interrupt);
+    claim.release();
+    checkoutLock.release();
+  }
 }

@@ -6,6 +6,7 @@ import { findRoot, parseConfig } from '../config/load.ts';
 import { createContext, openProject, type Context } from '../context.ts';
 import { runGate } from '../gate/run.ts';
 import { releaseMerged } from '../release/after-merge.ts';
+import { Taken } from '../lock/runner.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
 import { painter, useColor } from '../style.ts';
 import { probePorts } from '../verify/ports.ts';
@@ -106,6 +107,6 @@ export async function main(argv: string[], cwd: string = process.cwd(), env: Nod
     return await route(ctx, factoryCli(ctx), argv);
   } catch (error) {
     console.error(painter(useColor()).fail((error as Error).message));
-    return 1;
+    return error instanceof Taken ? 3 : 1;
   }
 }

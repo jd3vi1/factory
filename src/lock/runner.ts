@@ -24,6 +24,8 @@ export function acquire(ctx: Context, name: string): Lock | { holder: Owner } {
 
 export function lockTicket(ctx: Context, id: string): Lock {
   const lock = acquire(ctx, ticketLockName(id));
+  // What a parent handed over is for this process only, not for what the agent starts.
+  delete ctx.env[LOCKS_ENV];
   if ('holder' in lock) throw new Taken(`${id} is being run by another process (${describeOwner(lock.holder)}). Nothing was done. See ${ctx.commands.tickets} status.`);
   return lock;
 }
