@@ -160,7 +160,7 @@ describe.concurrent('a parallel run that runs short', { timeout: 120_000 }, () =
     const ids = [r.ticket(1), r.ticket(2), r.ticket(3)];
     r.plan(writes(ids, 500));
     const run = await r.cli(['run', '--parallel', '3', '--budget', '5']);
-    expect(run.status, run.out).toBe(1);
+    expect(run.status, run.out).toBe(3);
     expect(ids.filter((id) => onMain(r, id).status === 'done')).toHaveLength(2);
     expect(run.out.match(/The budget of \$5\.00 does not cover it/g)!.length).toBeGreaterThan(0);
   });

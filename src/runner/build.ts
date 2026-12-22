@@ -1,6 +1,7 @@
 /** Get the ticket through the gate: ask the owner if only they are left, else run the agent, retrying once or more. */
 import type { Context } from '../context.ts';
 import { changedPaths, isTicketEdit } from '../git/branches.ts';
+import { lockFilesFor } from '../release/lockFiles.ts';
 import { logSettings } from '../release/log.ts';
 import { movedByRunner } from '../release/moves.ts';
 import { painter, useColor } from '../style.ts';
@@ -48,7 +49,7 @@ function reopen(ctx: Context, run: TicketRun): void {
 /** Whether the branch holds anything beyond the runner's own bookkeeping. */
 function hasWork(ctx: Context, run: TicketRun): boolean {
   const log = logSettings(ctx.config);
-  const own = new Set([ctx.config.version.source, log?.path, log?.archivePath]);
+  const own = new Set([ctx.config.version.source, ...lockFilesFor(ctx.config.version.source), log?.path, log?.archivePath]);
   const committed = ctx.git('diff', '--name-only', run.base.sha, 'HEAD').split('\n').filter(Boolean);
   const uncommitted = changedPaths(ctx.gitRaw('status', '--porcelain', '--untracked-files=all'));
   return [...committed, ...uncommitted].some((path) => !own.has(path) && !isTicketEdit(ctx, path));
@@ -176,7 +177,7 @@ async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, re
     if (attempt.limit) {
       addNote(ctx, run.ticket, `The run stopped on a ${run.agent.provider.id} usage limit; the work so far is kept on ${run.branch}.`);
       reopen(ctx, run);
-      recordUsage(ctx, run, run.ticket, 'CLI failed', attempt);
+      recordUsage(ctx, run, run.ticket, 'Usage limit', attempt);
       waits = await afterLimit(ctx, run, attempt.limit, waits);
       feedback = [feedback, `Your previous run on ${id} stopped on a usage limit. Your edits are still in the working tree: start from \`git status\` and \`git diff\`.`].filter(Boolean).join('\n\n');
       // A limit is not the agent's failure, so no retry is counted.

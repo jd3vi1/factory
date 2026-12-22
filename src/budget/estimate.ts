@@ -30,7 +30,7 @@ export function estimateAttempt(
   tickets: readonly Ticket[], setup: Setup, unit: CostUnit, fallback: { amount: number; basis: string },
 ): Estimate {
   const attempts = tickets.flatMap((ticket) => ticket.agentUsage ?? [])
-    .filter(({ cost, outcome }) => cost?.unit === unit && outcome !== 'Did not start');
+    .filter(({ cost, outcome }) => cost?.unit === unit && outcome !== 'Did not start' && outcome !== 'Usage limit');
   const sameModel = (a: (typeof attempts)[number]) => a.provider === setup.provider && a.model === setup.model;
   const groups = [
     { label: `${setup.provider} ${setup.model} ${setup.effort}`, match: (a: (typeof attempts)[number]) => sameModel(a) && a.effort === setup.effort },

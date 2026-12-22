@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { Context } from '../context.ts';
+import { lockFilesFor, lockWithVersion, writeVersion } from '../release/lockFiles.ts';
 import { addedLogEntries, archiveLog, insertLogEntries, logSettings, logVersion, renameLogEntry } from '../release/log.ts';
 import { nextPatch, versionSourceFor } from '../release/versionSources.ts';
 import { releasesInRun } from '../release/when.ts';
@@ -124,6 +125,10 @@ function setBookkeepingAside(ctx: Context, dir: string, show: Show, base: string
       const [version, baseVersion] = [versionSourceFor(source).read(pkg), versionSourceFor(source).read(basePkg)];
       if (version !== baseVersion && versionSourceFor(source).write(basePkg, version) === pkg) kept.bumped = version;
       if (pkg === basePkg || kept.bumped) kept.clean.add(source);
+      for (const path of kept.bumped ? lockFilesFor(source) : []) {
+        const baseLock = show(base, path);
+        if (baseLock !== undefined && read(path) === lockWithVersion(path, baseLock, version, basePkg)) kept.clean.add(path);
+      }
     }
   }
 
@@ -177,7 +182,7 @@ function redoBookkeeping(ctx: Context, dir: string, kept: Bookkeeping): string |
   if (source && kept.bumped) {
     const pkg = readFileSync(file(source), 'utf8');
     version = nextPatch(versionSourceFor(source).read(pkg));
-    writeFileSync(file(source), versionSourceFor(source).write(pkg, version));
+    writeVersion(dir, source, version);
   }
   const [first, ...rest] = kept.entries;
   if (settings && first !== undefined) {

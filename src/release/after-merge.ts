@@ -20,6 +20,7 @@ import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { loadTickets, ticketNumber, ticketPath, today, updateTicket } from '../tickets/store.ts';
 import { archiveLog, logSettings, openLogEntry } from './log.ts';
 import { noteMain } from './moves.ts';
+import { versionEdits } from './lockFiles.ts';
 import { nextPatch, versionSourceFor } from './versionSources.ts';
 
 const TRAILER = 'Factory-Release';
@@ -59,9 +60,8 @@ function releaseOne(ctx: Context, ticket: Ticket): string {
   const read = (path: string) => readFileSync(join(ctx.root, path), 'utf8');
   let version: string | undefined;
   if (source !== 'none') {
-    const contents = read(source);
-    version = nextPatch(versionSourceFor(source).read(contents));
-    files.set(source, versionSourceFor(source).write(contents, version));
+    version = nextPatch(versionSourceFor(source).read(read(source)));
+    for (const [path, contents] of versionEdits(ctx.root, source, version)) files.set(path, contents);
   }
   const tag = version === undefined ? undefined : releaseTag(ctx, version);
   if (tag && ctx.git('tag', '--list', tag)) throw new Error(`Tag ${tag} already exists, so ${ticket.id} cannot be released as ${version}. Check that ${source} on ${ctx.config.git.main} matches the newest tag.`);

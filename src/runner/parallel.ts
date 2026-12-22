@@ -4,7 +4,7 @@
  * keeps its worktree and branch and never stops the others.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { cpSync, existsSync } from 'node:fs';
+import { cpSync, existsSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Context } from '../context.ts';
 import { CONFIG_FILE } from '../config/defaults.ts';
@@ -42,7 +42,7 @@ const STOP_GRACE_MS = 15_000;
 
 export type ParallelOptions = { limit: number; ids?: string[]; epic?: string; choice: AgentChoice; retries: number; rerun: boolean };
 
-type Outcome = { state: 'released' | 'merged' | 'finished' | 'needs you' | 'waiting' | 'stopped' | 'taken' | 'interrupted' | 'not run' | 'skipped'; detail: string };
+type Outcome = { state: 'released' | 'merged' | 'finished' | 'needs you' | 'waiting' | 'stopped' | 'taken' | 'interrupted' | 'not run' | 'skipped'; detail: string; code?: number | null };
 
 /** A state that leaves nothing for a person to do about the run itself. */
 const FINE = new Set<Outcome['state']>(['released', 'merged', 'finished', 'skipped']);
@@ -88,6 +88,12 @@ function ticketAt(ctx: Context, ref: string, ticket: Ticket): Ticket | undefined
   } catch {
     return undefined;
   }
+}
+
+/** The source files a ticket's `startHere` names. Prose is left out: many tickets read the same guide. */
+export function sharedFiles(ctx: Context, ticket: Ticket): string[] {
+  return (ticket.startHere ?? []).map((entry) => entry.trim().split(/[\s:#]/)[0]!.replace(/^`|`$/g, ''))
+    .filter((path) => path && !/\.(md|mdx|txt|html|png|jpe?g|svg)$/i.test(path) && statSync(join(ctx.root, path), { throwIfNoEntry: false })?.isFile());
 }
 
 /** The run's logs and status outlive its worktree. */
@@ -206,7 +212,7 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
       const kept = `; ${dir} is kept on ${branch}`;
       if (interrupted) return { state: 'interrupted', detail: `stopped${kept}` };
       if (code === 4) return { state: 'taken', detail: why };
-      if (code !== 0) return { state: 'stopped', detail: `${why || `the runner ended with ${code ?? 'a signal'}`}${kept}` };
+      if (code !== 0) return { state: 'stopped', code, detail: `${why || `the runner ended with ${code ?? 'a signal'}`}${kept}` };
       return settle(ticket, dir, branch);
     } catch (error) {
       if (error instanceof Taken) return { state: 'taken', detail: error.message };
@@ -242,11 +248,22 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
 
   const running = new Map<string, Promise<void>>();
   const pending = [...queue];
+  const files = new Map(queue.map((ticket) => [ticket.id, sharedFiles(ctx, ticket)]));
+  const held = new Set<string>();
+  /** A running ticket that starts from the same file: side by side they would conflict, one after the other they don't. */
+  const clash = (ticket: Ticket) => (mode !== 'merge' ? undefined
+    : [...running.keys()].flatMap((id) => files.get(ticket.id)!.filter((path) => files.get(id)!.includes(path)).map((path) => ({ id, path })))[0]);
   try {
     for (;;) {
       for (const ticket of [...pending]) {
         if (interrupted || running.size >= limit) break;
         if ((ticket.dependsOn ?? []).some((id) => !landed(id)) || outOfUsage(ticket)) continue;
+        const other = clash(ticket);
+        if (other) {
+          if (!held.has(ticket.id)) ctx.log(p.dim(`${ticket.id} waits for ${other.id}: both start from ${other.path}.`));
+          held.add(ticket.id);
+          continue;
+        }
         pending.splice(pending.indexOf(ticket), 1);
         running.set(ticket.id, runOne(ticket).then((outcome) => {
           outcomes.set(ticket.id, outcome);
@@ -278,9 +295,12 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
   if (interrupted) throw new Interrupted(`Interrupted. Rerun the same command to resume ${unfinished.join(', ')}.`);
   if (unfinished.length) {
     const error = new Error(`Not finished: ${unfinished.join(', ')}. The summary above says why.`);
-    // As unattended runs do: 2 when nothing failed and a person is what is missing.
-    const states = [...outcomes.values()].map(({ state }) => state);
-    const asked = states.includes('needs you') && states.every((state) => FINE.has(state) || state === 'needs you' || state === 'not run');
-    throw asked ? Object.assign(error, { exitCode: 2 }) : error;
+    // The exit codes of the other runs: 3 when the budget stopped one, 2 when nothing failed and what is missing
+    // is a person or an agent's usage.
+    const all = [...outcomes.values()];
+    const outside = ({ state, code }: Outcome) => state === 'needs you' || code === 2;
+    const exitCode = all.some(({ code }) => code === 3) ? 3
+      : all.some(outside) && all.every((one) => outside(one) || FINE.has(one.state) || one.state === 'not run') ? 2 : undefined;
+    throw exitCode ? Object.assign(error, { exitCode }) : error;
   }
 }

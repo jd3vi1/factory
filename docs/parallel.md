@@ -4,12 +4,14 @@
 
 ```sh
 factory run --parallel 3
-factory run T-004,T-007,T-009 --parallel 2 --budget 10
+factory run T-004 T-007 T-009 --parallel 2 --budget 10
 ```
 
 ## When to use it
 
 It helps when the open tickets touch different parts of the project and the time goes into the agent and the gate. Stay with a plain `factory run` when tickets edit the same files (each conflict costs a rerun), when the gate needs something there is only one of (a database, a device), or when the account is close to its usage limit.
+
+When two tickets name the same source file in `startHere`, the later one waits for the first to finish, so list the files a ticket will edit. This applies in `merge` mode.
 
 A ticket waits until what it `dependsOn` is in main. In `pr` and `local` mode that means you have merged it, so the dependent is reported as not run. It does not combine with `--unattended`, `--worktree`, `--once` or `--handoff`.
 
@@ -35,4 +37,4 @@ With releases made during the run, each gets the next version as it lands. With 
 - **Ctrl-C:** every child stops and keeps its work. The exit status is 130.
 - **Resuming:** run the ticket again with `--parallel`. `factory doctor` lists worktrees left this way.
 
-The summary at the end says where each ticket is. One that asked a question is shown as `needs you`, and what depends on it waits: answer it (`factory answer <id> "<text>"`) and run the command again. The exit status is 0 only when every ticket was finished (or had nothing to do), and 2 when the only thing missing is a person's answer.
+The summary at the end says where each ticket is. One that asked a question is shown as `needs you`, and what depends on it waits: answer it (`factory answer <id> "<text>"`) and run the command again. The exit status is 0 only when every ticket was finished (or had nothing to do), 2 when the only thing missing is a person's answer or an agent's usage, 3 when the budget stopped a ticket, and 1 otherwise.

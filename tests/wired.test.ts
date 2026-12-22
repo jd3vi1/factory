@@ -3,6 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { openCheckout } from '../src/runner/checkout.ts';
+import { pendingReleases, selectTicket } from '../src/runner/select.ts';
+import { nextTicket } from '../src/tickets/queue.ts';
+import { loadTickets } from '../src/tickets/store.ts';
 import { tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
 
 const repos: Repo[] = [];
@@ -29,13 +33,16 @@ describe.concurrent('release modes', () => {
     expect(r.git('branch', '--show-current')).toBe('main');
     expect(r.git('tag', '--list')).toBe('');
     expect(r.git('show', 'stub/T-001:docs/tickets/T-001-sample.json')).toContain('"status": "done"');
-    expect((await r.cli(['next'])).out).toContain('T-002');
-    expect((await r.cli(['run', one])).out).toContain('T-001 is finished on stub/T-001');
+    // What the queue, `next` and a run by name read, asked directly: each CLI start costs seconds on a busy machine.
+    const ctx = r.context();
+    const held = () => pendingReleases(ctx, loadTickets(ctx));
+    expect(nextTicket(ctx, loadTickets(ctx), undefined, { includeBacklog: true, held: held() })?.id).toBe(two);
+    expect(() => selectTicket(ctx, openCheckout(ctx, { ticketId: one }), undefined)).toThrow('T-001 is finished on stub/T-001');
     const second = await r.cli(['run', '--once']);
     expect(second.status, second.out).toBe(0);
     expect(second.out).toContain('Skipping T-001 (Sample 1): finished on stub/T-001');
     expect(second.out).toContain('git merge --no-ff stub/T-002');
-    expect((await r.cli(['run', '--once'])).out).toContain('No runnable tickets');
+    expect(selectTicket(ctx, openCheckout(ctx, {}), undefined)).toBeUndefined();
   });
 
   it('pushes the branch for a pull request and says how to open one', async () => {
