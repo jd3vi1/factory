@@ -7,7 +7,9 @@ import { createContext, openProject, type Context } from '../context.ts';
 import { runGate } from '../gate/run.ts';
 import { releaseMerged } from '../release/after-merge.ts';
 import { Taken } from '../lock/runner.ts';
+import { Interrupted } from '../runner/errors.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
+import { PARALLEL_ENV, STOPPED_MARK } from '../runner/parallel.ts';
 import { painter, useColor } from '../style.ts';
 import { probePorts } from '../verify/ports.ts';
 import { runVerify } from '../verify/verify.ts';
@@ -107,6 +109,8 @@ export async function main(argv: string[], cwd: string = process.cwd(), env: Nod
     return await route(ctx, factoryCli(ctx), argv);
   } catch (error) {
     console.error(painter(useColor()).fail((error as Error).message));
-    return error instanceof Taken ? 3 : 1;
+    // The parent of a parallel run sums up with this line.
+    if (env[PARALLEL_ENV] === '1') console.error(`${STOPPED_MARK}${(error as Error).message.split('\n')[0]}`);
+    return error instanceof Taken ? 3 : error instanceof Interrupted ? 130 : 1;
   }
 }

@@ -8,6 +8,7 @@ import { addIgnores, missingIgnores } from '../init/init.ts';
 import { appendManaged } from '../init/managed.ts';
 import { settingsFrom, type Settings } from '../init/settings.ts';
 import { findExecutable, readText, type Exec } from '../init/system.ts';
+import { lockHolder } from '../lock/lock.ts';
 import { guideBlock } from '../init/templates.ts';
 import { managedFiles, upgrade } from '../init/upgrade.ts';
 
@@ -167,6 +168,9 @@ export function doctor<C extends DoctorConfig, T extends DoctorTicket>(
     const stale = staleWorktrees(dir, config.git.main, deps.exec);
     add('worktrees', 'warning', stale.length ? `Worktrees that look finished: ${stale.join(', ')}` : undefined,
       'No stale worktrees', 'git worktree remove <path>, or git worktree prune for deleted folders');
+    const left = stoppedRuns(dir, config, deps.exec);
+    add('stopped-runs', 'warning', left.length ? `Left by a run that stopped: ${left.map(({ id, path }) => `${id} (${path})`).join(', ')}` : undefined,
+      'No worktrees left by stopped runs', `Resume with ${settings.commands.tickets} run <id> --parallel 1, or discard with git worktree remove --force <path> and git branch -D <branch>`);
   }
   return checks;
 }
@@ -334,4 +338,18 @@ function staleWorktrees(dir: string, main: string, exec: Exec): string[] {
     const status = exec('git', ['status', '--porcelain'], tree.path);
     return status.status === 0 && status.stdout.trim() === '';
   }).map((tree) => tree.path);
+}
+
+/** Worktrees a run made for tickets that no process holds any more and that still carry work. */
+function stoppedRuns(dir: string, config: DoctorConfig, exec: Exec): { id: string; path: string }[] {
+  const common = exec('git', ['rev-parse', '--git-common-dir'], dir).stdout.trim();
+  const locks = join(resolve(dir, common), 'factory', 'locks');
+  const ticketBranch = new RegExp(`^[^/]+/(${config.project.ticketPrefix}-\\d+)$`);
+  return worktrees(dir, exec).flatMap((tree) => {
+    const id = tree.branch && ticketBranch.exec(tree.branch)?.[1];
+    if (!id || tree.prunable || !/[\\/]\.claude[\\/]worktrees[\\/](ticket-|tickets-batch)/.test(tree.path) || lockHolder(locks, `ticket-${id}`)) return [];
+    const dirty = exec('git', ['status', '--porcelain'], tree.path).stdout.trim() !== '';
+    const ahead = exec('git', ['rev-list', '--count', `refs/heads/${config.git.main}..${tree.head}`], dir).stdout.trim() !== '0';
+    return dirty || ahead ? [{ id, path: tree.path }] : [];
+  });
 }

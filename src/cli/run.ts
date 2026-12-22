@@ -5,8 +5,9 @@ import { getProvider } from '../providers/index.ts';
 import { batchForEpic, runInWorktree, WORKTREE_ENV } from '../runner/batch.ts';
 import { LaunchError, NothingToRun } from '../runner/errors.ts';
 import { parseHandoff } from '../runner/handoff.ts';
+import { runParallel } from '../runner/parallel.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
-import { assertRunnable, ignoredSettings } from '../runner/preflight.ts';
+import { assertRunnable } from '../runner/preflight.ts';
 import { createReloader } from '../runner/reload.ts';
 import { runQueue } from '../runner/run.ts';
 import { painter, useColor } from '../style.ts';
@@ -15,7 +16,7 @@ import { readTicket } from '../tickets/store.ts';
 
 export type RunValues = {
   epic?: string; provider?: string; agent?: string; model?: string; effort?: string; retries?: string; handoff?: string;
-  once?: boolean; rerun?: boolean; worktree?: boolean;
+  once?: boolean; rerun?: boolean; worktree?: boolean; parallel?: string;
 };
 
 const ticketList = /^(?:[A-Za-z][A-Za-z0-9_-]*-)?\d+(?:,(?:[A-Za-z][A-Za-z0-9_-]*-)?\d+)*$/;
@@ -43,14 +44,25 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
     if (list === undefined && !epic) throw new Error(`--worktree runs a batch: name tickets (${ctx.commands.run} 141,142 --worktree) or an epic (--epic design --worktree).`);
   }
 
+  const limit = values.parallel === undefined ? undefined : Number(values.parallel);
+  if (limit !== undefined) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 32) throw new Error('--parallel must be a whole number from 1 to 32.');
+    if (handoff || values.worktree || values.once) throw new Error('--parallel cannot be combined with --handoff, --worktree or --once.');
+    if (inWorktree) throw new Error('--parallel is already in effect for this run.');
+  }
+
   assertRunnable(ctx);
-  for (const line of ignoredSettings(ctx)) ctx.log(p.warn(line));
   ensureIgnored(ctx, join(ctx.root, ctx.config.paths.runs));
+
+  if (limit !== undefined) {
+    await runParallel(ctx, { limit, ids: list === undefined ? undefined : (ids as string[]), epic, choice, retries, rerun });
+    return;
+  }
 
   if (values.worktree) {
     const batch = list === undefined ? batchForEpic(ctx, epic!) : ids.map((id) => readTicket(ctx, id).id);
     if (!batch.length) ctx.log('No matching tickets in progress, ready, or in the backlog.');
-    const problem = runInWorktree(ctx, batch, { choice, retries, rerun });
+    const problem = await runInWorktree(ctx, batch, { choice, retries, rerun });
     if (problem) throw new Error(problem);
     return;
   }

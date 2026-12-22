@@ -1,5 +1,8 @@
 import type { Ticket } from '../tickets/schema.ts';
 
+/** Ctrl-C ended the run. */
+export class Interrupted extends Error {}
+
 /** The agent CLI could not start, so every other ticket would fail the same way. */
 export class LaunchError extends Error {}
 

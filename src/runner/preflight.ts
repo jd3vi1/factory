@@ -24,11 +24,6 @@ export function unavailable(ctx: Context): string[] {
   return problems;
 }
 
-/** Settings a run ignores, safely: the outcome is the same, only later or less parallel. */
-export function ignoredSettings(ctx: Context): string[] {
-  return ctx.config.ports?.perRun ? ['ports.perRun is not available yet; runs use ports.probe.'] : [];
-}
-
 export function assertRunnable(ctx: Context): void {
   const problems = unavailable(ctx);
   if (problems.length) throw new Error(problems.join('\n'));

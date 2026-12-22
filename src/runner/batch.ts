@@ -4,23 +4,24 @@
  * with its work in it; rerun the same command to resume there. When every ticket is done it is removed.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import type { Context } from '../context.ts';
 import { CONFIG_FILE } from '../config/defaults.ts';
-import { mainRef, planTicketBranch, readTicketBranches } from '../git/branches.ts';
-import { dropBranch, ensureBatchWorktree, enterBranch, gitIn, removeWorktree, worktreeDir, worktreeDirty } from '../git/worktree.ts';
-import { agentFor } from '../providers/index.ts';
+import { mainRef } from '../git/branches.ts';
+import { dropBranch, ensureBatchWorktree, gitIn, removeWorktree, worktreeDir } from '../git/worktree.ts';
+import type { Lock } from '../lock/lock.ts';
+import { LOCKS_ENV, lockTicket } from '../lock/runner.ts';
 import { painter, useColor } from '../style.ts';
 import { isClosed, nextTicket } from '../tickets/queue.ts';
 import { loadTickets, readTicket } from '../tickets/store.ts';
 import type { Ticket } from '../tickets/schema.ts';
-import { agentSettings, assertReleasable, readBase } from './branch.ts';
 import { ensureIgnored } from './ignore.ts';
 import { CLI_PATH } from './reload.ts';
 import { logSkip, pendingMessage, pendingReleases, withBranchRecords } from './select.ts';
+import { takePorts } from './run-ports.ts';
 import { bringMainUpToDate, commitTicketEdits } from './sync.ts';
 import type { AgentChoice } from './types.ts';
+import { branchInWorktree, installOnce } from './worktree-ticket.ts';
 
 export const WORKTREE_ENV = 'FACTORY_WORKTREE';
 
@@ -41,20 +42,8 @@ export function batchForEpic(ctx: Context, epic: string): string[] {
   return batch;
 }
 
-function install(ctx: Context, dir: string): void {
-  if (!ctx.config.install) return;
-  const [command, ...args] = ctx.config.install;
-  try {
-    execFileSync(command, args, { cwd: dir, env: ctx.env, stdio: ['ignore', 'inherit', 'inherit'] });
-  } catch (error) {
-    // Drop the half-made worktree so the next run installs again.
-    try { removeWorktree(ctx.git, dir); } catch { /* kept: it holds changes */ }
-    throw new Error(`The install command (${ctx.config.install.join(' ')}) failed in ${dir}. Fix "install" in factory.config.json and rerun.`, { cause: error });
-  }
-}
-
 /** Returns why the batch stopped, or nothing. */
-export function runInWorktree(ctx: Context, ids: string[], { choice, retries, rerun }: BatchOptions): string | undefined {
+export async function runInWorktree(ctx: Context, ids: string[], options: BatchOptions): Promise<string | undefined> {
   if (!ids.length) return undefined;
   const p = painter(useColor());
   const { git } = ctx;
@@ -75,44 +64,50 @@ export function runInWorktree(ctx: Context, ids: string[], { choice, retries, re
   const batch = ensureBatchWorktree(git, preferred, git('rev-parse', mainRef(ctx)), first.id,
     Object.keys(ctx.providers).map((provider) => `${provider}/${first.id}`));
   ctx.log(p.dim(`${batch.reused ? 'Resuming in' : 'Created'} ${batch.dir}.`));
-  const inside = gitIn(batch.dir);
-  if (!batch.reused) install(ctx, batch.dir);
+  const ports = takePorts(ctx);
+  try {
+    await installOnce(ctx, batch.dir, { ...ctx.env, ...ports.env }, (line) => ctx.log(line));
+    return batchTickets(ctx, ids, batch.dir, ports.env, options);
+  } finally {
+    ports.release();
+  }
+}
+
+function batchTickets(ctx: Context, ids: string[], dir: string, ports: Record<string, string>, { choice, retries, rerun }: BatchOptions): string | undefined {
+  const p = painter(useColor());
+  const { git } = ctx;
+  const inside = gitIn(dir);
   for (const [index, id] of ids.entries()) {
     const ticket = readTicket(ctx, id);
     if (isClosed(ctx, ticket)) { ctx.log(p.dim(`${ticket.id} is ${ticket.status}; skipped.`)); continue; }
     const waiting = pendingReleases(ctx, [ticket]).get(ticket.id);
     if (waiting) { ctx.log(p.dim(pendingMessage(ctx, ticket.id, waiting))); continue; }
     ctx.log(p.dim(`Ticket ${ticket.id} (${index + 1} of ${ids.length}).`));
+    let lock: Lock | undefined;
     try {
+      lock = lockTicket(ctx, ticket.id);
       bringMainUpToDate(ctx);
-      const base = readBase(ctx);
-      assertReleasable(ctx, base);
-      const localBranch = worktreeDirty(inside) ? inside('branch', '--show-current') : undefined;
-      const branches = readTicketBranches(git, Object.keys(ctx.providers), ticket.id, base.sha);
-      const localWork = branches.find(({ name }) => name === localBranch);
-      const { provider } = agentFor(agentSettings(ctx), ticket.recommended, choice, localWork?.provider);
-      // An interrupted run can hold all of its work in the checkout, with no commits ahead of main.
-      if (localWork) localWork.uncommitted = true;
-      const plan = planTicketBranch(ctx, branches, `${provider.id}/${ticket.id}`, choice.provider);
-      if (plan.action === 'stop') throw new Error(`${ticket.id}: ${plan.message}`);
-      enterBranch(inside, plan.branch, base.sha, plan.action === 'resume');
-      if (!existsSync(join(batch.dir, CONFIG_FILE))) throw new Error(`${plan.branch} has no ${CONFIG_FILE}. Rebase it onto ${mainBranch}, then rerun.`);
+      const branch = branchInWorktree(ctx, dir, ticket, choice);
       const args = [...process.execArgv, CLI_PATH, 'run', ticket.id, '--retries', String(retries)];
       if (choice.provider) args.push('--provider', choice.provider);
       if (choice.model) args.push('--model', choice.model);
       if (choice.effort) args.push('--effort', choice.effort);
       if (rerun) args.push('--rerun');
       // Its output says why it stopped.
-      execFileSync(process.execPath, args, { cwd: batch.dir, stdio: 'inherit', env: { ...ctx.env, [WORKTREE_ENV]: '1' } });
+      execFileSync(process.execPath, args, {
+        cwd: dir, stdio: 'inherit', env: { ...ctx.env, ...ports, [WORKTREE_ENV]: '1', [LOCKS_ENV]: `${lock.name}:${lock.token}` },
+      });
       // Only a merged branch can go; in pr and local mode it is the release.
-      if (ctx.config.git.mode === 'merge') dropBranch(inside, plan.branch);
+      if (ctx.config.git.mode === 'merge') dropBranch(inside, branch);
       else inside('switch', '--quiet', '--detach');
     } catch (error) {
       ctx.log(p.fail((error as { status?: number }).status === undefined ? (error as Error).message : `${ticket.id} did not finish.`));
-      return `${ticket.id} stopped the batch; ${batch.dir} is kept with its work. Rerun the same command to resume there.`;
+      return `${ticket.id} stopped the batch; ${dir} is kept with its work. Rerun the same command to resume there.`;
+    } finally {
+      lock?.release();
     }
   }
-  removeWorktree(git, batch.dir);
-  ctx.log(p.ok(`Removed ${batch.dir}.`));
+  removeWorktree(git, dir);
+  ctx.log(p.ok(`Removed ${dir}.`));
   return undefined;
 }
