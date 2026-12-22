@@ -4,13 +4,15 @@
  */
 import { spawnSync } from 'node:child_process';
 import { closeSync, openSync, writeSync } from 'node:fs';
+import { loadavg } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { GateStep } from '../config/schema.ts';
 import type { Context } from '../context.ts';
+import { startSleepMeter, type SleepMeter } from '../runner/sleep.ts';
 import { painter, useColor } from '../style.ts';
 import { describeFailures, logTail, onlyTimeouts } from './reporters/describe.ts';
 import { reporterFor } from './reporters/index.ts';
-import type { GateResult, TestFailure } from './types.ts';
+import type { GateResult, StepTime, TestFailure } from './types.ts';
 
 function execute(ctx: Context, fd: number, title: string, command: string, args: string[]): boolean {
   writeSync(fd, `\n$ ${command} ${args.join(' ')}\n`);
@@ -21,9 +23,21 @@ function execute(ctx: Context, fd: number, title: string, command: string, args:
 }
 
 /** Run `steps` in the project root, writing every step's output to `log`. */
-export function runGate(ctx: Context, log: string, steps: readonly GateStep[] = ctx.config.gate, label = 'gate'): GateResult {
-  const started = performance.now();
-  const seconds = () => Math.round((performance.now() - started) / 1000);
+export function runGate(
+  ctx: Context, log: string, steps: readonly GateStep[] = ctx.config.gate, label = 'gate', startMeter: () => SleepMeter = startSleepMeter,
+): GateResult {
+  // The wall clock, less the time slept: the monotonic clock counts sleep on some systems and not on others.
+  const meter = startMeter();
+  const clock = () => ({ at: Date.now(), slept: meter.read() });
+  type Clock = ReturnType<typeof clock>;
+  const since = (from: Clock) => Math.max(0, Math.round((Date.now() - from.at - (meter.read() - from.slept)) / 1000));
+  const started = clock();
+  const timings: StepTime[] = [];
+  const load = Math.round(loadavg()[0]! * 100) / 100;
+  const timing = () => {
+    const slept = Math.round((meter.read() - started.slept) / 1000);
+    return { seconds: since(started), steps: timings, load, ...(slept > 0 ? { sleptSeconds: slept } : {}) };
+  };
   const fd = openSync(log, 'w');
   try {
     ctx.log(`${painter(useColor()).bold(`Running the ${label}`)} ${painter(useColor()).dim(`(log: ${log})`)}`);
@@ -39,7 +53,9 @@ export function runGate(ctx: Context, log: string, steps: readonly GateStep[] = 
       });
       const read = (reportPath: string | undefined) => reporter.read({ reportPath, log, root: ctx.root });
       const prepared = prepare();
-      if (execute(ctx, fd, name, command, [...args, ...prepared.args])) continue;
+      const stepStarted = clock();
+      const timed = () => timings.push({ name, seconds: since(stepStarted) });
+      if (execute(ctx, fd, name, command, [...args, ...prepared.args])) { timed(); continue; }
 
       let failures = read(prepared.reportPath);
       if (rerunTimeouts && reporter.rerunArgs && onlyTimeouts(reporter, failures)) {
@@ -48,18 +64,21 @@ export function runGate(ctx: Context, log: string, steps: readonly GateStep[] = 
         if (execute(ctx, fd, `${name} rerun (${files.length} files)`, command, [...args, ...again.args, ...reporter.rerunArgs(files)])) {
           writeSync(fd, `\nTimeouts passed alone: ${failures.map((failure) => failure.name).join('; ')}\n`);
           flaky.push(...failures);
+          timed();
           continue;
         }
         const second = read(again.reportPath);
         if (second.length) failures = second;
       }
+      timed();
       return {
-        ok: false, seconds: seconds(), step: name, command: run.join(' '), failures,
+        ok: false, ...timing(), step: name, command: run.join(' '), failures,
         excerpt: `${run.join(' ')} failed. Log: ${log}\n${failures.length ? describeFailures(failures) : logTail(log)}`,
       };
     }
-    return { ok: true, seconds: seconds(), flaky };
+    return { ok: true, ...timing(), flaky };
   } finally {
+    meter.stop();
     closeSync(fd);
   }
 }

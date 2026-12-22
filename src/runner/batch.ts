@@ -104,6 +104,7 @@ export function runInWorktree(ctx: Context, ids: string[], { choice, retries, re
       if (choice.model) args.push('--model', choice.model);
       if (choice.effort) args.push('--effort', choice.effort);
       if (rerun) args.push('--rerun');
+      if (ctx.config.agents.limits.wait) args.push('--wait');
       // Its output says why it stopped.
       execFileSync(process.execPath, args, { cwd: batch.dir, stdio: 'inherit', env: { ...ctx.env, [WORKTREE_ENV]: '1' } });
       // Only a merged branch can go; in pr and local mode it is the release.

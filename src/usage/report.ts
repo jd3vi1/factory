@@ -4,7 +4,7 @@ import type { Context } from '../context.ts';
 import { matchesEpic } from '../tickets/queue.ts';
 import { totalsLine, wrap } from '../tickets/list.ts';
 import type { Ticket } from '../tickets/schema.ts';
-import { agentLabel, formatCosts, formatCount, formatLimits, formatSeconds, summarizeAgentUsage, type UsageSummary } from './usage.ts';
+import { agentLabel, formatCosts, formatCount, formatLimits, formatSeconds, formatStops, summarizeAgentUsage, type UsageSummary } from './usage.ts';
 
 type Column = { label: string; align?: 'right'; drop?: number };
 
@@ -70,6 +70,7 @@ export function renderUsageReport(
   const profiles = [...new Set(attempts.map(({ profile }) => profile ?? 'unrecorded'))];
   const byProfile = profiles.map((label) => usageRow(label, summarizeAgentUsage(attempts.filter(({ profile }) => (profile ?? 'unrecorded') === label)), ''));
   const last = attempts.reduce((a, b) => (a.startedAt > b.startedAt ? a : b));
+  const stops = formatStops(attempts);
   return [
     ...wrap(totalsLine(total, used.length) + (epic ? ` · Epic matches "${epic}"` : ''), width).map(bold),
     '',
@@ -80,6 +81,7 @@ export function renderUsageReport(
     '',
     bold('By launch profile'),
     ...table([{ label: 'Profile' }, ...head.slice(1)], byProfile.map((row) => row.slice(0, -1)), width, styled),
+    ...(stops ? ['', ...wrap(`Stopped on: ${stops}`, width)] : []),
     ...(last.limits ? ['', ...wrap(`Latest limits (${last.provider}, ${last.startedAt.slice(0, 10)}): ${formatLimits(last.limits)}`, width)] : []),
     '',
     ...wrap('Calls/run and Start ctx need runs that recorded them (start ctx: tokens on the first request, re-read on every later one).', width).map(dim),

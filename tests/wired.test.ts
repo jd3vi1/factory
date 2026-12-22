@@ -177,3 +177,36 @@ describe.concurrent('a new project', () => {
     expect(r.sh(join(r.root, 'fresh.git'), 'rev-parse', 'main')).toBe(r.sh(dir, 'rev-parse', 'main'));
   });
 });
+
+describe.concurrent('the gate after a quick check', () => {
+  const ran = (step: string) => ['node', '-e', `require('node:fs').appendFileSync('../${step}.txt', 'x')`];
+  const config = {
+    gate: [{ name: 'lint', run: ran('lint') }, { name: 'test', run: ran('test') }],
+    quickCheck: [{ name: 'lint', run: ran('lint') }],
+  };
+
+  it('skips a step the quick check just passed, and tells the agent to run it', async () => {
+    const r = make({ config });
+    const id = r.ticket(1);
+    r.plan({ [id]: [{ write: { 'feature.txt': 'x' } }] });
+    const run = await r.cli(['run', '--once']);
+    expect(run.status, run.out).toBe(0);
+    expect(run.out).toContain('lint: passed in the quick check');
+    expect(r.read('../lint.txt')).toBe('x');
+    expect(r.read('../test.txt')).toBe('x');
+    expect(r.read(`.cache/ticket-runs/${id}/attempt-1.prompt.txt`)).toContain('Before returning ready, run these once: `node -e ');
+  });
+
+  it('runs the step again when a file changed after it passed', async () => {
+    const config = {
+      gate: [{ name: 'lint', run: ran('lint') }],
+      quickCheck: [{ name: 'lint', run: ran('lint') }, { name: 'build', run: ['node', '-e', "require('node:fs').writeFileSync('built.txt', 'b')"] }],
+    };
+    const r = make({ config });
+    const id = r.ticket(1);
+    r.plan({ [id]: [{ write: { 'feature.txt': 'x' } }] });
+    const run = await r.cli(['run', '--once']);
+    expect(run.status, run.out).toBe(0);
+    expect(r.read('../lint.txt')).toBe('xx');
+  });
+});

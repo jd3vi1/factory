@@ -1,4 +1,4 @@
-import type { Cost, CostUnit, Limits, Tokens } from '../usage/usage.ts';
+import type { Cost, CostUnit, LimitSnapshot, Limits, Tokens } from '../usage/usage.ts';
 
 export type AgentResult = { status: 'ready' | 'blocked'; handoff: string };
 
@@ -43,9 +43,11 @@ export type RunRequest = {
   idleMs?: number;
   /** The environment the CLI gets. */
   env?: NodeJS.ProcessEnv;
-  onHeartbeat?: (beat: { lastOutputAt: number }) => void;
+  onHeartbeat?: (beat: { lastOutputAt: number; sleptMs?: number }) => void;
   /** Claude Code's built-in tools; undefined keeps the adapter's lean set. */
   claudeTools?: readonly string[];
+  /** `agents.claude` in the config. */
+  claudeOptions?: { promptCacheTtl?: '5m' | '1h'; autoCompactTokens?: number };
   /** The name the Codex adapter gives Codex's app server. */
   codexClientName?: string;
 };
@@ -54,6 +56,8 @@ export type RunOutput = {
   launched: boolean;
   failure?: string;
   result?: AgentResult;
+  /** Time the computer slept while the CLI ran. */
+  sleptSeconds?: number;
   /** The final message's JSON, whatever its shape: how a caller with its own schema reads the answer. */
   data?: unknown;
   tokens: Tokens | null;
@@ -63,6 +67,14 @@ export type RunOutput = {
   /** Shell commands or tool calls the agent made. */
   commands?: number;
   stats?: RunStats;
+  /** Model requests and shell commands, apart, where the provider tells them apart. */
+  modelCalls?: number;
+  shellCommands?: number;
+  cliVersion?: string;
+  /** The run stopped because the account is out of usage; `resetsAt` is in epoch seconds, null when unknown. */
+  limit?: { resetsAt: number | null; message: string };
+  /** Tokens and cost cover only what was seen: the CLI stopped before its report. */
+  partial?: boolean;
   /** How the CLI was launched when that changes what it loads, such as `lean` (trimmed tools and no skills). */
   profile?: string;
 };
@@ -86,6 +98,28 @@ export interface Provider {
   defaultEffort: string;
   efforts: readonly string[];
   run(request: RunRequest): Promise<RunOutput>;
+  /** What a saved event stream says was spent, for a run that never reported. */
+  fromTrace?(trace: string, model: ModelSpec): Partial<RunOutput>;
+  /** The account's usage windows, where they can be read without a model request. */
+  readLimits?(request: { cwd: string; env?: NodeJS.ProcessEnv; codexClientName?: string }): Promise<LimitSnapshot | undefined>;
+}
+
+/**
+ * The words the CLIs use when the account is out of usage. A short server-side throttle ("rate limit", "temporarily
+ * limiting requests") is not one: it passes by itself.
+ */
+export const OUT_OF_USAGE = /you(?:'|’)ve (?:hit|reached) your [\w' ]*limit|usage limit|out of (?:usage )?credits|credit balance is too low|spend limit|insufficient_quota|quota (?:exceeded|exhausted)|RESOURCE_EXHAUSTED/i;
+
+/** The events of a saved stream; lines that are not JSON objects are passed over. */
+export function traceEvents(trace: string): Record<string, unknown>[] {
+  return trace.split('\n').flatMap((line) => {
+    try {
+      const event: unknown = JSON.parse(line);
+      return typeof event === 'object' && event !== null ? [event as Record<string, unknown>] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /** An object, or the JSON text of one. */
