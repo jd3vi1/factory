@@ -42,6 +42,8 @@ export type TicketRun = {
   files: { logDir: string; log: string; failure: string; schema: string };
   /** The attempt whose record on the ticket is still `Running`. */
   open?: AgentRun;
+  /** What the quick check just passed, and the files it passed on. */
+  quickPassed?: { tree: string; commands: Set<string> };
   /** As last written to status.json. */
   status?: RunStatus;
 };

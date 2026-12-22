@@ -14,7 +14,7 @@
 | `install` | none | Installs dependencies in a new batch worktree |
 | `commands.tickets`, `run`, `verify` | `factory`, `factory run`, `factory verify` | What messages and prompts tell people to type |
 | `gate` | `[]` | Steps `{ name, run, report?, reportFile?, rerunTimeouts? }`. A run needs at least one |
-| `quickCheck` | `[]` | Steps `{ name, run }` run before the gate |
+| `quickCheck` | `[]` | Steps `{ name, run }` run before the gate, and named in the prompt for the agent to run. A gate step with the same `run` is skipped when the quick check passed it and no file has changed since it started. `init` suggests the detected typecheck and lint |
 | `verify.commands`, `logPrefix`, `summaryPattern` | none | The focused checks behind `factory verify <kind>` |
 | `ports.reserved`, `probe` | none | Ports never to touch, and ports `factory ports` checks |
 | `designs` | none | `{ folder, command }`: skip a ticket whose design export is missing |
