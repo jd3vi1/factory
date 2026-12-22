@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, describe, expect, it } from 'vitest';
 import { withSnapshotWorktree } from '../src/git/snapshot.ts';
+import { openCheckout } from '../src/runner/checkout.ts';
+import { selectTicket } from '../src/runner/select.ts';
 import { ticketWarnings } from '../src/tickets/quality.ts';
 import { CLI, tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
 
@@ -48,9 +50,11 @@ describe.concurrent('factory draft', { timeout: 90_000 }, () => {
 
     r.commit('draft');
     r.git('push', '--quiet', 'origin', 'main');
-    const queue = await r.cli(['run', '--once']);
-    expect(queue.out).toContain('Skipping T-001');
-    expect(queue.out).toContain('factory accept T-001');
+    // What the queue reads, asked directly; the named runs below go through the CLI.
+    const ctx = r.context();
+    expect(selectTicket(ctx, openCheckout(ctx, {}), undefined)).toBeUndefined();
+    expect(ctx.lines.join('\n')).toContain('Skipping T-001');
+    expect(ctx.lines.join('\n')).toContain('factory accept T-001');
     const named = await r.cli(['run', 'T-001']);
     expect(named.status).toBe(1);
     expect(named.out).toContain('T-001 is a draft.');

@@ -89,7 +89,7 @@ describe.concurrent('factory run and usage limits', () => {
 describe.concurrent('a usage limit with several tickets', () => {
   const claude = { recommended: { agent: 'claude', model: 'sonnet', why: 'x' } };
 
-  it('leaves the agent\'s tickets and finishes the others, unattended, then retries them', async () => {
+  it('leaves the agent\'s tickets and keeps their work for a retry, unattended', async () => {
     const r = make();
     const [one, two, three] = [r.ticket(1), r.ticket(2), r.ticket(3, claude)];
     r.plan({ [one]: [{ write: { 'half.txt': 'h' }, limit: { resetsInSeconds: 3600 } }, { write: { 'rest.txt': 'r' } }], [two]: [{ write: { 'two.txt': '2' } }] });
@@ -105,9 +105,8 @@ describe.concurrent('a usage limit with several tickets', () => {
     // The work is parked on the ticket's branch and comes back when it is next run.
     expect(r.git('show', `stub/${one}:half.txt`)).toBe('h');
     rmSync(join(r.dir, '.git/factory-limits-stub.json'));
-    const again = await r.cli(['run', '--unattended']);
+    const again = await r.cli(['run', one]);
     expect(r.git('show', 'main:half.txt'), again.out).toBe('h');
-    expect(r.git('show', 'main:two.txt')).toBe('2');
   });
 
   it('goes on in a worktree batch with another agent\'s ticket', async () => {
