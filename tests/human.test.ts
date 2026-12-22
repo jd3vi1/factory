@@ -61,14 +61,21 @@ describe.concurrent('a question from the agent', () => {
     expect(r.readTicket(one).status).toBe('done');
   });
 
-  it('is listed by an unattended run until answered, then run by the next one', async () => {
+  it('is listed by an unattended run until answered', async () => {
     const r = make();
     const one = r.ticket(1);
-    r.plan({ [one]: [ask, { write: { 'rest.txt': 'blue' } }] });
+    r.plan({ [one]: [ask] });
     expect((await r.cli(['run', '--unattended'])).status).toBe(2);
     const waiting = await r.cli(['run', '--unattended']);
     expect(waiting.status, waiting.out).toBe(2);
     expect(waiting.out).toContain('Which colour?');
+  });
+
+  it('is run by the next unattended run once answered', async () => {
+    const r = make();
+    const one = r.ticket(1);
+    r.plan({ [one]: [ask, { write: { 'rest.txt': 'blue' } }] });
+    expect((await r.cli(['run', '--once'])).status).toBe(0);
     r.tickets('answer', one, 'Blue');
     const resumed = await r.cli(['run', '--unattended']);
     expect(resumed.status, resumed.out).toBe(0);
@@ -79,10 +86,18 @@ describe.concurrent('a question from the agent', () => {
     const r = make();
     const one = r.ticket(1);
     const two = r.ticket(2);
-    r.plan({ [one]: [ask, {}], [two]: [{ write: { 'two.txt': 'two' } }] });
+    r.plan({ [one]: [ask], [two]: [{ write: { 'two.txt': 'two' } }] });
     const run = await r.cli(['run', '1,2', '--worktree']);
     expect(run.status, run.out).toBe(0);
     expect(r.git('show', 'main:two.txt')).toBe('two');
+    expect(r.git('show', `stub/${one}:half.txt`)).toBe('half');
+  });
+
+  it('is resumed in a worktree batch once answered', async () => {
+    const r = make();
+    const one = r.ticket(1);
+    r.plan({ [one]: [ask, {}] });
+    expect((await r.cli(['run', '--once'])).status).toBe(0);
     r.tickets('answer', one, 'Blue');
     const resumed = await r.cli(['run', '1', '--worktree']);
     expect(resumed.status, resumed.out).toBe(0);
