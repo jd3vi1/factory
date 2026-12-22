@@ -1,0 +1,137 @@
+/** What `factory` accepts. Help, completion and option parsing are all built from this. */
+import { basename, join } from 'node:path';
+import type { Context } from '../context.ts';
+import { vocabulary } from '../tickets/schema.ts';
+import { HELP_OPTION, type Cli, type Command, type Option } from './help.ts';
+
+const epic: Option = { name: 'epic', arg: 'text', desc: 'Only tickets whose epic contains this text, e.g. design.' };
+const json: Option = { name: 'json', desc: 'Print JSON instead of text.' };
+const field: Option = {
+  name: 'field', arg: 'name', desc: 'With --json, print one field only.',
+  values: ['what', 'startHere', 'criteria', 'verify', 'scope', 'recommended', 'recentNotes', 'agentUsage', 'status', 'version', 'path'],
+};
+
+/** The `run` command, also a CLI of its own when the project types it differently (`pnpm tickets:run`). */
+function runSpec(ctx: Context) {
+  const { paths, agents } = ctx.config;
+  const { prefix } = vocabulary(ctx.config);
+  const { run, tickets } = ctx.commands;
+  const list = Object.values(ctx.providers);
+  const providerIds = list.map((p) => p.id);
+  const models = [...new Set(list.flatMap((p) => Object.keys(p.models)))];
+  const efforts = [...new Set(list.flatMap((p) => p.efforts))];
+  const command: Command = {
+    name: 'run',
+    invoke: run,
+    summary: 'Run the ticket queue with an agent: it builds each ticket, passes the gate, then merges, tags and publishes.',
+    positionals: [{ name: 'id', desc: `Run only this ticket, e.g. ${prefix}141 or 141, in any status that isn't closed, or several in order, e.g. 141,142,${prefix}143 (closed ones are skipped, a failure stops that one). Implies --once for each. Without it the runner takes the queue in order.`, values: 'ticket', optional: true }],
+    options: [
+      { name: 'once', desc: 'Stop after one ticket.' },
+      { name: 'worktree', desc: 'Run the batch in one git worktree, ticket after ticket, merging each into main. A stopped ticket resumes in its saved checkout. Your checkout is never switched. Needs tickets (141,142) or --epic.' },
+      { name: 'rerun', desc: 'Run the agent again on a ticket whose last run stopped blocked, without asking. Otherwise a terminal asks first and a script stops.' },
+      { name: 'epic', arg: 'text', desc: 'Only tickets whose epic contains this text, e.g. design, or any of several, e.g. design,search. Parks a checked-out ticket outside that epic. Ignored when you name a ticket.' },
+      { name: 'provider', arg: 'name', desc: 'The agent CLI to run.', values: providerIds },
+      { name: 'agent', arg: 'name', desc: 'Alias of --provider.', values: providerIds },
+      { name: 'model', arg: 'alias|id', desc: 'The model: an alias or a full model id.', values: models },
+      { name: 'effort', arg: 'level', desc: 'Reasoning effort, checked against the agent’s levels.', values: efforts },
+      { name: 'handoff', arg: 'agent[/model[/effort]]', desc: 'Continue the ticket branch you are on (or the named ticket\'s branch) with another agent, keeping its commits and uncommitted work. The branch is renamed to the new agent.', values: providerIds },
+      { name: 'retries', arg: 'n', desc: 'Agent reruns after a failed gate or an incomplete release, with the failure in the prompt. 0 stops at once.', default: '1', values: ['0', '1', '2', '3'] },
+    ],
+    notes: [
+      ...list.map((p) =>
+        `--provider ${p.id}: ${p.name}. Models ${Object.entries(p.models).map(([alias, { id }]) => `${alias} (${id})`).join(', ')}; default ${p.defaultModel}, ${p.defaultEffort} effort.`),
+      `A ticket's recommended agent, model and effort (${tickets} recommend) apply unless --provider names another agent, which then runs with its own defaults; --model and --effort override either. Without a recommendation the default provider is ${agents.default}.`,
+      `A ticket branch (<provider>/${prefix}<n>) resumes with its own provider; --handoff passes it to another agent, for example when the first is out of limits.`,
+      ...paths.log ? [`The runner opens the ${basename(paths.log)} log entry; the agent fills it in.`] : [],
+    ],
+    examples: [`${run} 141,142 --worktree`, `${run} --epic design --worktree`, run, `${run} ${prefix}141`, `${run} 141 --provider claude --model opus --effort high`, `${run} --once`, `${run} --epic design --retries 0`, `${run} --handoff claude`],
+  };
+  return command;
+}
+
+export function factoryCli(ctx: Context): Cli {
+  const { prefix, statuses, types, priorities } = vocabulary(ctx.config);
+  const { tickets: t, verify } = ctx.commands;
+  const id = { name: 'id', desc: `Ticket id, e.g. ${prefix}141.`, values: 'ticket' } as const;
+  const status: Option = { name: 'status', arg: 'status', desc: 'Only tickets with this status.', values: statuses };
+  const models = Object.entries(ctx.providers).flatMap(([agent, p]) => Object.keys(p.models).map((model) => `${agent}/${model}`));
+  const commands: Command[] = [
+    {
+      name: 'list', aliases: ['all'], summary: `Every ticket, grouped by status. Also rewrites ${ctx.config.paths.board}.`,
+      options: [epic, status], examples: [`${t} list --status backlog`, `${t} --epic design`],
+    },
+    {
+      name: 'next', summary: 'The ticket to work on: in progress first, then the top ready one.',
+      options: [epic, { name: 'full', desc: 'Print the whole ticket.' }, json, field],
+      examples: [`${t} next --epic design`],
+    },
+    {
+      name: 'show', summary: 'One ticket.', positionals: [id],
+      options: [{ name: 'brief', desc: 'The short form.' }, json, field],
+      examples: [`${t} show ${prefix}141 --brief`, `${t} show ${prefix}141 --json --field verify`],
+    },
+    { name: 'usage', summary: 'Agent runs, time, tokens and cost by ticket and by agent/model.', options: [epic] },
+    {
+      name: 'note', summary: 'Add a dated line to a ticket’s notes.',
+      positionals: [id, { name: 'text', desc: 'The note.', rest: true }],
+      examples: [`${t} note ${prefix}141 "Chose source X: its terms allow it"`],
+    },
+    {
+      name: 'review', summary: 'What the owner must open and check, or add a file to that list.',
+      positionals: [id, { name: 'add', desc: '`add`, then a path and what to check.', values: ['add'], optional: true }, { name: 'path', values: 'file', optional: true }, { name: 'what', rest: true, optional: true }],
+      options: [{ name: 'open', desc: 'Open the files with the OS default app.' }],
+      examples: [`${t} review ${prefix}141 --open`, `${t} review ${prefix}141 add docs/x.md "Check the tone"`],
+    },
+    { name: 'approve', summary: 'Owner approves: ticks the ticket’s owner-approval criteria.', positionals: [id] },
+    {
+      name: 'changes', summary: 'Owner asks for changes: the next run gives them to the agent.',
+      positionals: [id, { name: 'text', desc: 'What to change.', rest: true }],
+    },
+    {
+      name: 'recommend', summary: 'Set the agent and model a run uses for a ticket.',
+      positionals: [id, { name: 'agent/model[/effort]', desc: 'For example claude/opus/high.', values: models }, { name: 'why', desc: 'One line of reasoning.', rest: true }],
+      examples: [`${t} recommend ${prefix}024 claude/opus/high "Profiling-heavy"`],
+    },
+    {
+      name: 'handoff', summary: `Pass a ticket branch to another agent, keeping its work. \`${ctx.commands.run} --handoff\` does this and continues the run.`,
+      positionals: [id, { name: 'agent[/model[/effort]]', desc: 'For example claude or claude/opus/high.', values: models }],
+      examples: [`${t} handoff ${prefix}157 claude`],
+    },
+    {
+      name: 'new', summary: 'Create a ticket.',
+      positionals: [
+        { name: 'type', values: types }, { name: 'priority', values: priorities },
+        { name: 'epic', desc: 'The epic name; quote it if it has spaces.' }, { name: 'title', rest: true },
+      ],
+      notes: ['Then fill in the ticket’s JSON and recommend an agent for it.'],
+      examples: [`${t} new feature P2 "Search" "Title here"`],
+    },
+    {
+      name: 'move', summary: 'Change a ticket’s status.',
+      positionals: [id, { name: 'status', values: statuses }, { name: 'version', desc: 'The release that finished it, when the status is done.', optional: true }],
+      examples: [`${t} move ${prefix}141 in-progress`, `${t} move ${prefix}141 done 2.0.44`],
+    },
+    runSpec(ctx),
+    {
+      name: 'verify', invoke: verify, summary: 'Run one focused check, keeping its full log on disk.',
+      positionals: [{ name: 'kind', values: Object.keys(ctx.config.verify.commands) }, { name: 'arguments', rest: true, optional: true }],
+    },
+    { name: 'ports', summary: 'Check that the ports in ports.probe are free.', positionals: [{ name: 'name', values: Object.keys(ctx.config.ports?.probe ?? {}), rest: true, optional: true }] },
+    { name: 'gate', summary: 'Run the gate alone, without a ticket.' },
+  ];
+  return {
+    run: t,
+    summary: 'The ticket board and queue runner.',
+    defaultCommand: 'list',
+    tickets: { dir: join(ctx.root, ctx.config.paths.tickets), prefix },
+    options: [epic, { name: 'status', arg: 'status', desc: 'Only tickets with this status.', values: statuses }, HELP_OPTION],
+    commands,
+    examples: [t, `${t} next`, `${t} show ${prefix}141 --brief`, `${t} move ${prefix}141 in-progress`],
+  };
+}
+
+/** The run command as a CLI of its own, for completion when it is not typed as `<tickets> run`. */
+export function runCli(ctx: Context): Cli {
+  const { positionals, options = [], summary } = runSpec(ctx);
+  return { run: ctx.commands.run, summary, commands: [], positionals, options: [...options, HELP_OPTION], tickets: factoryCli(ctx).tickets };
+}

@@ -1,0 +1,604 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "$ref": "#/$defs/__schema0"
+    },
+    "project": {
+      "$ref": "#/$defs/__schema2"
+    },
+    "paths": {
+      "$ref": "#/$defs/__schema5"
+    },
+    "tickets": {
+      "$ref": "#/$defs/__schema7"
+    },
+    "git": {
+      "$ref": "#/$defs/__schema9"
+    },
+    "version": {
+      "$ref": "#/$defs/__schema10"
+    },
+    "log": {
+      "$ref": "#/$defs/__schema11"
+    },
+    "install": {
+      "$ref": "#/$defs/__schema12"
+    },
+    "commands": {
+      "$ref": "#/$defs/__schema14"
+    },
+    "gate": {
+      "$ref": "#/$defs/__schema15"
+    },
+    "quickCheck": {
+      "$ref": "#/$defs/__schema16"
+    },
+    "verify": {
+      "$ref": "#/$defs/__schema17"
+    },
+    "ports": {
+      "$ref": "#/$defs/__schema19"
+    },
+    "designs": {
+      "$ref": "#/$defs/__schema21"
+    },
+    "agents": {
+      "$ref": "#/$defs/__schema22"
+    },
+    "release": {
+      "$ref": "#/$defs/__schema24"
+    },
+    "protected": {
+      "$ref": "#/$defs/__schema25"
+    },
+    "review": {
+      "$ref": "#/$defs/__schema26"
+    },
+    "plan": {
+      "$ref": "#/$defs/__schema27"
+    },
+    "prompt": {
+      "$ref": "#/$defs/__schema28"
+    }
+  },
+  "required": [
+    "project"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "__schema0": {
+      "$ref": "#/$defs/__schema1"
+    },
+    "__schema1": {
+      "type": "string",
+      "minLength": 1
+    },
+    "__schema2": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/__schema3"
+        },
+        "ticketPrefix": {
+          "$ref": "#/$defs/__schema4"
+        },
+        "ticketDigits": {
+          "default": 3,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        }
+      },
+      "required": [
+        "ticketPrefix"
+      ],
+      "additionalProperties": false
+    },
+    "__schema3": {
+      "type": "string",
+      "pattern": "^[^\\r\\n]+$"
+    },
+    "__schema4": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+    },
+    "__schema5": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "tickets": {
+          "default": "docs/tickets",
+          "$ref": "#/$defs/__schema6"
+        },
+        "board": {
+          "$ref": "#/$defs/__schema6"
+        },
+        "guide": {
+          "default": "AGENTS.md",
+          "$ref": "#/$defs/__schema6"
+        },
+        "log": {
+          "$ref": "#/$defs/__schema6"
+        },
+        "logArchive": {
+          "$ref": "#/$defs/__schema6"
+        },
+        "runs": {
+          "default": ".cache/ticket-runs",
+          "$ref": "#/$defs/__schema6"
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema6": {
+      "type": "string",
+      "pattern": "^(?![A-Za-z]:|\\/)(?!.*(?:^|\\/)\\.\\.?(?:\\/|$))[^\\\\\\r\\n/]+(?:\\/[^\\\\\\r\\n/]+)*$"
+    },
+    "__schema7": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "statuses": {
+          "default": {
+            "inProgress": {
+              "id": "in-progress",
+              "label": "In progress"
+            },
+            "ready": {
+              "id": "ready",
+              "label": "Ready"
+            },
+            "backlog": {
+              "id": "backlog",
+              "label": "Backlog"
+            },
+            "done": {
+              "id": "done",
+              "label": "Done"
+            },
+            "wontfix": {
+              "id": "wontfix",
+              "label": "Won't fix"
+            }
+          },
+          "type": "object",
+          "properties": {
+            "inProgress": {
+              "$ref": "#/$defs/__schema8"
+            },
+            "ready": {
+              "$ref": "#/$defs/__schema8"
+            },
+            "backlog": {
+              "$ref": "#/$defs/__schema8"
+            },
+            "done": {
+              "$ref": "#/$defs/__schema8"
+            },
+            "wontfix": {
+              "$ref": "#/$defs/__schema8"
+            }
+          },
+          "required": [
+            "inProgress",
+            "ready",
+            "backlog",
+            "done",
+            "wontfix"
+          ],
+          "additionalProperties": false
+        },
+        "types": {
+          "default": [
+            "feature",
+            "bug",
+            "chore"
+          ],
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema4"
+          }
+        },
+        "priorities": {
+          "default": [
+            "P1",
+            "P2",
+            "P3"
+          ],
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema4"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema8": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/__schema4"
+        },
+        "label": {
+          "$ref": "#/$defs/__schema3"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "__schema9": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "main": {
+          "default": "main",
+          "$ref": "#/$defs/__schema3"
+        },
+        "remote": {
+          "default": "origin",
+          "$ref": "#/$defs/__schema3"
+        },
+        "tag": {
+          "default": "v{version}",
+          "pattern": "^[^\\s]*\\{version\\}[^\\s]*$",
+          "$ref": "#/$defs/__schema1"
+        },
+        "mode": {
+          "default": "local",
+          "type": "string",
+          "enum": [
+            "local",
+            "merge",
+            "pr"
+          ]
+        },
+        "push": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema10": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "source": {
+          "default": "none",
+          "$ref": "#/$defs/__schema6"
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema11": {
+      "type": "object",
+      "properties": {
+        "keep": {
+          "default": 40,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "heading": {
+          "default": "Log",
+          "$ref": "#/$defs/__schema3"
+        },
+        "stateHeading": {
+          "default": "Current state",
+          "$ref": "#/$defs/__schema3"
+        },
+        "versionRow": {
+          "default": "Version",
+          "$ref": "#/$defs/__schema3"
+        },
+        "archiveHeading": {
+          "default": "Log archive",
+          "$ref": "#/$defs/__schema3"
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema12": {
+      "$ref": "#/$defs/__schema13"
+    },
+    "__schema13": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/__schema1"
+        }
+      ],
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "__schema14": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "tickets": {
+          "default": "factory",
+          "$ref": "#/$defs/__schema3"
+        },
+        "run": {
+          "default": "factory run",
+          "$ref": "#/$defs/__schema3"
+        },
+        "verify": {
+          "default": "factory verify",
+          "$ref": "#/$defs/__schema3"
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema15": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/__schema4"
+          },
+          "run": {
+            "$ref": "#/$defs/__schema13"
+          },
+          "report": {
+            "type": "string",
+            "enum": [
+              "vitest-json",
+              "junit",
+              "plain"
+            ]
+          },
+          "reportFile": {
+            "$ref": "#/$defs/__schema6"
+          },
+          "rerunTimeouts": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "__schema16": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/__schema4"
+          },
+          "run": {
+            "$ref": "#/$defs/__schema13"
+          }
+        },
+        "required": [
+          "name",
+          "run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "__schema17": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "logPrefix": {
+          "default": "factory-verify-",
+          "$ref": "#/$defs/__schema4"
+        },
+        "summaryPattern": {
+          "default": "^\\s*(?:Test Files\\b|Tests\\b|\\d+ passed\\b|Done:|Failed steps:|Open )",
+          "$ref": "#/$defs/__schema18"
+        },
+        "commands": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/__schema4"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "run": {
+                "$ref": "#/$defs/__schema13"
+              },
+              "failurePattern": {
+                "$ref": "#/$defs/__schema18"
+              }
+            },
+            "required": [
+              "run"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema18": {
+      "$ref": "#/$defs/__schema1"
+    },
+    "__schema19": {
+      "type": "object",
+      "properties": {
+        "reserved": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema20"
+          }
+        },
+        "probe": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/__schema4"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/__schema20"
+          }
+        },
+        "perRun": {
+          "type": "object",
+          "properties": {
+            "base": {
+              "$ref": "#/$defs/__schema20"
+            },
+            "size": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "base",
+            "size"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema20": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "__schema21": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "$ref": "#/$defs/__schema6"
+        },
+        "command": {
+          "$ref": "#/$defs/__schema3"
+        }
+      },
+      "required": [
+        "folder",
+        "command"
+      ],
+      "additionalProperties": false
+    },
+    "__schema22": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "default": {
+          "default": "claude",
+          "type": "string",
+          "enum": [
+            "codex",
+            "claude",
+            "agy"
+          ]
+        },
+        "codexClientName": {
+          "default": "factory_runner",
+          "$ref": "#/$defs/__schema1"
+        },
+        "claudeTools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema4"
+          }
+        },
+        "maxMinutes": {
+          "default": 45,
+          "$ref": "#/$defs/__schema23"
+        },
+        "idleMinutes": {
+          "default": 10,
+          "$ref": "#/$defs/__schema23"
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema23": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "__schema24": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "requireCriteria": {
+          "default": true,
+          "type": "boolean"
+        },
+        "when": {
+          "default": "in-run",
+          "type": "string",
+          "enum": [
+            "in-run",
+            "after-merge"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema25": {
+      "default": [
+        "factory.config.json"
+      ],
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/__schema1"
+      }
+    },
+    "__schema26": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "agent": {
+          "$ref": "#/$defs/__schema1"
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema27": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "approval": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema28": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema1"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

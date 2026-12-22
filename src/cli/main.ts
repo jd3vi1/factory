@@ -1,0 +1,101 @@
+/** Route one command line. */
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { findRoot, parseConfig } from '../config/load.ts';
+import { createContext, openProject, type Context } from '../context.ts';
+import { runGate } from '../gate/run.ts';
+import { ensureIgnored } from '../runner/ignore.ts';
+import { painter, useColor } from '../style.ts';
+import { probePorts } from '../verify/ports.ts';
+import { runVerify } from '../verify/verify.ts';
+import { findCommand, friendlyArgError, parseOptionsOf, unknownCommand, type Cli, type Command } from './help.ts';
+import { printCompletion, showHelp } from './output.ts';
+import { runCommand, type RunValues } from './run.ts';
+import { factoryCli } from './specs.ts';
+import { runTicketCommand, type TicketValues } from './tickets.ts';
+
+/** Help and completion work outside a project too, with the default settings. */
+function contextFor(cwd: string, env: NodeJS.ProcessEnv, needsProject: boolean): Context {
+  if (needsProject || findRoot(cwd)) return openProject(cwd, env);
+  return createContext(cwd, parseConfig({ project: { ticketPrefix: 'T' } }), env);
+}
+
+function gateCommand(ctx: Context): number {
+  if (!ctx.config.gate.length) throw new Error('"gate" is empty in factory.config.json. Add at least one step, e.g. { "name": "test", "run": ["npm", "test"] }.');
+  const runs = join(ctx.root, ctx.config.paths.runs);
+  ensureIgnored(ctx, runs);
+  const dir = join(runs, 'gate');
+  mkdirSync(dir, { recursive: true });
+  const result = runGate(ctx, join(dir, 'check.log'));
+  const p = painter(useColor());
+  if (result.ok) {
+    ctx.log(p.ok(`Gate passed in ${result.seconds}s.`));
+    return 0;
+  }
+  console.error(p.fail(`Gate failed at ${result.step} in ${result.seconds}s.`));
+  console.error(result.excerpt);
+  return 1;
+}
+
+/** Arguments a command cannot do without. */
+const required = (command: Command) => (command.positionals ?? []).filter((x) => !x.optional).length;
+
+async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
+  // Everything after `verify` belongs to the check, flags included.
+  if (argv[0] === 'verify') return runVerify(ctx, argv[1], argv.slice(2));
+
+  const all = parseOptionsOf(cli);
+  const [name] = parseArgs({ args: argv, options: all, allowPositionals: true, strict: false }).positionals;
+  if (name === 'help' || name === 'completion') {
+    const { positionals } = parseArgs({ args: argv, options: all, allowPositionals: true, strict: false });
+    if (name === 'help') showHelp(ctx, cli, positionals[1]);
+    else printCompletion(ctx, positionals[1]);
+    return 0;
+  }
+  const command = name === undefined ? undefined : findCommand(cli, name);
+  if (name !== undefined && !command) throw new Error(unknownCommand(cli, name));
+  // A bare `factory` takes the root options; a command takes its own.
+  const options: Record<string, { type: 'string' | 'boolean'; short?: string; default?: string | boolean }> =
+    parseOptionsOf({ ...cli, options: command ? [] : cli.options, commands: command ? [command] : [] });
+  options.help = { type: 'boolean', short: 'h' };
+  let parsed;
+  try {
+    parsed = parseArgs({ args: argv, options, allowPositionals: true });
+  } catch (error) {
+    throw new Error(friendlyArgError(command ? { ...cli, run: command.invoke ?? `${cli.run} ${command.name}` } : cli, error), { cause: error });
+  }
+  const { values, positionals } = parsed as { values: Record<string, string | boolean | undefined>; positionals: string[] };
+  const args = positionals.slice(1);
+  if (values.help) {
+    showHelp(ctx, cli, command?.name);
+    return 0;
+  }
+  if (command?.name === 'run') {
+    if (args[0] === 'help') showHelp(ctx, cli, 'run');
+    else if (args[0] === 'completion') printCompletion(ctx, args[1]);
+    else await runCommand(ctx, args, values as RunValues);
+    return 0;
+  }
+  if (command?.name === 'ports') return probePorts(ctx, args);
+  if (command?.name === 'gate') return gateCommand(ctx);
+  if (command && command.name !== 'show' && args.length < required(command)) {
+    console.error(painter(useColor()).fail(`Missing arguments for ${command.name}.`));
+    showHelp(ctx, cli, command.name);
+    return 1;
+  }
+  runTicketCommand(ctx, command?.name ?? 'list', args, values as TicketValues);
+  return 0;
+}
+
+export async function main(argv: string[], cwd: string = process.cwd(), env: NodeJS.ProcessEnv = process.env): Promise<number> {
+  try {
+    const words = argv[0] === 'run' ? argv.slice(1, 2) : argv.slice(0, 1);
+    const askingAboutCli = argv[0] !== 'verify' && (argv.includes('--help') || argv.includes('-h') || words[0] === 'help' || words[0] === 'completion');
+    const ctx = contextFor(cwd, env, !askingAboutCli);
+    return await route(ctx, factoryCli(ctx), argv);
+  } catch (error) {
+    console.error(painter(useColor()).fail((error as Error).message));
+    return 1;
+  }
+}
