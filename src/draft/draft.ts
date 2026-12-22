@@ -3,16 +3,15 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { Context } from '../context.ts';
 import { agentFor, getProvider } from '../providers/index.ts';
-import { estimateCost, type RunOutput } from '../providers/types.ts';
+import { withSnapshotWorktree } from '../git/snapshot.ts';
+import { estimateCost } from '../providers/types.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
-import { isAlive, readStatuses } from '../runner-status/status.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { isClosed } from '../tickets/queue.ts';
 import { TICKET_ADVICE, ticketWarnings } from '../tickets/quality.ts';
 import { vocabulary, type Recommended, type Ticket } from '../tickets/schema.ts';
 import { createTicket, loadTickets, readTicket, ticketPath, updateTicket } from '../tickets/store.ts';
 import { formatCost } from '../usage/usage.ts';
-import { snapshot, undoChanges } from './guard.ts';
 import { draftSchema, existingPaths, parseDraft, type Draft } from './shape.ts';
 
 export type DraftOptions = {
@@ -25,12 +24,6 @@ export type DraftOptions = {
   /** The draft to revise. */
   edit?: string;
 };
-
-function assertIdle(ctx: Context): void {
-  const running = readStatuses(join(ctx.root, ctx.config.paths.runs))
-    .find((run) => run.worktree === ctx.root && !['finished', 'stopped'].includes(run.phase) && isAlive(run.pid));
-  if (running) throw new Error(`${running.ticket} is running in this checkout. A draft puts back any file that changes while it works, so wait for the run to end, or draft from another worktree.`);
-}
 
 function prompt(ctx: Context, options: DraftOptions, tickets: Ticket[], current: Ticket | undefined): string {
   const { types, priorities } = vocabulary(ctx.config);
@@ -68,7 +61,6 @@ export async function draftTicket(ctx: Context, options: DraftOptions): Promise<
   if (!id || extra !== undefined) throw new Error('--agent takes <agent>[/<model>[/<effort>]], e.g. claude/sonnet.');
   getProvider(ctx.providers, id);
   const agent = agentFor({ providers: ctx.providers, defaultAgent: ctx.config.agents.default }, undefined, { provider: id, model: modelName, effort: effortName });
-  assertIdle(ctx);
 
   const runs = join(ctx.root, ctx.config.paths.runs);
   ensureIgnored(ctx, runs);
@@ -81,20 +73,13 @@ export async function draftTicket(ctx: Context, options: DraftOptions): Promise<
   const { maxMinutes, idleMinutes, codexClientName } = ctx.config.agents;
 
   ctx.log(`${current ? `Revising ${current.id}` : 'Drafting'} with ${agent.provider.name} (${agent.model.id}, ${agent.effort} effort)…`);
-  const before = snapshot(ctx);
   const started = Date.now();
-  let output: RunOutput;
-  try {
-    output = await agent.provider.run({
-      cwd: ctx.root, prompt: asked, model: agent.model, effort: agent.effort, schemaPath, tracePath,
-      timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools: ['Bash', 'Read'], codexClientName,
-      env: { ...ctx.env, FACTORY_RUN: '1' },
-    });
-  } finally {
-    const undone = undoChanges(ctx, before, join(dir, 'reverted'));
-    if (undone.moved) ctx.log(`Warning: the repository moved while the agent worked (${undone.moved}). Nothing was put back; check git log and git status.`);
-    if (undone.restored.length) ctx.log(`Warning: files changed while the agent was drafting, which it must not do. Put back: ${undone.restored.join(', ')}. The changed versions are in ${relative(ctx.root, undone.keptIn!)}.`);
-  }
+  // It works in a copy of the checkout, so nothing it writes can reach the person's files.
+  const output = await withSnapshotWorktree(ctx, (cwd) => agent.provider.run({
+    cwd, prompt: asked, model: agent.model, effort: agent.effort, schemaPath, tracePath,
+    timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools: ['Bash', 'Read'], codexClientName,
+    env: { ...ctx.env, FACTORY_RUN: '1' },
+  }));
 
   const cost = output.cost ?? estimateCost(output.tokens, agent.model.rates);
   const spent = cost ? ` It cost ${formatCost(cost.amount, cost.unit, cost.source === 'estimated')}.` : '';

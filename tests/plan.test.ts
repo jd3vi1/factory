@@ -21,7 +21,7 @@ describe.concurrent('plan approval', () => {
     const first = await r.cli(['run', '--once']);
     expect(first.status, first.out).toBe(0);
     expect(first.out).toContain('factory accept T-001');
-    expect(first.out).toContain('they were thrown away: sneaky.txt');
+    expect(first.out).toContain('thrown away with its copy: sneaky.txt');
     expect(r.exists('sneaky.txt')).toBe(false);
     expect((await r.cli(['show', id])).out).toContain('Change feature.txt');
     expect((await r.cli(['run', id])).out).toContain('No agent was run.');

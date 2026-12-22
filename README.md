@@ -52,7 +52,7 @@ Merging into main and pushing to it happen only when `git.mode` is `merge`. Set 
 | `factory next [--brief]` | The ticket to work on now |
 | `factory show <id> [--brief]` | One ticket |
 | `factory new` | Create a ticket |
-| `factory draft` | An agent proposes a ticket from one line; `--edit <id>` revises it. It changes no file of yours, and nothing runs a draft |
+| `factory draft` | An agent proposes a ticket from one line; `--edit <id>` revises it. The agent works in a throwaway copy of your checkout, and nothing runs a draft |
 | `factory accept` | Make a draft ready, or approve a plan |
 | `factory note` | Add a dated note |
 | `factory move` | Change a ticket's status |

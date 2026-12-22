@@ -1,98 +1,83 @@
 /**
  * A station that only reads (review, plan) gets its own agent session in a throwaway copy of the checkout, so
- * nothing it changes reaches the person's files. The copy is a detached worktree of a commit that holds the
- * working tree (untracked files included, ignored ones not) and moves no ref. Like a builder's run, it is on
- * the ticket as `Running` from launch, so a session that was stopped is still seen.
+ * nothing it changes reaches the person's files. Otherwise it is launched like a builder's run: held back on a
+ * full usage window, paid for from the budget, and on the ticket as `Running` from launch to the end.
  */
-import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import type { Context } from '../context.ts';
 import { hold, SESSION_ENV } from '../budget/session.ts';
-import { estimateCost, type RunOutput } from '../providers/types.ts';
+import { withSnapshotWorktree } from '../git/snapshot.ts';
 import type { Agent } from '../providers/index.ts';
-import type { AgentRun } from './attempt.ts';
-import { rememberLimits } from './limits.ts';
+import { estimateCost, type RunOutput } from '../providers/types.ts';
+import type { AgentAttempt } from '../usage/usage.ts';
+import { recordUsage, type AgentRun } from './attempt.ts';
+import { afterLimit, holdForLimit, rememberLimits } from './limits.ts';
 import { guardRecord, INTERRUPTED, RUNNING, writeRecord } from './record.ts';
 import { heartbeat, startStatus } from './status.ts';
 import { reload, type TicketRun } from './types.ts';
-import type { AgentAttempt } from '../usage/usage.ts';
 
-/** A commit of the working tree, made through a scratch index so the real one is untouched. */
-function commitWorkingTree(ctx: Context, scratch: string): string {
-  const index = join(scratch, 'index');
-  const real = resolve(ctx.root, ctx.git('rev-parse', '--git-path', 'index'));
-  if (existsSync(real)) copyFileSync(real, index);
-  const env = { ...ctx.env, GIT_INDEX_FILE: index };
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: ctx.root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  git('add', '-A');
-  return git('commit-tree', git('write-tree'), '-p', 'HEAD', '-m', 'factory: snapshot for a read-only session');
-}
+export type Station = { role: 'review' | 'plan'; prompt: string; schema: object };
 
 const refs = (ctx: Context) => ctx.git('for-each-ref', '--format=%(refname) %(objectname)');
 
-export type Aside = { attempt: AgentRun; /** What the session changed in its copy, all discarded. */ changed: string[] };
-
-/** Run one fresh session of `agent` on a copy of the checkout. Throws when it moved a branch or a tag. */
-export async function runAside(
-  ctx: Context, run: TicketRun, agent: Agent,
-  { prompt, schema, name, phase, role }: { prompt: string; schema: object; name: string; phase: string; role: 'review' | 'plan' },
-): Promise<Aside> {
+/** One session of `agent` in `cwd`. The caller settles its record with `recordUsage`. */
+async function session(ctx: Context, run: TicketRun, agent: Agent, cwd: string, { role, prompt, schema }: Station): Promise<AgentRun> {
   const { provider, model, effort } = agent;
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'factory-aside-')));
-  const dir = join(scratch, 'copy');
+  const ticket = reload(ctx, run.ticket)!;
+  const name = `${role}-${(ticket.agentUsage?.length ?? 0) + 1}`;
+  const schemaPath = join(run.files.logDir, `${name}.schema.json`);
+  writeFileSync(schemaPath, JSON.stringify(schema));
+  const tracePath = join(run.files.logDir, `${name}.jsonl`);
+  const { maxMinutes, idleMinutes, codexClientName, claude: claudeOptions } = ctx.config.agents;
+  const budget = hold(ctx, ticket.id, { provider: provider.id, model: model.id, effort });
+  startStatus(ctx, run, role);
+  const started = Date.now();
+  const launch = { started, promptBytes: Buffer.byteLength(prompt), trace: relative(ctx.root, tracePath), criteria: ticket.criteria.length };
+  const open: AgentAttempt = {
+    startedAt: new Date(started).toISOString(), provider: provider.id, agent: provider.name, model: model.id, effort, role,
+    outcome: RUNNING, seconds: 0, promptBytes: launch.promptBytes, criteria: launch.criteria, trace: launch.trace, tokens: null, cost: null, pid: process.pid,
+  };
+  writeRecord(ctx, ticket.file, open);
+  let sleptMs = 0;
+  const awake = (slept: number) => Math.max(0, Math.round((Date.now() - started) / 1000) - slept);
+  const stopped = (stopReason: 'interrupted' | 'cli-error') => writeRecord(ctx, ticket.file, {
+    ...open, pid: undefined, outcome: INTERRUPTED, stopReason, partial: true, seconds: awake(Math.round(sleptMs / 1000)),
+  });
+  const release = guardRecord(ctx, () => stopped('interrupted'));
+  const before = refs(ctx);
+  let output: RunOutput;
   try {
-    const schemaPath = join(run.files.logDir, `${name}.schema.json`);
-    writeFileSync(schemaPath, JSON.stringify(schema));
-    const tracePath = join(run.files.logDir, `${name}.jsonl`);
-    const commit = commitWorkingTree(ctx, scratch);
-    ctx.git('-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--quiet', '--detach', dir, commit);
-    const before = refs(ctx);
-    const { maxMinutes, idleMinutes, codexClientName, claude: claudeOptions } = ctx.config.agents;
-    const budget = hold(ctx, run.ticket.id, { provider: provider.id, model: model.id, effort });
-    const started = Date.now();
-    startStatus(ctx, run, phase);
-    const ticket = reload(ctx, run.ticket)!;
-    const launch = { started, promptBytes: Buffer.byteLength(prompt), trace: relative(ctx.root, tracePath), criteria: ticket.criteria.length };
-    const open: AgentAttempt = {
-      startedAt: new Date(started).toISOString(), provider: provider.id, agent: provider.name, model: model.id, effort, role,
-      outcome: RUNNING, seconds: 0, promptBytes: launch.promptBytes, criteria: launch.criteria, trace: launch.trace, tokens: null, cost: null, pid: process.pid,
-    };
-    writeRecord(ctx, ticket.file, open);
-    const stopped = (stopReason: 'interrupted' | 'cli-error') => writeRecord(ctx, ticket.file, {
-      ...open, pid: undefined, outcome: INTERRUPTED, stopReason, partial: true, seconds: Math.round((Date.now() - started) / 1000),
+    output = await provider.run({
+      cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000,
+      claudeTools: ['Bash', 'Read'], claudeOptions, codexClientName,
+      env: { ...ctx.env, FACTORY_RUN: '1', [SESSION_ENV]: undefined, FACTORY_UNATTENDED: undefined },
+      onHeartbeat: (beat) => { sleptMs = beat.sleptMs ?? sleptMs; heartbeat(run, beat.lastOutputAt); },
     });
-    const release = guardRecord(ctx, () => stopped('interrupted'));
-    let output: RunOutput;
-    try {
-      output = await provider.run({
-        cwd: dir, prompt, model, effort, schemaPath, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000,
-        claudeTools: ['Bash', 'Read'], claudeOptions, codexClientName,
-        env: { ...ctx.env, FACTORY_RUN: '1', [SESSION_ENV]: undefined, FACTORY_UNATTENDED: undefined },
-        onHeartbeat: ({ lastOutputAt }) => heartbeat(run, lastOutputAt),
-      });
-    } catch (error) {
-      stopped('cli-error');
-      throw error;
-    } finally {
-      release();
-    }
-    budget?.settle(output.cost ?? estimateCost(output.tokens, model.rates), output.launched);
-    rememberLimits(ctx, provider.id, output);
-    if (refs(ctx) !== before) {
-      stopped('cli-error');
-      throw new Error('the session moved a branch or a tag; check git log --all --oneline -5');
-    }
-    const inside = (...args: string[]) => ctx.git('-C', dir, ...args);
-    const changed = inside('status', '--porcelain', '--untracked-files=all').split('\n').filter(Boolean).map((line) => line.replace(/^\s*\S+\s+/, ''));
-    if (inside('rev-parse', 'HEAD') !== commit) changed.push('commits');
-    return {
-      changed,
-      attempt: { ...output, ...launch, elapsed: Math.max(0, Math.round((Date.now() - started) / 1000) - (output.sleptSeconds ?? 0)) },
-    };
+  } catch (error) {
+    stopped('cli-error');
+    throw error;
   } finally {
-    try { ctx.git('worktree', 'remove', '--force', dir); } catch { /* never added */ }
-    rmSync(scratch, { recursive: true, force: true });
+    release();
+  }
+  budget?.settle(output.cost ?? estimateCost(output.tokens, model.rates), output.launched);
+  rememberLimits(ctx, provider.id, output);
+  if (refs(ctx) !== before) {
+    stopped('cli-error');
+    throw new Error('the session moved a branch or a tag; check git log --all --oneline -5');
+  }
+  return { ...output, ...launch, elapsed: awake(output.sleptSeconds ?? 0) };
+}
+
+/** Run a station on a copy of the checkout, waiting out or stopping on a usage limit like a build does. */
+export async function runAside(ctx: Context, run: TicketRun, agent: Agent, station: Station): Promise<AgentRun> {
+  // The limits and the waiting are the station's agent's, not the builder's.
+  const own: TicketRun = { ...run, agent: { ...run.agent, ...agent } };
+  for (let waits = 0; ; ) {
+    waits = await holdForLimit(ctx, own, waits);
+    const attempt = await withSnapshotWorktree(ctx, (cwd) => session(ctx, own, agent, cwd, station));
+    if (!attempt.limit) return attempt;
+    recordUsage(ctx, run, reload(ctx, run.ticket)!, station.role === 'review' ? 'Review failed' : 'Plan failed', attempt, {}, { agent: own.agent, role: station.role });
+    waits = await afterLimit(ctx, own, attempt.limit, waits);
   }
 }

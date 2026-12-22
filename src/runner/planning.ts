@@ -23,10 +23,7 @@ export async function planTicket(ctx: Context, run: TicketRun): Promise<never> {
   const ticket = reload(ctx, run.ticket)!;
   const { agent } = run;
   ctx.log(`\n${p.bold(`Planning ${ticket.id}`)} ${p.dim(`(${agent.provider.name}, ${agent.model.id}, ${agent.effort} effort)`)}`);
-  const { attempt, changed } = await runAside(ctx, run, agent, {
-    prompt: planPrompt(ctx, ticket), schema: RESULT_SCHEMA, name: `plan-${(ticket.agentUsage?.length ?? 0) + 1}`, phase: 'planning', role: 'plan',
-  });
-  if (changed.length) ctx.log(p.fail(`The planning run changed files; they were thrown away: ${changed.join(', ')}.`));
+  const attempt = await runAside(ctx, run, agent, { role: 'plan', prompt: planPrompt(ctx, ticket), schema: RESULT_SCHEMA });
   const result = attempt.failure ? undefined : attempt.result;
   const plan = result?.status === 'ready' ? result.handoff.trim() : '';
   const question = result?.status === 'blocked' ? result.question : undefined;

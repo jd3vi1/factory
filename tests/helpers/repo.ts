@@ -137,7 +137,7 @@ export function tempRepo({ config = {}, remote = true, files = {} }: RepoOptions
       return id;
     },
     readTicket(id: string, at = dir) {
-      return JSON.parse(read(`docs/tickets/${id}-sample.json`, at)) as { question?: string; answer?: string; status: string; version?: string; agentUsage?: { outcome: string }[]; notes?: { text: string }[] };
+      return JSON.parse(read(`docs/tickets/${id}-sample.json`, at)) as { question?: string; answer?: string; status: string; version?: string; agentUsage?: { outcome: string; stopReason?: string }[]; notes?: { text: string }[] };
     },
     /** What the stub does, ticket by ticket, one step a run. */
     plan(plan: Record<string, Step[]>) {

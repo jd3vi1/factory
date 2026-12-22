@@ -53,7 +53,7 @@ After a failed quick check, gate or incomplete release, the runner continues the
 
 ## Review
 
-`review: { "enabled": true, "agent": "claude/opus", "maxRounds": 1 }`, off by default. After the gate passes, a fresh session of that agent reads the ticket, the diff against main, the gate's result and the list of changed images, never the builder's handoff, and approves or asks for changes. It works in a temporary copy of the checkout, so nothing it changes is kept; what it tried to change is reported. Changes go back to the builder and pass the quick check and gate again; after `maxRounds` the ticket goes to `needs-human` with the notes. A review that does not run stops the release. Reviews are recorded with role `review`, so `usage` shows their cost apart and first-pass figures leave them out.
+`review: { "enabled": true, "agent": "claude/opus", "maxRounds": 1 }`, off by default. After the gate passes, a fresh session of that agent reads the ticket, the diff against main, the gate's result and the list of changed images, never the builder's handoff, and approves or asks for changes. It works in a temporary copy of the checkout, so nothing it changes is kept; what it tried to change is reported. Changes go back to the builder and pass the quick check and gate again; after `maxRounds` the ticket goes to `needs-human` with the notes. A review that does not run stops the release. It counts against the budget, waits or stops on a usage limit and is on the ticket from launch, like a build attempt. Reviews are recorded with role `review`, so `usage` shows their cost apart and first-pass figures leave them out.
 
 ## Plan approval
 

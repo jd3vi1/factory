@@ -12,11 +12,12 @@ import { painter, useColor } from '../style.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { moveTicket } from '../tickets/store.ts';
-import { runAside, type Aside } from './aside.ts';
-import { recordUsage } from './attempt.ts';
+import { runAside } from './aside.ts';
+import { recordUsage, type AgentRun } from './attempt.ts';
 import { agentSettings } from './branch.ts';
 import { parseHandoff } from './handoff.ts';
 import { askHuman } from './human.ts';
+import { LimitError } from './limits.ts';
 import { reload, type TicketRun } from './types.ts';
 
 export const DEFAULT_REVIEWER = 'claude/opus';
@@ -76,18 +77,21 @@ export async function reviewWork(ctx: Context, run: TicketRun, gate: string, rou
   };
 
   let reviewer: Agent;
-  let reviewed: Aside;
+  let attempt: AgentRun;
   try {
     reviewer = reviewerFor(ctx);
     ctx.log(`\n${p.bold(`Reviewing ${ticket.id}`)} ${p.dim(`(${reviewer.provider.name}, ${reviewer.model.id}, ${reviewer.effort} effort)`)}`);
-    reviewed = await runAside(ctx, run, reviewer, {
-      prompt: reviewPrompt(ctx, run, ticket, gate), schema: REVIEW_SCHEMA, name: `review-${(ticket.agentUsage?.length ?? 0) + 1}`, phase: 'review', role: 'review',
+    attempt = await runAside(ctx, run, reviewer, {
+      role: 'review', prompt: reviewPrompt(ctx, run, ticket, gate), schema: REVIEW_SCHEMA,
     });
   } catch (error) {
+    // A queue sets a ticket stopped by a limit aside and goes on; keep the error's type for it.
+    if (error instanceof LimitError) {
+      reopen();
+      throw error;
+    }
     return fail((error as Error).message, error);
   }
-  const { attempt, changed } = reviewed;
-  if (changed.length) ctx.log(p.fail(`The reviewer changed files although it is read-only; its changes were thrown away: ${changed.join(', ')}.`));
   const verdict = attempt.failure ? undefined : attempt.result?.status;
   const notes = attempt.result?.handoff.trim() ?? '';
   const outcome = verdict === 'approve' ? 'Approved' : verdict === 'changes' ? 'Changes requested' : 'Review failed';

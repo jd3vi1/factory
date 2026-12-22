@@ -41,7 +41,7 @@ describe.concurrent('review', () => {
     r.plan({ [id]: [{ write: { 'feature.txt': 'mine' } }], [`${id}:review`]: [{ write: { 'feature.txt': 'theirs', 'extra.txt': 'x' } }] });
     const run = await r.cli(['run', '--once']);
     expect(run.status, run.out).toBe(0);
-    expect(run.out).toContain('its changes were thrown away');
+    expect(run.out).toContain('they were thrown away with its copy');
     expect(run.out).toContain('extra.txt');
     expect(r.git('show', 'main:feature.txt')).toBe('mine');
     expect(r.exists('extra.txt')).toBe(false);
@@ -73,6 +73,30 @@ describe.concurrent('review', () => {
     const again = await r.cli(['run', '--once']);
     expect(again.status, again.out).toBe(0);
     expect(outcomes(r)).toEqual(['Check passed', 'Review failed', 'Approved']);
+  });
+
+  it('holds a review back while the account is out of usage, and takes it from the budget', async () => {
+    const r = make({ config: { budget: { perTicket: 3, assume: 2 } } });
+    const id = r.ticket(1);
+    r.plan({ [id]: [{ write: { 'feature.txt': 'x' } }] });
+    const run = await r.cli(['run', '--once']);
+    expect(run.status, run.out).toBe(1);
+    expect(run.out).toContain('did not happen');
+    expect(run.out).toContain('per-ticket budget');
+    expect(r.git('log', '--oneline', 'main')).not.toContain('1.0.1');
+  });
+
+  it('waits out or stops on a usage limit like a build does', async () => {
+    const r = make();
+    const id = r.ticket(1);
+    r.plan({ [id]: [{ write: { 'feature.txt': 'x' } }], [`${id}:review`]: [{ limit: { resetsInSeconds: 3600 } }] });
+    const run = await r.cli(['run', '--once']);
+    expect(run.status, run.out).toBe(1);
+    expect(run.out).toContain('is out of usage');
+    expect(r.readTicket(id).agentUsage?.map(({ outcome, stopReason }) => [outcome, stopReason])).toEqual([['Check passed', 'passed'], ['Review failed', 'usage-limit']]);
+    const again = await r.cli(['run', '--once']);
+    expect(again.out).toContain('limit is at 100%');
+    expect(r.git('log', '--oneline', 'main')).not.toContain('1.0.1');
   });
 
   it('is off by default', async () => {
