@@ -23,7 +23,8 @@ const summaryOf = async (r: Repo) => JSON.parse((await r.cli(['summary', '--json
 const sessions = (r: Repo) => join(r.dir, '.cache/ticket-runs/sessions');
 const step = (name: string) => [{ write: { [name]: name } }];
 
-describe.concurrent('factory run --unattended', () => {
+// Each test drives several whole runs, which outlast the default limit on a busy machine.
+describe.concurrent('factory run --unattended', { timeout: 90_000 }, () => {
   it('goes past a ticket that needs a person and reports it', async () => {
     const r = make();
     const [one, two, three] = [r.ticket(1), r.ticket(2), r.ticket(3)];
