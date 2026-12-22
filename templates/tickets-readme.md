@@ -1,0 +1,73 @@
+<!-- factory:start v1 -->
+# Tickets
+
+Every feature, bug and chore is one JSON file in this folder, named `{{prefix}}-<number>-<slug>.json`. `BOARD.md` is generated from them: edit the tickets, not the board. Text outside the factory markers in this file is yours; `factory upgrade` rewrites the rest.
+
+## A ticket
+
+```json
+{
+  "id": "{{prefix}}-002",
+  "title": "Export a report as CSV",
+  "type": "feature",
+  "status": "ready",
+  "priority": "P2",
+  "epic": "Reporting",
+  "created": "2026-01-15",
+  "what": "People need the report in a spreadsheet. Add a CSV export beside the existing view.",
+  "startHere": ["src/report.ts"],
+  "criteria": [{ "checked": false, "text": "Exported rows match the rows on screen." }],
+  "verify": ["Run the report tests."],
+  "recommended": { "agent": "claude", "model": "sonnet", "effort": "medium", "why": "Small change with a clear check." }
+}
+```
+
+| Field | Holds |
+|---|---|
+| `what` | The change wanted and why |
+| `criteria` | What must be true for the ticket to be done. A run releases only when all are ticked |
+| `startHere` | A few paths or symbols, so the agent doesn't have to search for them |
+| `verify` | Focused commands or manual checks |
+| `scope` | Limits: what not to touch |
+| `dependsOn` | Ids of tickets that must close first. The queue skips this one until then |
+| `recommended` | The agent, model and effort to run it with, and why. Every open ticket has one |
+| `notes` | Dated decisions and handoffs |
+
+`type` is `feature`, `bug` or `chore`. `priority` is `P1` to `P3`. `status` is `backlog`, `ready`, `in-progress`, `done` or `wontfix`.
+
+A good ticket can be read cold: one outcome, criteria someone could check, and enough pointers to start without asking.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `{{tickets}}` | Show the board and rewrite `BOARD.md` |
+| `{{tickets}} next` | The ticket to work on now |
+| `{{tickets}} show <id> --brief` | One ticket, short form |
+| `{{tickets}} new <type> <priority> "<epic>" "<title>"` | Create a ticket |
+| `{{tickets}} recommend <id> <agent>/<model>[/<effort>] "<why>"` | Set who should run it |
+| `{{tickets}} note <id> "<text>"` | Add a dated note |
+| `{{tickets}} move <id> <status> [version]` | Change status |
+| `{{run}} --once` | Give the next ticket to an agent |
+| `{{verify}} <kind> <files>` | A focused check, with a short result and a full log |
+
+## Choosing an agent
+
+| Work | Start with |
+|---|---|
+| Investigation, profiling, data correctness, or a change across several systems | The strongest model you have, `high` effort |
+| A feature or fix with a clear check, in a pattern already set | A mid-sized model, `medium` effort |
+| Small mechanical changes | The cheapest model that has passed similar tickets |
+
+Revise the choice when a run shows otherwise.
+
+## For agents
+
+- Answer "what's next?" from the board, not from memory.
+- Read a ticket with `show` before working on it, and work to its criteria.
+- Record decisions and scope changes that matter later with `note`.
+- Tick a criterion only after verifying it.
+- Found something outside the ticket? File a new one (`ready` if clear and needed soon, else `backlog`) and say its id. If it blocks another ticket, set `dependsOn`.
+- Won't do it: `{{tickets}} move <id> wontfix`, with the reason in a note.
+- After editing a ticket file by hand, run `{{tickets}}` so the board is current.
+<!-- factory:end -->
