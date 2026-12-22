@@ -2,6 +2,11 @@ import type { TestFailure } from './reporters/types.ts';
 
 export type { TestFailure };
 
-export type GateResult =
-  | { ok: true; seconds: number; flaky: TestFailure[] }
-  | { ok: false; seconds: number; step: string; command: string; failures: TestFailure[]; excerpt: string };
+export type StepTime = { name: string; seconds: number };
+
+/** `seconds` are awake seconds; the time slept is apart. */
+type Timing = { seconds: number; steps: StepTime[]; sleptSeconds?: number };
+
+export type GateResult = Timing & (
+  | { ok: true; flaky: TestFailure[] }
+  | { ok: false; step: string; command: string; failures: TestFailure[]; excerpt: string });

@@ -106,7 +106,7 @@ export const claude: Provider = {
     let first: LimitSnapshot | undefined;
     let last: LimitSnapshot | undefined;
     let outcome: ReturnType<typeof readClaudeResult> | undefined;
-    const { launched, failure } = await runJsonLines('claude', [
+    const { launched, failure, sleptSeconds } = await runJsonLines('claude', [
       '-p', prompt, '--output-format', 'stream-json', '--verbose',
       '--model', model.id, '--effort', effort,
       '--permission-mode', 'auto', '--no-session-persistence',
@@ -129,6 +129,7 @@ export const claude: Provider = {
     }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
     return {
       launched,
+      sleptSeconds,
       failure: failure ?? outcome?.failure,
       result: outcome?.result,
       tokens: outcome?.tokens ?? null,

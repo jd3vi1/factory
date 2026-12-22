@@ -41,7 +41,7 @@ export const agy: Provider = {
     let tokens: RunOutput['tokens'] = null;
     let result: RunOutput['result'];
     let reportedFailure: string | undefined;
-    const { launched, failure } = await runJsonLines('agy', [
+    const { launched, failure, sleptSeconds } = await runJsonLines('agy', [
       '--no-server', '--sandbox', '--mode', 'auto', '--disable-slash-commands',
       '--model', model.id, '--effort', effort, '--json-schema', schemaPath,
       '--output-format', 'stream-json', '--print', prompt,
@@ -61,6 +61,6 @@ export const agy: Provider = {
       if (final.status === 'SUCCESS') result = parseResult(final.structured_output) ?? parseResult(final.response);
       else reportedFailure = final.error || `Antigravity finished with status ${final.status}`;
     }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
-    return { launched, failure: /^(timed out|stalled)/.test(failure ?? '') ? failure : reportedFailure ?? failure, result, tokens, commands };
+    return { launched, failure: /^(timed out|stalled)/.test(failure ?? '') ? failure : reportedFailure ?? failure, result, tokens, commands, sleptSeconds };
   },
 };

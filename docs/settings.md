@@ -20,6 +20,7 @@
 | `designs` | none | `{ folder, command }`: skip a ticket whose design export is missing |
 | `agents.default`, `maxMinutes`, `idleMinutes` | `claude`, `45`, `10` | Which agent, and when to stop one |
 | `agents.claudeTools`, `codexClientName` | a lean tool set, `factory_runner` | |
+| `runner.keepAwake` | `true` | Hold a wake lock while `factory run` works (`caffeinate` on macOS, `systemd-inhibit` on Linux, nothing elsewhere). Closing the lid still sleeps the machine; time slept is left out of the time limits and durations |
 | `release.requireCriteria` | `true` | Refuse to release with an unchecked criterion |
 | `prompt.rules` | built in | Paragraphs that open every prompt. `{ticketId}`, `{guide}`, `{version}`, `{logPath}`, `{reservedPorts}`, `{tickets}`, `{run}`, `{verify}` and `{port:<name>}` are filled in |
 

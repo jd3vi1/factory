@@ -36,6 +36,7 @@ export type LaunchOptions = {
   env?: NodeJS.ProcessEnv;
   /** Called every half minute while it runs, with when it last printed. */
   onHeartbeat?: (beat: Heartbeat) => void;
+  now?: () => number;
 };
 
 const after = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);
@@ -49,8 +50,8 @@ export async function runJsonLines(
   args: string[],
   cwd: string,
   onEvent: (event: Record<string, unknown>) => void,
-  { trace, maxMs, idleMs, env = process.env, onHeartbeat }: LaunchOptions = {},
-): Promise<{ launched: boolean; failure?: string }> {
+  { trace, maxMs, idleMs, env = process.env, onHeartbeat, now }: LaunchOptions = {},
+): Promise<{ launched: boolean; failure?: string; sleptSeconds?: number }> {
   const found = resolveCommand(command, env);
   if (!found) return { launched: false, failure: `${command} CLI not found (ENOENT). Install it, put it on the PATH, or set ${command.toUpperCase()}_BIN=/path/to/${command}` };
   if (!existsSync(cwd)) return { launched: false, failure: `working directory ${cwd} is missing (ENOENT)` };
@@ -60,7 +61,7 @@ export async function runJsonLines(
   const child = spawn(found, args, { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const { pid } = child;
   const watched = watchProcess(child, {
-    maxMs, idleMs, onHeartbeat, killGraceMs: KILL_GRACE_MS,
+    maxMs, idleMs, onHeartbeat, now, killGraceMs: KILL_GRACE_MS,
     isBusy: () => (pid === undefined ? false : hasActiveChild(pid)),
   });
   child.stderr.on('data', (chunk: Buffer) => { process.stderr.write(chunk); });
@@ -77,12 +78,12 @@ export async function runJsonLines(
     }
     if (typeof event === 'object' && event !== null) onEvent(event as Record<string, unknown>);
   });
-  const { reason, code, signal, error } = await watched;
+  const { reason, code, signal, error, sleptMs } = await watched;
   await drained;
   if (traceFd !== undefined) closeSync(traceFd);
   if (error) return { launched: false, failure: (error as NodeJS.ErrnoException).code ?? error.message };
   const failure = reason === 'max' ? `timed out after ${after(maxMs!)}`
     : reason === 'idle' ? `stalled: no output for ${after(idleMs!)}`
       : code === 0 ? undefined : signal ?? `exit ${code}`;
-  return { launched: true, failure };
+  return { launched: true, failure, ...(sleptMs >= 1000 ? { sleptSeconds: Math.round(sleptMs / 1000) } : {}) };
 }

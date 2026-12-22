@@ -43,7 +43,7 @@ export type RunRequest = {
   idleMs?: number;
   /** The environment the CLI gets. */
   env?: NodeJS.ProcessEnv;
-  onHeartbeat?: (beat: { lastOutputAt: number }) => void;
+  onHeartbeat?: (beat: { lastOutputAt: number; sleptMs?: number }) => void;
   /** Claude Code's built-in tools; undefined keeps the adapter's lean set. */
   claudeTools?: readonly string[];
   /** The name the Codex adapter gives Codex's app server. */
@@ -54,6 +54,8 @@ export type RunOutput = {
   launched: boolean;
   failure?: string;
   result?: AgentResult;
+  /** Time the computer slept while the CLI ran. */
+  sleptSeconds?: number;
   tokens: Tokens | null;
   /** Cost the CLI reported itself. Left out when the runner should estimate from rates. */
   cost?: Cost;

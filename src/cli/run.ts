@@ -8,6 +8,7 @@ import { parseHandoff } from '../runner/handoff.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
 import { assertRunnable, ignoredSettings } from '../runner/preflight.ts';
 import { createReloader } from '../runner/reload.ts';
+import { keepAwake } from '../runner/sleep.ts';
 import { runQueue } from '../runner/run.ts';
 import { painter, useColor } from '../style.ts';
 import { isClosed } from '../tickets/queue.ts';
@@ -44,10 +45,27 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
   }
 
   assertRunnable(ctx);
+  // A batch's inner runs are covered by the lock the outer one holds.
+  const awake = ctx.config.runner.keepAwake && !inWorktree ? keepAwake({ env: ctx.env }) : undefined;
+  if (awake) ctx.log(p.dim('Keeping the computer awake while this runs. Closing the lid still puts it to sleep.'));
+  try {
+    await runChosen(ctx, { list, ids, epic, rerun, retries, handoff, choice, once: values.once ?? false, worktree: values.worktree, inWorktree });
+  } finally {
+    awake?.release();
+  }
+}
+
+type Chosen = {
+  list?: string; ids: (string | undefined)[]; epic?: string; rerun: boolean; retries: number; handoff?: ReturnType<typeof parseHandoff>;
+  choice: { provider?: string; model?: string; effort?: string }; once: boolean; worktree?: boolean; inWorktree: boolean;
+};
+
+async function runChosen(ctx: Context, { list, ids, epic, rerun, retries, handoff, choice, once, worktree, inWorktree }: Chosen): Promise<void> {
+  const p = painter(useColor());
   for (const line of ignoredSettings(ctx)) ctx.log(p.warn(line));
   ensureIgnored(ctx, join(ctx.root, ctx.config.paths.runs));
 
-  if (values.worktree) {
+  if (worktree) {
     const batch = list === undefined ? batchForEpic(ctx, epic!) : ids.map((id) => readTicket(ctx, id).id);
     if (!batch.length) ctx.log('No matching tickets in progress, ready, or in the backlog.');
     const problem = runInWorktree(ctx, batch, { choice, retries, rerun });
@@ -64,7 +82,7 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
       ctx.log(p.dim(`Ticket ${ticket.id} (${index + 1} of ${ids.length}).`));
     }
     try {
-      await runQueue(ctx, { epic, rerun, retries, handoff, choice, ticketId, once: (values.once ?? false) || ticketId !== undefined }, session);
+      await runQueue(ctx, { epic, rerun, retries, handoff, choice, ticketId, once: once || ticketId !== undefined }, session);
     } catch (error) {
       // One stuck ticket should not waste the rest of the list; a CLI that will not start would fail them all.
       if (error instanceof NothingToRun && ids.length > 1) { ctx.log(p.dim(error.message.replace('; there is nothing to run.', '; skipped.'))); continue; }

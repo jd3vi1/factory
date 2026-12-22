@@ -119,7 +119,7 @@ export const codex: Provider = {
     const before = await readCodexLimits(cwd, codexClientName);
     let tokens: Tokens | null = null;
     let result;
-    const { launched, failure } = await runJsonLines('codex', [
+    const { launched, failure, sleptSeconds } = await runJsonLines('codex', [
       'exec', '--approve-for-me', '--ephemeral', '--json',
       '--model', model.id, '-c', `model_reasoning_effort="${effort}"`,
       '-c', 'service_tier="default"',
@@ -139,6 +139,6 @@ export const codex: Provider = {
       }
     }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
     const after = launched ? await readCodexLimits(cwd, codexClientName) : undefined;
-    return { launched, failure, result, tokens, commands, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
+    return { launched, failure, sleptSeconds, result, tokens, commands, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
   },
 };

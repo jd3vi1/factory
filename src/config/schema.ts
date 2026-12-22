@@ -100,6 +100,10 @@ export const configSchema = z.strictObject({
     maxMinutes: minutes.default(DEFAULT_MAX_MINUTES),
     idleMinutes: minutes.default(DEFAULT_IDLE_MINUTES),
   }).prefault({}),
+  runner: z.strictObject({
+    /** Hold a wake lock while `factory run` works, so an idle computer does not sleep mid-run. */
+    keepAwake: z.boolean().default(true),
+  }).prefault({}),
   release: z.strictObject({
     requireCriteria: z.boolean().default(true),
     when: z.enum(['in-run', 'after-merge']).default('in-run'),

@@ -47,20 +47,23 @@
     "agents": {
       "$ref": "#/$defs/__schema22"
     },
-    "release": {
+    "runner": {
       "$ref": "#/$defs/__schema24"
     },
-    "protected": {
+    "release": {
       "$ref": "#/$defs/__schema25"
     },
-    "review": {
+    "protected": {
       "$ref": "#/$defs/__schema26"
     },
-    "plan": {
+    "review": {
       "$ref": "#/$defs/__schema27"
     },
-    "prompt": {
+    "plan": {
       "$ref": "#/$defs/__schema28"
+    },
+    "prompt": {
+      "$ref": "#/$defs/__schema29"
     }
   },
   "required": [
@@ -538,6 +541,17 @@
       "default": {},
       "type": "object",
       "properties": {
+        "keepAwake": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema25": {
+      "default": {},
+      "type": "object",
+      "properties": {
         "requireCriteria": {
           "default": true,
           "type": "boolean"
@@ -553,7 +567,7 @@
       },
       "additionalProperties": false
     },
-    "__schema25": {
+    "__schema26": {
       "default": [
         "factory.config.json"
       ],
@@ -562,7 +576,7 @@
         "$ref": "#/$defs/__schema1"
       }
     },
-    "__schema26": {
+    "__schema27": {
       "default": {},
       "type": "object",
       "properties": {
@@ -576,7 +590,7 @@
       },
       "additionalProperties": false
     },
-    "__schema27": {
+    "__schema28": {
       "default": {},
       "type": "object",
       "properties": {
@@ -587,7 +601,7 @@
       },
       "additionalProperties": false
     },
-    "__schema28": {
+    "__schema29": {
       "default": {},
       "type": "object",
       "properties": {
