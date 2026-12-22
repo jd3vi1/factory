@@ -52,6 +52,8 @@ Merging into main and pushing to it happen only when `git.mode` is `merge`. Set 
 | `factory next [--brief]` | The ticket to work on now |
 | `factory show <id> [--brief]` | One ticket |
 | `factory new` | Create a ticket |
+| `factory draft` | An agent proposes a ticket from one line; `--edit <id>` revises it. It changes no file of yours, and nothing runs a draft |
+| `factory accept` | Make a draft ready |
 | `factory note` | Add a dated note |
 | `factory move` | Change a ticket's status |
 | `factory recommend` | Set the agent and model for a ticket |
@@ -60,7 +62,9 @@ Merging into main and pushing to it happen only when `git.mode` is `merge`. Set 
 | `factory approve` | Tick the owner-approval criteria |
 | `factory changes` | Ask for changes; the next run passes them on |
 | `factory handoff` | Pass a ticket branch to another agent |
-| `factory run` | Run the queue. `--wait` waits out an agent's usage limit |
+| `factory run` | Run the queue. `--budget <amount>` stops before a ticket it cannot cover; `--unattended` asks nothing and writes a summary; `--wait` waits out an agent's usage limit |
+| `factory summary` | What the last unattended run did |
+| `factory verify-main` | Run the slow `afterRelease` checks on main |
 | `factory verify` | One focused check, with its full log kept |
 | `factory ports` | Check that probe ports are free |
 | `factory gate` | Run the gate alone |
@@ -89,5 +93,6 @@ Claude Code plugin:
 - [Installing and undoing](docs/install.md)
 - [For agents](docs/agents.md)
 - [Settings](docs/settings.md)
+- [Unattended runs, budgets and checks on main](docs/unattended.md)
 - [Ticket format](templates/tickets-readme.md)
 - [Architecture](docs/architecture.md)

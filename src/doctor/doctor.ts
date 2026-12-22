@@ -10,6 +10,7 @@ import { settingsFrom, type Settings } from '../init/settings.ts';
 import { findExecutable, readText, type Exec } from '../init/system.ts';
 import { guideBlock } from '../init/templates.ts';
 import { managedFiles, upgrade } from '../init/upgrade.ts';
+import { ticketWarnings } from '../tickets/quality.ts';
 
 export type Check = { id: string; ok: boolean; level: 'error' | 'warning'; message: string; fix?: string };
 
@@ -21,6 +22,7 @@ export type DoctorTicket = {
   /** File name inside the tickets folder. */
   file: string;
   dependsOn?: string[];
+  criteria?: { text: string }[];
   recommended?: { agent: string };
 };
 
@@ -121,6 +123,9 @@ export function doctor<C extends DoctorConfig, T extends DoctorTicket>(
     const unrecommended = open.filter((ticket) => !ticket.recommended).map((ticket) => ticket.id);
     add('recommendations', 'error', unrecommended.length ? `Open tickets with no recommended agent: ${unrecommended.join(', ')}` : undefined,
       'Every open ticket has a recommendation', `${run} recommend <id> <agent>/<model>[/<effort>] "<why>"`);
+
+    const weak = open.flatMap((ticket) => (ticket.criteria ? ticketWarnings({ criteria: ticket.criteria }).map((warning) => `${ticket.id} has ${warning}`) : []));
+    add('quality', 'warning', weak.length ? weak.join('; ') : undefined, 'Open tickets can be checked', 'Split the ticket, or write criteria a reader can check');
 
     const problems = dependencyProblems(tickets);
     add('depends', 'error', problems.length ? problems.join('; ') : undefined, 'Dependencies exist and have no cycle', 'Edit dependsOn in the tickets named');

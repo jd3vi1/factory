@@ -36,6 +36,10 @@ One line a check: `✔` passed, `✖` failed, `!` warned, and a failure or warni
 
 An error means the queue should not run unattended, and `factory doctor` exits with status 1. A warning (a missing agent CLI, an ignore line, a leftover worktree) does not. `factory doctor --fix` regenerates the board and repairs the managed blocks and `.gitignore`. Fix the rest as the message says, then run it again. If a fix means changing a setting that decides what gets released (`gate`, `git.mode`, `protected`), ask first. `--json` prints a list of `{ id, ok, level, message, fix }`.
 
+## Propose a ticket
+
+`factory draft "<one line>"` has an agent read the repository and write the ticket as a draft. Nothing runs a draft. Show it to the person; `factory accept` is theirs to say.
+
 ## Pick and finish a ticket
 
 1. `factory next`, or `factory show <id> --brief`.

@@ -48,7 +48,7 @@ export function ticketContext(ctx: Context, ticket: Ticket): string {
 }
 
 function summary(ticket: Ticket): string {
-  return [ticket.type, ticket.priority, ticket.status, ticket.epic, ticket.version].filter(Boolean).join(', ');
+  return [ticket.type, ticket.priority, ticket.status, ticket.draft && 'draft', ticket.epic, ticket.version].filter(Boolean).join(', ');
 }
 
 export function brief(ctx: Context, ticket: Ticket): string {
@@ -123,5 +123,6 @@ export function renderTicket(ticket: Ticket): string {
     block('## Recommended', ticket.recommended ? formatRecommended(ticket.recommended) : ''),
     block('## Notes', (ticket.notes ?? []).map(formatNote).join('\n')),
     block('## Agent usage', renderUsage(ticket.agentUsage ?? [])),
+    block('## Drafting', ticket.draftUsage?.length ? usageHeadline(ticket.draftUsage).replace(/, \d+ passed the check/, '') : ''),
   ].filter(Boolean).join('\n\n');
 }

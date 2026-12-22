@@ -62,8 +62,14 @@
     "plan": {
       "$ref": "#/$defs/__schema28"
     },
-    "prompt": {
+    "budget": {
       "$ref": "#/$defs/__schema29"
+    },
+    "afterRelease": {
+      "$ref": "#/$defs/__schema30"
+    },
+    "prompt": {
+      "$ref": "#/$defs/__schema31"
     }
   },
   "required": [
@@ -641,6 +647,52 @@
       "additionalProperties": false
     },
     "__schema29": {
+      "type": "object",
+      "properties": {
+        "perRun": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "perTicket": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "unit": {
+          "default": "usd",
+          "type": "string",
+          "enum": [
+            "usd",
+            "credits"
+          ]
+        },
+        "assume": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema30": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/__schema4"
+          },
+          "run": {
+            "$ref": "#/$defs/__schema13"
+          }
+        },
+        "required": [
+          "name",
+          "run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "__schema31": {
       "default": {},
       "type": "object",
       "properties": {

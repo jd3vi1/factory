@@ -12,6 +12,7 @@ import { mainRef, planTicketBranch, readTicketBranches } from '../git/branches.t
 import { dropBranch, ensureBatchWorktree, enterBranch, gitIn, removeWorktree, worktreeDir, worktreeDirty } from '../git/worktree.ts';
 import { agentFor } from '../providers/index.ts';
 import { painter, useColor } from '../style.ts';
+import { draftMessage } from '../tickets/accept.ts';
 import { isClosed, nextTicket } from '../tickets/queue.ts';
 import { loadTickets, readTicket } from '../tickets/store.ts';
 import type { Ticket } from '../tickets/schema.ts';
@@ -80,6 +81,7 @@ export function runInWorktree(ctx: Context, ids: string[], { choice, retries, re
   for (const [index, id] of ids.entries()) {
     const ticket = readTicket(ctx, id);
     if (isClosed(ctx, ticket)) { ctx.log(p.dim(`${ticket.id} is ${ticket.status}; skipped.`)); continue; }
+    if (ticket.draft) { ctx.log(p.dim(draftMessage(ctx, ticket.id))); continue; }
     const waiting = pendingReleases(ctx, [ticket]).get(ticket.id);
     if (waiting) { ctx.log(p.dim(pendingMessage(ctx, ticket.id, waiting))); continue; }
     ctx.log(p.dim(`Ticket ${ticket.id} (${index + 1} of ${ids.length}).`));

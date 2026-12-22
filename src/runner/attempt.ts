@@ -2,8 +2,9 @@
 import { join, relative } from 'node:path';
 import { readFileSync } from 'node:fs';
 import type { Context } from '../context.ts';
+import { hold, SESSION_ENV } from '../budget/session.ts';
 import { logSettings } from '../release/log.ts';
-import type { RunOutput } from '../providers/types.ts';
+import { estimateCost, type RunOutput } from '../providers/types.ts';
 import { painter, useColor } from '../style.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { waitingOnOwner } from '../tickets/review.ts';
@@ -70,6 +71,7 @@ export async function runAttempt(
   const tracePath = join(run.files.logDir, `attempt-${number}.jsonl`);
   const started = Date.now();
   const { maxMinutes, idleMinutes, claudeTools, codexClientName, claude: claudeOptions } = ctx.config.agents;
+  const budget = hold(ctx, ticket.id, { provider: provider.id, model: model.id, effort });
   startStatus(ctx, run, 'agent');
 
   const launch = { started, promptBytes: Buffer.byteLength(prompt), trace: relative(ctx.root, tracePath), criteria: ticket.criteria.length };
@@ -88,7 +90,8 @@ export async function runAttempt(
     output = await provider.run({
       cwd: ctx.root, prompt, model, effort, schemaPath: run.files.schema, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools, claudeOptions, codexClientName,
       // Tells hooks and tools inside the agent that the runner owns this session.
-      env: { ...ctx.env, FACTORY_RUN: '1' },
+      // A `factory run` the agent starts itself (a project's own tests, say) is not part of this session.
+      env: { ...ctx.env, FACTORY_RUN: '1', [SESSION_ENV]: undefined, FACTORY_UNATTENDED: undefined },
       onHeartbeat: (beat) => { sleptMs = beat.sleptMs ?? sleptMs; heartbeat(run, beat.lastOutputAt); },
     });
   } catch (error) {
@@ -98,6 +101,7 @@ export async function runAttempt(
     release();
   }
   const attempt = { ...output, ...launch, elapsed: awake(output.sleptSeconds ?? 0) };
+  budget?.settle(output.cost ?? estimateCost(output.tokens, model.rates), output.launched);
   rememberLimits(ctx, provider.id, output);
   // Saved now, so that a crash in the checks still leaves the agent's spend.
   writeRecord(ctx, ticket.file, { ...toRecord(run, attempt, RUNNING), pid: process.pid });

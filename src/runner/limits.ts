@@ -2,8 +2,8 @@
  * Usage limits: hold back before launching on an account that is nearly out, and when a run stops on a limit,
  * either wait for the reset or say when it comes. A limit stop does not use up a retry.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Context } from '../context.ts';
 import type { ModelSpec, Provider, RunOutput } from '../providers/types.ts';
@@ -43,7 +43,8 @@ function open(snapshot: LimitSnapshot, model: ModelSpec, live: boolean, now: num
   });
 }
 
-const file = (ctx: Context, provider: string) => join(ctx.root, ctx.config.paths.runs, `limits-${provider}.json`);
+/** In Git's own folder, which every worktree of the project shares and no commit picks up. */
+const file = (ctx: Context, provider: string) => join(resolve(ctx.root, ctx.git('rev-parse', '--git-common-dir')), `factory-limits-${provider}.json`);
 
 /** Keep the latest reading where every later run finds it, whichever branch it starts on. */
 export function rememberLimits(ctx: Context, provider: string, { limits, limit }: Pick<RunOutput, 'limits' | 'limit'>, now = Date.now()): void {
@@ -52,7 +53,6 @@ export function rememberLimits(ctx: Context, provider: string, { limits, limit }
   const hit: LimitWindow[] = limit?.resetsAt ? [{ name: 'limit', minutes: null, usedPercent: 100, resetsAt: limit.resetsAt }] : [];
   const windows = [...(read?.windows ?? []), ...hit];
   if (!windows.length) return;
-  mkdirSync(join(ctx.root, ctx.config.paths.runs), { recursive: true });
   writeFileSync(file(ctx, provider), JSON.stringify({ capturedAt: new Date(now).toISOString(), windows }));
 }
 

@@ -124,6 +124,16 @@ export const configSchema = z.strictObject({
   protected: z.array(text).default(DEFAULT_PROTECTED),
   review: z.strictObject({ enabled: z.boolean().default(false), agent: text.optional() }).prefault({}),
   plan: z.strictObject({ approval: z.boolean().default(false) }).prefault({}),
+  /** What runs may spend, in one unit; costs in different units are never added together. */
+  budget: z.strictObject({
+    perRun: z.number().positive().optional(),
+    perTicket: z.number().positive().optional(),
+    unit: z.enum(['usd', 'credits']).default('usd'),
+    /** The likely cost of an attempt when too little history says. */
+    assume: z.number().positive().optional(),
+  }).optional(),
+  /** Slow checks run on main after a release, apart from the gate. */
+  afterRelease: z.array(z.strictObject({ name: key, run: command })).default([]),
   /** Paragraphs that open every agent prompt. Left out, the runner uses its own generic ones. */
   prompt: z.strictObject({ rules: z.array(text).optional() }).prefault({}),
 }).superRefine((config, ctx) => {

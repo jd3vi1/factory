@@ -74,7 +74,7 @@ describe.concurrent('factory run and usage limits', () => {
     const one = r.ticket(1, { priority: 'P1', recommended: { agent: 'claude', model: 'sonnet', why: 'x' } });
     const two = r.ticket(2);
     r.plan({ [two]: [{ write: { 'two.txt': '2' } }] });
-    r.write('.cache/ticket-runs/limits-claude.json', window(100, 3600));
+    r.write('.git/factory-limits-claude.json', window(100, 3600));
     const run = await r.cli(['run']);
     expect(run.status).toBe(1);
     expect(run.out).toContain(`Stopped at ${one}: the claude 5h limit is at 100%`);

@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import { type LimitSnapshot, type Tokens, windowName } from '../usage/usage.ts';
 import { cliVersion, resolveCommand, runJsonLines } from './process.ts';
-import { OUT_OF_USAGE, parseResult, traceEvents, type Provider, type Rates } from './types.ts';
+import { OUT_OF_USAGE, parseData, parseResult, traceEvents, type Provider, type Rates } from './types.ts';
 
 // Standard ChatGPT credit rates per million tokens: https://learn.chatgpt.com/docs/pricing#token-rates
 const chatgpt = (input: number, cachedInput: number, output: number): Rates =>
@@ -131,6 +131,7 @@ export const codex: Provider = {
     const before = await readCodexLimits(cwd, codexClientName, env);
     let tokens: Tokens | null = null;
     let result;
+    let data: unknown;
     let outOfUsage: string | undefined;
     const version = cliVersion('codex', cwd, env);
     const { launched, failure, sleptSeconds } = await runJsonLines('codex', [
@@ -151,6 +152,7 @@ export const codex: Provider = {
         console.log('Codex is running a command…');
       }
       if (event.type === 'item.completed' && event.item?.type === 'agent_message' && event.item.text) {
+        data = parseData(event.item.text) ?? data;
         const parsed = parseResult(event.item.text);
         if (parsed) result = parsed;
         else console.log(event.item.text);
@@ -160,6 +162,6 @@ export const codex: Provider = {
     // The message names no time the runner can rely on; a window that reads full does.
     const resets = after?.windows.filter(({ usedPercent }) => usedPercent >= 100).map(({ resetsAt }) => resetsAt ?? 0) ?? [];
     const limit = !result && outOfUsage ? { resetsAt: Math.max(0, ...resets) || null, message: outOfUsage } : undefined;
-    return { launched, failure: limit?.message ?? failure, ...(limit ? { limit } : {}), sleptSeconds, result, tokens, commands, shellCommands: commands, cliVersion: version, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
+    return { launched, failure: limit?.message ?? failure, ...(limit ? { limit } : {}), sleptSeconds, result, data, tokens, commands, shellCommands: commands, cliVersion: version, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
   },
 };

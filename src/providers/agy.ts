@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { cliVersion, runJsonLines } from './process.ts';
-import { OUT_OF_USAGE, parseResult, type Provider, type RunOutput } from './types.ts';
+import { OUT_OF_USAGE, parseData, parseResult, type Provider, type RunOutput } from './types.ts';
 
 const count = z.number().int().nonnegative();
 const usage = z.object({
@@ -40,6 +40,7 @@ export const agy: Provider = {
     let commands = 0;
     let tokens: RunOutput['tokens'] = null;
     let result: RunOutput['result'];
+    let data: unknown;
     let reportedFailure: string | undefined;
     const version = cliVersion('agy', cwd, env);
     const { launched, failure, sleptSeconds } = await runJsonLines('agy', [
@@ -59,10 +60,12 @@ export const agy: Provider = {
       if (!parsed.success) return;
       const final = parsed.data;
       tokens = readTokens(final.usage);
-      if (final.status === 'SUCCESS') result = parseResult(final.structured_output) ?? parseResult(final.response);
-      else reportedFailure = final.error || `Antigravity finished with status ${final.status}`;
+      if (final.status === 'SUCCESS') {
+        data = parseData(final.structured_output) ?? parseData(final.response);
+        result = parseResult(final.structured_output) ?? parseResult(final.response);
+      } else reportedFailure = final.error || `Antigravity finished with status ${final.status}`;
     }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
     const limit = !result && reportedFailure && OUT_OF_USAGE.test(reportedFailure) ? { resetsAt: null, message: reportedFailure } : undefined;
-    return { ...(limit ? { limit } : {}), launched, failure: /^(timed out|stalled)/.test(failure ?? '') ? failure : reportedFailure ?? failure, result, tokens, commands, shellCommands: commands, cliVersion: version, sleptSeconds };
+    return { ...(limit ? { limit } : {}), launched, data, failure: /^(timed out|stalled)/.test(failure ?? '') ? failure : reportedFailure ?? failure, result, tokens, commands, shellCommands: commands, cliVersion: version, sleptSeconds };
   },
 };

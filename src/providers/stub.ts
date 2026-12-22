@@ -51,9 +51,11 @@ export function stubProvider(script: string, env: NodeJS.ProcessEnv): Provider {
       const promptFile = tracePath ? tracePath.replace(/\.jsonl$/, '.prompt.txt') : join(tmpdir(), `factory-stub-${process.pid}.txt`);
       writeFileSync(promptFile, prompt);
       let result: AgentResult | undefined;
+      let data: unknown;
       const stream = collect();
       const { launched, failure, sleptSeconds } = await runJsonLines('node', [resolve(script)], cwd, (event) => {
         stream.observe(event);
+        data = event;
         result = parseResult(event) ?? result;
       }, {
         trace: tracePath, onHeartbeat,
@@ -62,7 +64,7 @@ export function stubProvider(script: string, env: NodeJS.ProcessEnv): Provider {
         env: { ...given, FACTORY_STUB_PROMPT: promptFile },
       });
       const limit = stream.limit();
-      return { launched, failure: limit?.message ?? failure, ...(limit ? { limit } : {}), sleptSeconds, result, tokens: stream.tokens(), commands: 0 };
+      return { launched, failure: limit?.message ?? failure, ...(limit ? { limit } : {}), sleptSeconds, result, data, tokens: stream.tokens(), commands: 0 };
     },
   };
 }
