@@ -555,7 +555,14 @@
     },
     "__schema25": {
       "default": [
-        "factory.config.json"
+        "factory.config.json",
+        ".github/workflows/**",
+        "**/{vitest,jest,playwright}.config.*",
+        "**/vitest.workspace.*",
+        "**/pytest.ini",
+        "**/{eslint.config.*,.eslintrc*}",
+        "**/{ruff,.ruff}.toml",
+        "**/tsconfig*.json"
       ],
       "type": "array",
       "items": {

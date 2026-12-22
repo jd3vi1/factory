@@ -65,6 +65,8 @@ function buildSchema(ctx: Context) {
     recommended: recommended.optional(),
     /** Tickets that must be closed before this one can run; the queue skips it until then. */
     dependsOn: z.array(id).optional(),
+    /** Protected paths (globs) this ticket may change. A person writes it, on main. */
+    allows: z.array(text).optional(),
     notes: z.array(z.strictObject({ date: z.iso.date(), text })).optional(),
     /** Files the owner must look at before approving. */
     review: z.array(z.strictObject({ path: text, what: text })).optional(),

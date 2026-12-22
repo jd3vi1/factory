@@ -6,6 +6,7 @@ import { isClosed, missingDesigns, nextTicket, waitsOn } from '../tickets/queue.
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { loadTickets, parseTicket } from '../tickets/store.ts';
 import { NothingToRun } from './errors.ts';
+import { protectedHits } from './protected.ts';
 import type { Checkout } from './types.ts';
 
 /**
@@ -38,7 +39,6 @@ export function withBranchRecords(ctx: Context, tickets: Ticket[]): Ticket[] {
 export function pendingReleases(ctx: Context, tickets: Ticket[]): Map<string, string> {
   const { git } = ctx;
   const found = new Map<string, string>();
-  if (ctx.config.git.mode === 'merge') return found;
   const heads = new Set(git('for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n'));
   for (const ticket of tickets) {
     if (isClosed(ctx, ticket)) continue;
@@ -47,7 +47,10 @@ export function pendingReleases(ctx: Context, tickets: Ticket[]): Map<string, st
       if (!heads.has(name) || git('rev-list', '--count', `${mainRef(ctx)}..refs/heads/${name}`) === '0') continue;
       try {
         const copy = parseTicket(ctx, ticket.file, git('show', `refs/heads/${name}:${ctx.config.paths.tickets}/${ticket.file}`));
-        if (isClosed(ctx, copy)) found.set(ticket.id, name);
+        // In merge mode a finished branch is only held back when protected paths keep it from merging itself.
+        if (isClosed(ctx, copy) && (ctx.config.git.mode !== 'merge' || protectedHits(ctx, { base: ctx.git('rev-parse', mainRef(ctx)), file: ticket.file, head: `refs/heads/${name}` }).length)) {
+          found.set(ticket.id, name);
+        }
       } catch {
         // Renamed or unreadable on the branch.
       }

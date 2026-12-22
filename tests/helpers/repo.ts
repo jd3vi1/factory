@@ -3,9 +3,9 @@
  * provider, scripted by a plan; the real agent CLIs cannot be launched from here.
  */
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { loadConfig } from '../../src/config/load.ts';
 import { createContext, type Context } from '../../src/context.ts';
@@ -92,8 +92,13 @@ export function tempRepo({ config = {}, remote = true, files = {} }: RepoOptions
     git('push', '--quiet', 'origin', 'main');
   }
 
+  // No test reaches a real gh: a failing one comes first on the PATH.
+  write('gh', '#!/bin/sh\nexit 1\n', join(root, 'nogh'));
+  chmodSync(join(root, 'nogh', 'gh'), 0o755);
+
   const env: NodeJS.ProcessEnv = {
     ...process.env,
+    PATH: `${join(root, 'nogh')}${delimiter}${process.env.PATH}`,
     NO_COLOR: '1',
     FACTORY_STUB: STUB,
     FACTORY_STUB_PLAN: planFile,

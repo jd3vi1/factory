@@ -71,7 +71,7 @@ export async function buildTicket(
   // Everything is ticked, recorded and written: go straight to the gate. A failure then goes to the agent.
   const current = reload(ctx, run.ticket)!;
   if (!feedback && current.criteria.length && current.criteria.every(({ checked }) => checked)
-    && !releaseGaps(ctx, current, run.base.version, true).length && hasWork(ctx, run)) {
+    && !releaseGaps(ctx, current, run.base, true).length && hasWork(ctx, run)) {
     ctx.log(painter(useColor()).dim(`\nNo open work on ${id}; skipping the agent and running the gate.`));
     const outcome = gateTicket(ctx, run, current, version);
     if (outcome.ok) return;
@@ -114,7 +114,7 @@ export async function buildTicket(
     }
 
     const finished = reload(ctx, run.ticket);
-    const gaps = releaseGaps(ctx, finished, run.base.version, true);
+    const gaps = releaseGaps(ctx, finished, run.base, true);
     if (gaps.length) {
       recordUsage(ctx, run, finished ?? run.ticket, 'Incomplete release', attempt);
       feedback = `The agent returned ready, but the runner cannot start the gate: ${gaps.join('; ')}.`;

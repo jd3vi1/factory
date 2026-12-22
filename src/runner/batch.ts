@@ -104,8 +104,8 @@ export function runInWorktree(ctx: Context, ids: string[], { choice, retries, re
       if (rerun) args.push('--rerun');
       // Its output says why it stopped.
       execFileSync(process.execPath, args, { cwd: batch.dir, stdio: 'inherit', env: { ...ctx.env, [WORKTREE_ENV]: '1' } });
-      // Only a merged branch can go; in pr and local mode it is the release.
-      if (ctx.config.git.mode === 'merge') dropBranch(inside, plan.branch);
+      // Only a merged branch can go; in pr and local mode, or when it waits for a person, it is the release.
+      if (inside('rev-list', '--count', `${mainRef(ctx)}..refs/heads/${plan.branch}`) === '0') dropBranch(inside, plan.branch);
       else inside('switch', '--quiet', '--detach');
     } catch (error) {
       ctx.log(p.fail((error as { status?: number }).status === undefined ? (error as Error).message : `${ticket.id} did not finish.`));
