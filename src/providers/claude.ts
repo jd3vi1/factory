@@ -4,7 +4,7 @@ import { windowName } from '../usage/usage.ts';
 import { ClaudeSpend } from './claude-usage.ts';
 import { runJsonLines } from './process.ts';
 import { ClaudeStats } from './stats.ts';
-import { OUT_OF_USAGE, parseResult, traceEvents, type AgentResult, type Provider } from './types.ts';
+import { OUT_OF_USAGE, parseResult, traceEvents, type AgentResult, type Provider, type RunRequest } from './types.ts';
 
 const windowMinutes: Record<string, number> = { five_hour: 300, seven_day: 10080 };
 
@@ -92,6 +92,14 @@ export function leanFlags(tools: readonly string[]): string[] {
   return ['--tools', tools.join(','), '--disable-slash-commands', '--strict-mcp-config', '--exclude-dynamic-system-prompt-sections'];
 }
 
+/** The environment variables behind `agents.claude` (https://code.claude.com/docs/en/env-vars); nothing when unset. */
+export function claudeEnv({ promptCacheTtl, autoCompactTokens }: NonNullable<RunRequest['claudeOptions']> = {}): NodeJS.ProcessEnv {
+  return {
+    ...(promptCacheTtl ? { CLAUDE_CODE_PROMPT_CACHE_TTL: promptCacheTtl } : {}),
+    ...(autoCompactTokens ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(autoCompactTokens) } : {}),
+  };
+}
+
 /** Reads a Claude Code event stream, live or saved. */
 function collect(modelId: string) {
   let commands = 0;
@@ -171,7 +179,7 @@ export const claude: Provider = {
     for (const event of traceEvents(trace)) stream.observe(event);
     return stream.output();
   },
-  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, claudeTools }) {
+  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, claudeTools, claudeOptions }) {
     const lean = leanFlags(claudeTools ?? DEFAULT_TOOLS);
     const stream = collect(model.id);
     const { launched, failure, sleptSeconds } = await runJsonLines('claude', [
@@ -179,7 +187,7 @@ export const claude: Provider = {
       '--model', model.id, '--effort', effort,
       '--permission-mode', 'auto', '--no-session-persistence',
       '--json-schema', readFileSync(schemaPath, 'utf8'), ...lean,
-    ], cwd, (event) => stream.observe(event, (line) => console.log(line)), { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
+    ], cwd, (event) => stream.observe(event, (line) => console.log(line)), { trace: tracePath, maxMs: timeoutMs, idleMs, env: { ...(env ?? process.env), ...claudeEnv(claudeOptions) }, onHeartbeat });
     const output = stream.output();
     return { ...output, launched, sleptSeconds, failure: output.limit?.message ?? failure ?? output.failure, profile: lean.length ? 'lean' : 'full' };
   },

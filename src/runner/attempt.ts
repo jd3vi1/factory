@@ -69,7 +69,7 @@ export async function runAttempt(
   const prompt = buildPrompt(ctx, ticket, { progress, version, gateFailure: feedback, takeover });
   const tracePath = join(run.files.logDir, `attempt-${number}.jsonl`);
   const started = Date.now();
-  const { maxMinutes, idleMinutes, claudeTools, codexClientName } = ctx.config.agents;
+  const { maxMinutes, idleMinutes, claudeTools, codexClientName, claude: claudeOptions } = ctx.config.agents;
   startStatus(ctx, run, 'agent');
 
   const launch = { started, promptBytes: Buffer.byteLength(prompt), trace: relative(ctx.root, tracePath), criteria: ticket.criteria.length };
@@ -86,7 +86,7 @@ export async function runAttempt(
   let output: RunOutput;
   try {
     output = await provider.run({
-      cwd: ctx.root, prompt, model, effort, schemaPath: run.files.schema, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools, codexClientName,
+      cwd: ctx.root, prompt, model, effort, schemaPath: run.files.schema, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools, claudeOptions, codexClientName,
       // Tells hooks and tools inside the agent that the runner owns this session.
       env: { ...ctx.env, FACTORY_RUN: '1' },
       onHeartbeat: (beat) => { sleptMs = beat.sleptMs ?? sleptMs; heartbeat(run, beat.lastOutputAt); },

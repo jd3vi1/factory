@@ -529,6 +529,24 @@
           "default": 10,
           "$ref": "#/$defs/__schema23"
         },
+        "claude": {
+          "type": "object",
+          "properties": {
+            "promptCacheTtl": {
+              "type": "string",
+              "enum": [
+                "5m",
+                "1h"
+              ]
+            },
+            "autoCompactTokens": {
+              "type": "integer",
+              "minimum": 100000,
+              "maximum": 9007199254740991
+            }
+          },
+          "additionalProperties": false
+        },
         "limits": {
           "default": {},
           "type": "object",

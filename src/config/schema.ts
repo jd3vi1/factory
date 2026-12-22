@@ -99,6 +99,12 @@ export const configSchema = z.strictObject({
     /** Stop an agent CLI that runs longer than this. */
     maxMinutes: minutes.default(DEFAULT_MAX_MINUTES),
     idleMinutes: minutes.default(DEFAULT_IDLE_MINUTES),
+    /** Claude Code options worth a trial; left out, its own defaults apply. */
+    claude: z.strictObject({
+      promptCacheTtl: z.enum(['5m', '1h']).optional(),
+      /** Compact the conversation at this many tokens. */
+      autoCompactTokens: z.number().int().min(100_000).optional(),
+    }).optional(),
     limits: z.strictObject({
       /** Do not start an agent once a usage window is this full. Above 100, never hold back. */
       stopAt: z.number().positive().default(95),

@@ -46,6 +46,8 @@ export type RunRequest = {
   onHeartbeat?: (beat: { lastOutputAt: number; sleptMs?: number }) => void;
   /** Claude Code's built-in tools; undefined keeps the adapter's lean set. */
   claudeTools?: readonly string[];
+  /** `agents.claude` in the config. */
+  claudeOptions?: { promptCacheTtl?: '5m' | '1h'; autoCompactTokens?: number };
   /** The name the Codex adapter gives Codex's app server. */
   codexClientName?: string;
 };

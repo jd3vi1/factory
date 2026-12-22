@@ -1,5 +1,5 @@
 /** Usage limits: holding back, stopping with what to do, waiting, and telling a limit from other errors. */
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -115,6 +115,23 @@ describe('telling a usage limit from other errors', () => {
   it('reads Codex\'s failed turn', async () => {
     const output = await run(codex, 'codex', [{ type: 'turn.failed', error: { message: "You've hit your usage limit. Try again at 4:00 PM." } }]);
     expect(output.limit).toEqual({ resetsAt: null, message: "You've hit your usage limit. Try again at 4:00 PM." });
+  });
+
+  it('passes the Claude Code options on only when they are set', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'options-'));
+    dirs.push(cwd);
+    const binary = join(cwd, 'claude');
+    writeFileSync(binary, '#!/bin/sh\nenv > env.txt\n');
+    chmodSync(binary, 0o755);
+    writeFileSync(join(cwd, 'schema.json'), '{}');
+    const launch = async (claudeOptions?: { promptCacheTtl?: '5m'; autoCompactTokens?: number }) => {
+      await claude.run({ cwd, prompt: 'x', model: { id: 'm' }, effort: 'low', schemaPath: join(cwd, 'schema.json'), env: { PATH: '/bin:/usr/bin', CLAUDE_BIN: binary }, claudeOptions });
+      return readFileSync(join(cwd, 'env.txt'), 'utf8');
+    };
+    expect(await launch()).not.toMatch(/CACHE_TTL|AUTO_COMPACT/);
+    const set = await launch({ promptCacheTtl: '5m', autoCompactTokens: 150_000 });
+    expect(set).toContain('CLAUDE_CODE_PROMPT_CACHE_TTL=5m');
+    expect(set).toContain('CLAUDE_CODE_AUTO_COMPACT_WINDOW=150000');
   });
 
   it.each(['Credit balance is too low', "You've hit your Opus limit", 'insufficient_quota'])('counts %s', (message) => {
