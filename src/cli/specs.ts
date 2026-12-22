@@ -24,7 +24,7 @@ function runSpec(ctx: Context) {
     name: 'run',
     invoke: run,
     summary: 'Run the ticket queue with an agent: it builds each ticket, passes the gate, then merges, tags and publishes.',
-    positionals: [{ name: 'id', desc: `Run only this ticket, e.g. ${prefix}141 or 141, in any status that isn't closed, or several in order, e.g. 141,142,${prefix}143 (closed ones are skipped, a failure stops that one). Implies --once for each. Without it the runner takes the queue in order.`, values: 'ticket', optional: true }],
+    positionals: [{ name: 'id', desc: `Run only this ticket, e.g. ${prefix}141 or 141, in any status that isn't closed, or several in order, e.g. 141 142 ${prefix}143 or 141,142 (closed ones are skipped, a failure stops that one). Implies --once for each. Without it the runner takes the queue in order.`, values: 'ticket', optional: true, rest: true }],
     options: [
       { name: 'once', desc: 'Stop after one ticket.' },
       { name: 'worktree', desc: 'Run the batch in one git worktree, ticket after ticket, merging each into main. A stopped ticket resumes in its saved checkout. Your checkout is never switched. Needs tickets (141,142) or --epic.' },

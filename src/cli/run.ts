@@ -29,8 +29,9 @@ const ticketList = /^(?:[A-Za-z][A-Za-z0-9_-]*-)?\d+(?:,(?:[A-Za-z][A-Za-z0-9_-]
 /** Resolves to the exit status. */
 export async function runCommand(ctx: Context, args: string[], values: RunValues): Promise<number> {
   const p = painter(useColor());
-  const [list, ...extra] = args;
-  if (list !== undefined && (extra.length || !ticketList.test(list))) {
+  // `142 143`, `142,143` and `142, 143` all name the same tickets.
+  const list = args.length ? args.flatMap((arg) => arg.split(',')).filter(Boolean).join(',') : undefined;
+  if (list !== undefined && !ticketList.test(list)) {
     throw new Error(`Unknown argument “${args.join(' ')}”. Run ${ctx.commands.run} --help for the options.`);
   }
   const { agent, retries: retriesText, handoff: handoffText, epic, rerun = false } = values;
