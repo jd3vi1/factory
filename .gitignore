@@ -1,4 +1,4 @@
-seed/
+seed
 node_modules/
 dist/
 .cache/
