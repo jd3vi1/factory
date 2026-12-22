@@ -11,6 +11,7 @@ import { runParallel } from '../runner/parallel.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
 import { assertRunnable } from '../runner/preflight.ts';
 import { createReloader } from '../runner/reload.ts';
+import { releasesInRun } from '../release/when.ts';
 import { assertNoneLeft, leftOut, noteLimit, reportLimit, type Limited } from '../runner/limited.ts';
 import { LimitError } from '../runner/limits.ts';
 import { keepAwake } from '../runner/sleep.ts';
@@ -101,7 +102,8 @@ async function runChosen(ctx: Context, { list, ids, epic, rerun, retries, handof
   }
 
   // The `afterRelease` checks run once, after everything, and only in the run a person started.
-  const before = ctx.config.afterRelease.length && !inWorktree && !outer ? ctx.git('rev-parse', mainRef(ctx)) : undefined;
+  // With `release.when: after-merge` a run releases nothing: `factory release` runs them.
+  const before = ctx.config.afterRelease.length && releasesInRun(ctx.config) && !inWorktree && !outer ? ctx.git('rev-parse', mainRef(ctx)) : undefined;
   const checkReleases = () => {
     if (before === undefined || ctx.git('rev-parse', mainRef(ctx)) === before) return 0;
     return verifyMain(ctx).some(({ ok }) => !ok) ? 1 : 0;

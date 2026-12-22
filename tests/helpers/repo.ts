@@ -9,6 +9,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { afterAll } from 'vitest';
 import { loadConfig } from '../../src/config/load.ts';
+import { runTicketCommand } from '../../src/cli/tickets.ts';
 import { createContext, type Context } from '../../src/context.ts';
 
 export const CLI = resolve(import.meta.dirname, '../../src/cli.ts');
@@ -187,6 +188,22 @@ export function tempRepo({ config = {}, remote = true, files = {} }: RepoOptions
     /** What the stub does, ticket by ticket, one step a run. */
     plan(plan: Record<string, Step[]>) {
       writeFileSync(planFile, JSON.stringify(plan));
+    },
+    /** A ticket command run in this process: the CLI's own code, without the cost of starting it. */
+    tickets(...args: string[]): string {
+      flush();
+      const printed: string[] = [];
+      const log = console.log;
+      const ctx = createContext(dir, loadConfig(dir), env);
+      ctx.log = (line: string) => { printed.push(line); };
+      // Nothing else runs in between: the command is synchronous.
+      console.log = (line: string) => { printed.push(line); };
+      try {
+        runTicketCommand(ctx, args[0]!, args.slice(1), {});
+      } finally {
+        console.log = log;
+      }
+      return stripVTControlCharacters(printed.join('\n'));
     },
     /** Asynchronous, so tests in one file can run side by side. */
     cli(args: string[], extra: NodeJS.ProcessEnv = {}, cwd = dir): Promise<{ status: number | null; stdout: string; out: string }> {

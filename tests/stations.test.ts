@@ -44,7 +44,7 @@ describe.concurrent('stations in parallel runs', () => {
     expect(first.out).toContain('T-001  needs you: Which colour?');
     expect(first.out).toContain('T-002  released');
     expect(first.out).toContain('T-003  not run: waits on T-001');
-    expect((await r.cli(['answer', ids[0]!, 'Blue'])).status).toBe(0);
+    r.tickets('answer', ids[0]!, 'Blue');
     const second = await r.cli(['run', '--parallel', '2']);
     expect(second.status, second.out).toBe(0);
     expect(ids.map((id) => onMain(r, id).status)).toEqual(['done', 'done', 'done']);
@@ -78,9 +78,9 @@ describe.concurrent('stations with release after the merge', () => {
     const id = r.ticket(1);
     r.plan({ [`${id}:plan`]: [{ handoff: 'Write one.txt.' }], [id]: [{ status: 'blocked', question: 'Which?' }, { write: { 'one.txt': '1' } }], [`${id}:review`]: [{}] });
     expect((await r.cli(['run', '--once'])).status).toBe(0);
-    expect((await r.cli(['accept', id])).status).toBe(0);
+    r.tickets('accept', id);
     expect((await r.cli(['run', '--once'])).out).toContain('needs you: Which?');
-    expect((await r.cli(['answer', id, 'That one.'])).status).toBe(0);
+    r.tickets('answer', id, 'That one.');
     const run = await r.cli(['run', '--once']);
     expect(run.status, run.out).toBe(0);
     expect(onMain(r, id)).toMatchObject({ status: 'done', unreleased: true });

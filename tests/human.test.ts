@@ -22,11 +22,11 @@ describe('needs-human status', () => {
 });
 
 describe.concurrent('a question from the agent', () => {
-  it('parks the ticket, runs the next one, and uses the answer later', async () => {
+  it('parks the ticket and runs the next one, and main sees the question', async () => {
     const r = make();
     const one = r.ticket(1);
     const two = r.ticket(2);
-    r.plan({ [one]: [ask, { write: { 'rest.txt': 'blue' } }], [two]: [{ write: { 'two.txt': 'two' } }] });
+    r.plan({ [one]: [ask], [two]: [{ write: { 'two.txt': 'two' } }] });
     const run = await r.cli(['run']);
     expect(run.status, run.out).toBe(0);
     expect(run.out).toContain('T-001 needs you: Which colour?');
@@ -35,17 +35,22 @@ describe.concurrent('a question from the agent', () => {
     expect(r.git('branch', '--show-current')).toBe('main');
 
     // Main sees the record on the branch.
-    const next = await r.cli(['next']);
-    expect(next.out).toContain('T-001 needs you: Which colour?');
-    const list = await r.cli(['list']);
-    expect(list.out).toContain('Needs you (1)');
+    expect(r.tickets('next')).toContain('T-001 needs you: Which colour?');
+    expect(r.tickets('list')).toContain('Needs you (1)');
     expect(r.read('docs/tickets/BOARD.md').indexOf('## Needs you (1)')).toBeGreaterThan(0);
     expect((await r.cli(['run', one])).out).toContain('No agent was run.');
     expect((await r.cli(['run', one, '--worktree'])).out).toContain('needs you');
+  });
 
+  it('uses the answer later, on the branch that asked', async () => {
+    const r = make();
+    const one = r.ticket(1);
+    r.plan({ [one]: [ask, { write: { 'rest.txt': 'blue' } }] });
+    expect((await r.cli(['run', '--once'])).status).toBe(0);
+    // The one answer given through the CLI; other tests call the command directly.
     const answered = await r.cli(['answer', one, 'Blue']);
     expect(answered.status, answered.out).toBe(0);
-    expect((await r.cli(['next'])).out).toContain('T-001');
+    expect(r.tickets('next')).toContain('T-001');
     const resumed = await r.cli(['run', '--once']);
     expect(resumed.status, resumed.out).toBe(0);
     const prompt = r.read('.cache/ticket-runs/T-001/attempt-2.prompt.txt');
@@ -64,7 +69,7 @@ describe.concurrent('a question from the agent', () => {
     const waiting = await r.cli(['run', '--unattended']);
     expect(waiting.status, waiting.out).toBe(2);
     expect(waiting.out).toContain('Which colour?');
-    expect((await r.cli(['answer', one, 'Blue'])).status).toBe(0);
+    r.tickets('answer', one, 'Blue');
     const resumed = await r.cli(['run', '--unattended']);
     expect(resumed.status, resumed.out).toBe(0);
     expect(r.git('show', 'main:rest.txt')).toBe('blue');
@@ -78,7 +83,7 @@ describe.concurrent('a question from the agent', () => {
     const run = await r.cli(['run', '1,2', '--worktree']);
     expect(run.status, run.out).toBe(0);
     expect(r.git('show', 'main:two.txt')).toBe('two');
-    expect((await r.cli(['answer', one, 'Blue'])).status).toBe(0);
+    r.tickets('answer', one, 'Blue');
     const resumed = await r.cli(['run', '1', '--worktree']);
     expect(resumed.status, resumed.out).toBe(0);
     expect(r.git('show', 'main:half.txt')).toBe('half');
@@ -89,9 +94,9 @@ describe.concurrent('a question from the agent', () => {
     const one = r.ticket(1);
     r.plan({ [one]: [ask] });
     await r.cli(['run', '--once']);
-    expect((await r.cli(['move', one, 'wontfix'])).status).toBe(0);
-    expect((await r.cli(['answer', one, 'x'])).out).toContain('is not waiting for an answer');
-    expect((await r.cli(['next'])).out).toContain('Nothing in progress or ready');
+    r.tickets('move', one, 'wontfix');
+    expect(() => r.tickets('answer', one, 'x')).toThrow('is not waiting for an answer');
+    expect(r.tickets('next')).toContain('Nothing in progress or ready');
   });
 });
 
@@ -111,7 +116,7 @@ describe.concurrent('owner approval', () => {
     expect(run.out).toContain('needs your approval');
     expect(run.out.indexOf('Gate passed')).toBeLessThan(run.out.indexOf('needs your approval'));
     expect(r.readTicket(id).status).toBe('in-progress');
-    expect((await r.cli(['approve', id])).status).toBe(0);
+    r.tickets('approve', id);
     const done = await r.cli(['run', '--once']);
     expect(done.status, done.out).toBe(0);
     expect(r.git('show', 'main:ok.txt')).toBe('ok');

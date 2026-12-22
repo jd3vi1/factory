@@ -109,6 +109,17 @@ describe.concurrent('a usage limit with several tickets', () => {
     expect(r.git('show', 'main:half.txt'), again.out).toBe('h');
   });
 
+  it('exits 2 from a parallel run that a limit left unfinished', async () => {
+    const r = make();
+    const [one, two] = [r.ticket(1, claude), r.ticket(2)];
+    r.plan({ [two]: [{ write: { 'two.txt': '2' } }] });
+    r.write('.git/factory-limits-claude.json', window(100, 3600));
+    const run = await r.cli(['run', '--parallel', '2']);
+    expect(run.status, run.out).toBe(2);
+    expect(run.out).toContain(`${one}  stopped:`);
+    expect(r.git('show', 'main:two.txt')).toBe('2');
+  });
+
   it('goes on in a worktree batch with another agent\'s ticket', async () => {
     const r = make();
     const [one, two, three] = [r.ticket(1, claude), r.ticket(2), r.ticket(3, claude)];

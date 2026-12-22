@@ -197,7 +197,7 @@ export async function runUnattended(ctx: Context, session: Session, options: Una
       }
       if (options.once) break;
     }
-    if (results.some((t) => t.outcome === 'released' || t.outcome === 'waiting-release')) checks = verifyMain(ctx);
+    if (results.some((t) => t.outcome === 'released')) checks = verifyMain(ctx);
   } catch (caught) {
     stopped = (caught as Error).message;
     error = true;

@@ -217,6 +217,15 @@ describe.concurrent('afterRelease checks', () => {
     expect(r.git('worktree', 'list')).not.toContain('verify-main');
   });
 
+  it('leaves them to `factory release` when runs release nothing', async () => {
+    const r = make({ config: { ...config, release: { when: 'after-merge' } }, files: { 'slow.mjs': slow } });
+    const id = r.ticket(1);
+    r.plan({ [id]: [{ write: { 'slow-bad.txt': 'x' } }] });
+    const run = await r.cli(['run', id]);
+    expect(run.status, run.out).toBe(0);
+    expect(run.out).not.toContain('browser');
+  });
+
   it('passes quietly, and does nothing when there are none', async () => {
     const passing = make({ config, files: { 'slow.mjs': slow } });
     const run = await passing.cli(['verify-main']);
