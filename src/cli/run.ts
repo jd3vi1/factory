@@ -50,7 +50,7 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
 
   const budget = values.budget === undefined ? undefined : Number(values.budget);
   if (budget !== undefined && !(budget > 0)) throw new Error('--budget must be a number above 0, in the unit of budget.unit (usd unless configured).');
-  if (values.unattended && (values.worktree || handoff)) throw new Error('--unattended runs each ticket in a worktree of its own; drop --worktree and --handoff.');
+  if (values.unattended && (values.worktree || handoff || rerun)) throw new Error('--unattended runs each ticket in a worktree of its own and asks nothing; drop --worktree, --handoff and --rerun.');
 
   assertRunnable(ctx);
   for (const line of ignoredSettings(ctx)) ctx.log(p.warn(line));
@@ -59,7 +59,8 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
   // A child of a run that is already counting keeps to that run's session.
   const outer = currentSession(ctx);
   const limits = limitsFrom(ctx, budget);
-  const counted = outer && budget === undefined ? outer
+  // A restarted runner keeps its session too, so what was spent is not forgotten.
+  const counted = outer ? outer
     : values.unattended || limits.perRun !== undefined || limits.perTicket !== undefined ? startSession(ctx, limits) : undefined;
 
   if (values.unattended) {

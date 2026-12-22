@@ -87,6 +87,9 @@ function costsSince(ticket: Ticket, seen: number): SummaryTicket['costs'] {
 
 export async function runUnattended(ctx: Context, session: Session, options: UnattendedOptions): Promise<number> {
   const startedAt = new Date().toISOString();
+  const { main } = ctx.config.git;
+  // The queue is read from this folder, so it must hold main's tickets.
+  if (ctx.git('branch', '--show-current') !== main) throw new Error(`--unattended reads the queue from ${main}. Switch to it (git switch ${main}), or schedule the run in a clone that stays there.`);
   const unlock = takeLock(ctx);
   // Child runs inherit this and never ask anything.
   ctx.env[UNATTENDED_ENV] = '1';

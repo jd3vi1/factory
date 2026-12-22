@@ -93,5 +93,6 @@ Claude Code plugin:
 - [Installing and undoing](docs/install.md)
 - [For agents](docs/agents.md)
 - [Settings](docs/settings.md)
+- [Unattended runs, budgets and checks on main](docs/unattended.md)
 - [Ticket format](templates/tickets-readme.md)
 - [Architecture](docs/architecture.md)
