@@ -1,0 +1,47 @@
+# For agents
+
+How to install the factory in a repository and work from it. Only Claude Code has a plugin. Codex and other agents need nothing but the block `init` puts in `AGENTS.md`, which says the same things.
+
+## Install
+
+From inside the project:
+
+1. `npx --yes github:jd3vi1/factory init --yes --json`. It only adds files and never asks a question.
+2. Follow `next` in its output in order, and tell the person about everything in `warnings`.
+3. Run `factory doctor`, and fix what it reports.
+4. Read `gate` in `factory.config.json`. That list decides whether work is accepted. If it holds only `git diff --check`, say that almost anything will pass.
+5. Show the person `factory next`. Leave committing and running the queue to them unless they asked.
+
+Details and undo steps: [install.md](install.md). In a Node project the command may be `npx factory`, `pnpm factory` or a script such as `npm run tickets --`. Use what `commands.tickets` says. Do not run `npx factory` before the package is installed: that downloads an unrelated package.
+
+Claude Code users can also add the plugin (a skill, `/ticket`, `/next` and the next ticket at session start):
+
+```
+/plugin marketplace add jd3vi1/factory
+/plugin install factory@jd3vi1
+```
+
+## Reading `factory doctor`
+
+Each check passes or fails with a message, and a failure usually names the fix. An `error` means the queue should not run unattended. A `warning` (a missing agent CLI, an ignore line, a leftover worktree) does not stop it. `factory doctor --fix` regenerates the board and repairs the managed blocks and `.gitignore`. Fix the rest as the message says, then run it again. If a fix means changing a setting that decides what gets released (`gate`, `git.mode`, `protected`), ask first.
+
+## Pick and finish a ticket
+
+1. `factory next`, or `factory show <id> --brief`.
+2. No ticket? `factory new <type> <priority> "<epic>" "<title>"`, fill in `what` and `criteria`, then `factory recommend <id> <agent>/<model>[/<effort>] "<why>"`.
+3. `factory move <id> in-progress`, and do that ticket only. New problems become new tickets.
+4. Tick each criterion after verifying it. Run every `gate` command.
+5. `factory move <id> done`, with the release version if the project has one. Commit only if asked.
+
+## What the runner owns
+
+When `factory run` started you, it owns ticket status, Git, the version number, the release log entry and the release. Fill in the log entry's TODO lines if there is one, tick the criteria, run the project's typecheck and lint once, and return `ready`, or `blocked` with one clear question.
+
+## Never
+
+- Commit, branch, push or move the ticket in a run the runner started.
+- Weaken or remove a criterion, test or check to make work pass.
+- Change `factory.config.json` so your own work gets accepted.
+- `git stash`, force-push or discard uncommitted work.
+- Use a port listed in `ports.reserved`.
+- Approve your own work with `factory approve`: that is the owner's.
