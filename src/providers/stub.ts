@@ -22,7 +22,9 @@ export function stubProvider(script: string, env: NodeJS.ProcessEnv): Provider {
       const promptFile = tracePath ? tracePath.replace(/\.jsonl$/, '.prompt.txt') : join(tmpdir(), `factory-stub-${process.pid}.txt`);
       writeFileSync(promptFile, prompt);
       let result: AgentResult | undefined;
+      let data: unknown;
       const { launched, failure } = await runJsonLines('node', [resolve(script)], cwd, (event) => {
+        data = event;
         result = parseResult(event) ?? result;
       }, {
         trace: tracePath, onHeartbeat,
@@ -32,7 +34,7 @@ export function stubProvider(script: string, env: NodeJS.ProcessEnv): Provider {
       });
       // A session id survives a resume, like the real CLIs'.
       const sessionId = resume ?? (keepSession ? `stub-${basename(promptFile, '.prompt.txt')}` : undefined);
-      return { launched, failure, result, sessionId, tokens: null, commands: result ? 1 : 0 };
+      return { launched, failure, result, data, sessionId, tokens: null, commands: result ? 1 : 0 };
     },
   };
 }

@@ -1,5 +1,6 @@
 /** The ticket queue: sequences the stages, one ticket at a time. */
 import type { Context } from '../context.ts';
+import { assertAffordable } from '../budget/check.ts';
 import { vocabulary } from '../tickets/schema.ts';
 import { enterTicketBranch } from './branch.ts';
 import { buildTicket } from './build.ts';
@@ -45,6 +46,7 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
       ctx.log('No runnable tickets in progress, ready, or in the backlog.');
       return;
     }
+    assertAffordable(ctx, ticket, choice, resumed?.provider);
     const run = enterTicketBranch(ctx, { ticket, checkout, choice, handedFrom }, session.restartOnNewCode);
     startStatus(ctx, run, 'preparing');
     try {

@@ -12,9 +12,11 @@ import { runVerify } from '../verify/verify.ts';
 import { findCommand, friendlyArgError, parseOptionsOf, unknownCommand, type Cli, type Command } from './help.ts';
 import { printCompletion, showHelp } from './output.ts';
 import { runSetup, SETUP_COMMANDS } from './setup.ts';
+import { showSummary, verifyMainCommand } from './unattended.ts';
 import { showStatus } from './status.ts';
 import { runCommand, type RunValues } from './run.ts';
 import { factoryCli } from './specs.ts';
+import { draftCommand, type DraftValues } from './draft.ts';
 import { runTicketCommand, type TicketValues } from './tickets.ts';
 
 /** Help and completion work outside a project too, with the default settings. */
@@ -76,7 +78,7 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
   if (command?.name === 'run') {
     if (args[0] === 'help') showHelp(ctx, cli, 'run');
     else if (args[0] === 'completion') printCompletion(ctx, args[1]);
-    else await runCommand(ctx, args, values as RunValues);
+    else return runCommand(ctx, args, values as RunValues);
     return 0;
   }
   if (command?.name === 'ports') return probePorts(ctx, args);
@@ -86,6 +88,12 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
     console.error(painter(useColor()).fail(`Missing arguments for ${command.name}.`));
     showHelp(ctx, cli, command.name);
     return 1;
+  }
+  if (command?.name === 'verify-main') return verifyMainCommand(ctx);
+  if (command?.name === 'summary') return showSummary(ctx, values.json === true);
+  if (command?.name === 'draft') {
+    await draftCommand(ctx, args, values as DraftValues);
+    return 0;
   }
   runTicketCommand(ctx, command?.name ?? 'list', args, values as TicketValues);
   return 0;
@@ -101,6 +109,6 @@ export async function main(argv: string[], cwd: string = process.cwd(), env: Nod
     return await route(ctx, factoryCli(ctx), argv);
   } catch (error) {
     console.error(painter(useColor()).fail((error as Error).message));
-    return 1;
+    return (error as { exitCode?: number }).exitCode ?? 1;
   }
 }

@@ -60,6 +60,8 @@ export type RunOutput = {
   result?: AgentResult;
   /** The CLI's id for this session, to resume it by. */
   sessionId?: string;
+  /** The final message's JSON, whatever its shape: how a caller with its own schema reads the answer. */
+  data?: unknown;
   tokens: Tokens | null;
   /** Cost the CLI reported itself. Left out when the runner should estimate from rates. */
   cost?: Cost;
@@ -97,6 +99,16 @@ export interface Provider {
   /** Whether a session can be continued with `RunRequest.resume`. */
   resumes?: boolean;
   run(request: RunRequest): Promise<RunOutput>;
+}
+
+/** An object, or the JSON text of one. */
+export function parseData(value: unknown): unknown {
+  if (typeof value !== 'string') return typeof value === 'object' && value !== null ? value : undefined;
+  try {
+    return parseData(JSON.parse(value));
+  } catch {
+    return undefined;
+  }
 }
 
 export function parseResult(value: unknown): AgentResult | undefined {

@@ -7,7 +7,9 @@ import { writeBoard } from '../tickets/board.ts';
 import { renderTicketList } from '../tickets/list.ts';
 import { answerTicket, waitingMessage } from '../tickets/human.ts';
 import { withBranchRecords, writeRecord } from '../tickets/records.ts';
-import { matchesEpic, nextTicket } from '../tickets/queue.ts';
+import { isClosed, matchesEpic, nextTicket } from '../tickets/queue.ts';
+import { acceptTicket } from '../tickets/accept.ts';
+import { ticketWarnings } from '../tickets/quality.ts';
 import { addReview, approveTicket, renderReview, requestChanges, reviewPaths } from '../tickets/review.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { addNote, createTicket, loadTickets, moveTicket, readTicket, recommend, ticketPath } from '../tickets/store.ts';
@@ -42,6 +44,12 @@ function attemptRecords(ctx: Context, tickets: Ticket[]): AttemptRecord[] {
     ticket: ticket.id, epic: ticket.epic, type: ticket.type, agent: run.provider, model: run.model, effort: run.effort, startedAt: run.startedAt,
     passed: run.outcome === 'Check passed', seconds: run.seconds, cost: run.cost, gateFailure: run.gateFailure,
   })));
+}
+
+/** A warning, never a failure; closed tickets are history. */
+function warnAbout(ctx: Context, ticket: Ticket): void {
+  if (isClosed(ctx, ticket)) return;
+  for (const warning of ticketWarnings(ticket)) ctx.log(painter(useColor()).warn(`Warning: ${ticket.id} has ${warning}.`));
 }
 
 /** `command` is undefined for a bare `factory`, which lists. The caller has checked the arguments it needs. */
@@ -132,6 +140,7 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
     if (json) printJson(ctx, t, field);
     else if (short) show(ctx, brief(ctx, t));
     else show(ctx, renderTicket(t));
+    if (!json) warnAbout(ctx, t);
   } else if (command === 'new' && args.length >= 4) {
     const [type, priority, epic, ...words] = args;
     if (!type || !types.includes(type)) throw new Error(`type must be one of ${types.join(', ')}`);
@@ -140,6 +149,11 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
     const ticket = createTicket(ctx, type, priority, epic!, title);
     writeBoard(ctx);
     console.log(p.ok(`Created ${p.bold(ticketPath(ctx, ticket))}`));
+    warnAbout(ctx, ticket);
+  } else if (command === 'accept' && args.length >= 1) {
+    const message = acceptTicket(ctx, readTicket(ctx, args[0]));
+    writeBoard(ctx);
+    console.log(p.ok(message));
   } else if (command === 'move' && args.length >= 2) {
     const t = readTicket(ctx, args[0]);
     const status = args[1]!;

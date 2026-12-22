@@ -2,6 +2,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Context } from '../context.ts';
+import { draftMessage } from './accept.ts';
 import { waitingOnOwner } from './review.ts';
 import { vocabulary, type Ticket } from './schema.ts';
 
@@ -42,6 +43,7 @@ export function waitsOn(ctx: Context, ticket: Ticket, tickets: Ticket[]): string
  * (owner changes or approval) is pending.
  */
 export function stuckReason(ctx: Context, ticket: Ticket, tickets: Ticket[]): string | undefined {
+  if (ticket.draft) return draftMessage(ctx, ticket.id).replace(`${ticket.id} is `, '').replace(/\.$/, '');
   const waiting = waitsOn(ctx, ticket, tickets);
   if (waiting.length) return `waits on ${waiting.join(', ')}`;
   const designs = missingDesigns(ctx, ticket);

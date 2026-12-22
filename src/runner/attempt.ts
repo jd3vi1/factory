@@ -2,6 +2,7 @@
 import { join, relative } from 'node:path';
 import { readFileSync } from 'node:fs';
 import type { Context } from '../context.ts';
+import { hold, SESSION_ENV } from '../budget/session.ts';
 import { logSettings } from '../release/log.ts';
 import { estimateCost, type RunOutput } from '../providers/types.ts';
 import { painter, useColor } from '../style.ts';
@@ -42,13 +43,16 @@ export async function runAttempt(
   const tracePath = join(run.files.logDir, `attempt-${number}.jsonl`);
   const started = Date.now();
   const { maxMinutes, idleMinutes, claudeTools, codexClientName } = ctx.config.agents;
+  const budget = hold(ctx, ticket.id, { provider: provider.id, model: model.id, effort });
   startStatus(ctx, run, 'agent');
   const output = await provider.run({
     cwd: ctx.root, prompt, model, effort, schemaPath: run.files.schema, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools, codexClientName, resume, keepSession,
     // Tells hooks and tools inside the agent that the runner owns this session.
-    env: { ...ctx.env, FACTORY_RUN: '1' },
+    // A `factory run` the agent starts itself (a project's own tests, say) is not part of this session.
+    env: { ...ctx.env, FACTORY_RUN: '1', [SESSION_ENV]: undefined, FACTORY_UNATTENDED: undefined },
     onHeartbeat: ({ lastOutputAt }) => heartbeat(run, lastOutputAt),
   });
+  budget?.settle(output.cost ?? estimateCost(output.tokens, model.rates), output.launched);
   return {
     ...output, started, elapsed: Math.round((Date.now() - started) / 1000),
     promptBytes: Buffer.byteLength(prompt), trace: relative(ctx.root, tracePath),

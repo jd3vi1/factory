@@ -3,7 +3,7 @@ import type { Cost, LimitSnapshot, LimitWindow, Tokens } from '../usage/usage.ts
 import { windowName } from '../usage/usage.ts';
 import { runJsonLines } from './process.ts';
 import { ClaudeStats } from './stats.ts';
-import { parseResult, type AgentResult, type Provider } from './types.ts';
+import { parseData, parseResult, type AgentResult, type Provider } from './types.ts';
 
 const windowMinutes: Record<string, number> = { five_hour: 300, seven_day: 10080 };
 
@@ -61,13 +61,14 @@ type ClaudeResult = {
   modelUsage?: Record<string, { costBasis?: string }>;
 };
 
-export function readClaudeResult(event: ClaudeResult): { result?: AgentResult; tokens: Tokens | null; cost?: Cost; failure?: string } {
+export function readClaudeResult(event: ClaudeResult): { result?: AgentResult; data?: unknown; tokens: Tokens | null; cost?: Cost; failure?: string } {
   const bases = [...new Set(Object.values(event.modelUsage ?? {}).map(({ costBasis }) => costBasis).filter(Boolean))];
   const cost: Cost | undefined = typeof event.total_cost_usd === 'number' && event.total_cost_usd >= 0
     ? { amount: event.total_cost_usd, unit: 'usd', source: 'reported', basis: `Claude Code${bases.length ? ` (${bases.join(', ')} price)` : ''}` }
     : undefined;
   return {
     result: parseResult(event.structured_output) ?? parseResult(event.result),
+    data: parseData(event.structured_output) ?? parseData(event.result),
     tokens: readClaudeTokens(event.usage),
     cost,
     failure: event.is_error ? event.subtype ?? 'error' : undefined,
@@ -135,6 +136,7 @@ export const claude: Provider = {
       failure: failure ?? outcome?.failure,
       result: outcome?.result,
       sessionId,
+      data: outcome?.data,
       tokens: outcome?.tokens ?? null,
       cost: outcome?.cost,
       commands,

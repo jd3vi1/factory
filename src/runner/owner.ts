@@ -6,14 +6,14 @@ import { painter, useColor } from '../style.ts';
 import { renderReview, requestChanges, reviewPaths } from '../tickets/review.ts';
 import type { Ticket } from '../tickets/schema.ts';
 
-const interactive = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
+const interactive = (ctx: Context) => !ctx.env.FACTORY_UNATTENDED && Boolean(process.stdin.isTTY && process.stdout.isTTY);
 
 /** Ask whether the owner approves, wants changes, or is not ready. */
 export async function askOwner(ctx: Context, ticket: Ticket): Promise<'approve' | 'changes' | 'wait'> {
   const color = useColor();
   const p = painter(color);
   ctx.log(`\n${renderReview(ctx, ticket, { styled: color })}\n`);
-  if (!interactive()) return 'wait';
+  if (!interactive(ctx)) return 'wait';
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
     for (;;) {
@@ -41,7 +41,7 @@ export async function confirmRerun(ctx: Context, ticket: Ticket): Promise<boolea
   const p = painter(useColor());
   const note = ticket.notes?.at(-1)?.text.replace(/\s+/g, ' ').slice(0, 300);
   ctx.log(`\n${p.bold(ticket.id)} last stopped blocked${note ? `: ${note}` : '.'}`);
-  if (!interactive()) return false;
+  if (!interactive(ctx)) return false;
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
     const answer = (await rl.question(`${p.bold('Run the agent again?')} ${p.dim('[y] run  [n] not yet')} `)).trim().toLowerCase();
