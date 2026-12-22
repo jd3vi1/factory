@@ -2,6 +2,7 @@
  * Set a project up. Safe to run without a person present: it asks nothing, only adds, and a second
  * run changes nothing. A file it did not write is never replaced.
  */
+import { today as localToday } from '../tickets/store.ts';
 import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { findMarkdownFolder, markdownTickets, readMarkdownTicket } from './adopt.ts';
@@ -228,7 +229,7 @@ function writeTickets(
 ): void {
   const folder = settings.tickets;
   const prefix = settings.ticketPrefix;
-  const today = options.today ?? new Date().toISOString().slice(0, 10);
+  const today = options.today ?? localToday();
   const stem = new RegExp(`^${prefix}-(\\d+)-.+\\.json$`);
   let files: string[] = [];
   try {

@@ -11,7 +11,11 @@ export type { Ticket, Status, Recommended } from './schema.ts';
 
 export const ticketsDir = (ctx: Context) => join(ctx.root, ctx.config.paths.tickets);
 export const ticketPath = (ctx: Context, ticket: Ticket) => `${ctx.config.paths.tickets}/${ticket.file}`;
-export const today = () => new Date().toISOString().slice(0, 10);
+/** The date where the person is, not in UTC. */
+export function today(now = new Date()): string {
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
 
 function validateTicket(ctx: Context, file: string, data: unknown): TicketData {
   const result = ticketSchema(ctx).safeParse(data);
