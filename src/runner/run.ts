@@ -9,6 +9,7 @@ import { commitClosedTicket, commitTicket, publishTicket } from './publish.ts';
 import { selectTicket } from './select.ts';
 import { bringMainUpToDate, commitTicketEdits } from './sync.ts';
 import { applyHandoff } from './takeover.ts';
+import { setPhase, startStatus } from './status.ts';
 import type { RunOptions } from './types.ts';
 
 export type Session = {
@@ -42,11 +43,18 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
       return;
     }
     const run = enterTicketBranch(ctx, { ticket, checkout, choice, handedFrom }, session.restartOnNewCode);
-    if (run.ticket.status !== vocabulary(ctx.config).status.done) {
-      const { version, feedback } = prepareTicket(ctx, run);
-      await buildTicket(ctx, run, { version, feedback, retries, rerun });
-      commitTicket(ctx, run);
-    } else commitClosedTicket(ctx, run);
-    publishTicket(ctx, run, session);
+    startStatus(ctx, run, 'preparing');
+    try {
+      if (run.ticket.status !== vocabulary(ctx.config).status.done) {
+        const { version, feedback } = prepareTicket(ctx, run);
+        await buildTicket(ctx, run, { version, feedback, retries, rerun });
+        commitTicket(ctx, run);
+      } else commitClosedTicket(ctx, run);
+      await publishTicket(ctx, run, session);
+    } catch (error) {
+      setPhase(run, 'stopped');
+      throw error;
+    }
+    setPhase(run, 'finished');
   } while (!once);
 }

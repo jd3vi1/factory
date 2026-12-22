@@ -12,7 +12,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { Context } from '../context.ts';
 import { addedLogEntries, archiveLog, insertLogEntries, logSettings, logVersion, renameLogEntry } from '../release/log.ts';
-import { nextPatch, readVersion, writeVersion } from '../release/packageVersion.ts';
+import { nextPatch, versionSourceFor } from '../release/versionSources.ts';
 import type { Git } from './git.ts';
 
 export const WIP_SUBJECT = 'WIP: factory run rebase (put back uncommitted automatically)';
@@ -118,8 +118,8 @@ function setBookkeepingAside(ctx: Context, dir: string, show: Show, base: string
   if (source) {
     const [pkg, basePkg] = [read(source), show(base, source)];
     if (pkg !== undefined && basePkg !== undefined) {
-      const [version, baseVersion] = [readVersion(pkg), readVersion(basePkg)];
-      if (version !== baseVersion && writeVersion(basePkg, version) === pkg) kept.bumped = version;
+      const [version, baseVersion] = [versionSourceFor(source).read(pkg), versionSourceFor(source).read(basePkg)];
+      if (version !== baseVersion && versionSourceFor(source).write(basePkg, version) === pkg) kept.bumped = version;
       if (pkg === basePkg || kept.bumped) kept.clean.add(source);
     }
   }
@@ -173,8 +173,8 @@ function redoBookkeeping(ctx: Context, dir: string, kept: Bookkeeping): string |
   let version: string | undefined;
   if (source && kept.bumped) {
     const pkg = readFileSync(file(source), 'utf8');
-    version = nextPatch(readVersion(pkg));
-    writeFileSync(file(source), writeVersion(pkg, version));
+    version = nextPatch(versionSourceFor(source).read(pkg));
+    writeFileSync(file(source), versionSourceFor(source).write(pkg, version));
   }
   const [first, ...rest] = kept.entries;
   if (settings && first !== undefined) {

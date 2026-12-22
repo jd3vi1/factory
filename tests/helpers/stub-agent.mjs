@@ -1,4 +1,5 @@
 /** Plays the next step the plan holds for the ticket named in the prompt, the way an agent would. */
+/* global console, process, setTimeout */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 

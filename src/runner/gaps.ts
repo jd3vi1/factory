@@ -5,6 +5,16 @@ import type { Context } from '../context.ts';
 import { logEntryUnfinished, logSettings } from '../release/log.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { currentVersion } from './prepare.ts';
+import { nextPatch } from '../release/versionSources.ts';
+
+const isVersion = (version: string) => {
+  try {
+    nextPatch(version);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 export function releaseGaps(ctx: Context, ticket: Ticket | undefined, baseVersion: string | undefined, needCriteria: boolean): string[] {
   const { status } = vocabulary(ctx.config);
@@ -14,7 +24,7 @@ export function releaseGaps(ctx: Context, ticket: Ticket | undefined, baseVersio
   const open = ticket?.criteria.filter(({ checked }) => !checked) ?? [];
   if (needCriteria && ctx.config.release.requireCriteria && open.length) gaps.push(`${open.length} acceptance criteria are not checked: ${open.map(({ text }) => text).join('; ')}`);
   if (version !== undefined) {
-    if (!/^\d+\.\d+\.\d+(?:-dev)?$/.test(version) || version === baseVersion) gaps.push(`${ctx.config.version.source} needs a new version past ${baseVersion}`);
+    if (!isVersion(version) || version === baseVersion) gaps.push(`${ctx.config.version.source} needs a new version past ${baseVersion}`);
     if (ticket?.status === status.done && ticket.version !== version) gaps.push(`the ticket is done as ${ticket.version}, not ${version}`);
   }
   const log = logSettings(ctx.config);

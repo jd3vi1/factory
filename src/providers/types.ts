@@ -39,6 +39,11 @@ export type RunRequest = {
   tracePath?: string;
   /** Stop the CLI after this long. */
   timeoutMs?: number;
+  /** Stop it after this long with no output and nothing it started working. */
+  idleMs?: number;
+  /** The environment the CLI gets. */
+  env?: NodeJS.ProcessEnv;
+  onHeartbeat?: (beat: { lastOutputAt: number }) => void;
   /** Claude Code's built-in tools; undefined keeps the adapter's lean set. */
   claudeTools?: readonly string[];
   /** The name the Codex adapter gives Codex's app server. */

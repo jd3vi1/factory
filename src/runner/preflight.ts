@@ -1,32 +1,33 @@
 /** Stop before any agent time when the config asks for something this version cannot do. */
 import { realpathSync } from 'node:fs';
 import type { Context } from '../context.ts';
-import { DEFAULT_IDLE_MINUTES, DEFAULT_PROTECTED } from '../config/defaults.ts';
-import { mainRef } from '../git/branches.ts';
-import { supportsSource } from '../release/packageVersion.ts';
+import { DEFAULT_PROTECTED } from '../config/defaults.ts';
+import { hasRemote, mainRef } from '../git/branches.ts';
+import { versionSourceFor } from '../release/versionSources.ts';
 
 /** Settings whose value would change what a run does, which it cannot honour yet. */
 export function unavailable(ctx: Context): string[] {
   const { gate, git, release, protected: globs, review, plan, version } = ctx.config;
   const problems: string[] = [];
   if (!gate.length) problems.push('"gate" is empty, so nothing would check the work. Add at least one step, e.g. { "name": "test", "run": ["npm", "test"] }.');
-  if (git.mode !== 'merge') problems.push(`git.mode "${git.mode}" is not available yet. Set "git": { "mode": "merge" } to merge each finished ticket into ${git.main} (add "push": false to keep it local).`);
+  if (git.mode === 'pr' && !hasRemote(ctx)) problems.push(`git.mode is "pr" but there is no "${git.remote}" remote. Add one, or set git.mode to "local".`);
   if (release.when !== 'in-run') problems.push(`release.when "${release.when}" is not available yet. Use "in-run".`);
   if (globs.join('\n') !== DEFAULT_PROTECTED.join('\n')) problems.push('"protected" paths are not enforced yet. Remove "protected" to run.');
   if (review.enabled) problems.push('"review" is not available yet. Set review.enabled to false.');
   if (plan.approval) problems.push('"plan.approval" is not available yet. Set it to false.');
-  if (!supportsSource(version.source)) problems.push(`version.source "${version.source}" is not available yet. Use a JSON file such as package.json, or "none".`);
+  if (version.source !== 'none') {
+    try {
+      versionSourceFor(version.source);
+    } catch (error) {
+      problems.push((error as Error).message);
+    }
+  }
   return problems;
 }
 
 /** Settings a run ignores, safely: the outcome is the same, only later or less parallel. */
 export function ignoredSettings(ctx: Context): string[] {
-  const { quickCheck, agents, ports } = ctx.config;
-  return [
-    quickCheck.length ? 'quickCheck is not available yet; only the gate runs.' : '',
-    agents.idleMinutes !== DEFAULT_IDLE_MINUTES ? 'agents.idleMinutes is not available yet; agents.maxMinutes still applies.' : '',
-    ports?.perRun ? 'ports.perRun is not available yet; runs use ports.probe.' : '',
-  ].filter(Boolean);
+  return ctx.config.ports?.perRun ? ['ports.perRun is not available yet; runs use ports.probe.'] : [];
 }
 
 export function assertRunnable(ctx: Context): void {

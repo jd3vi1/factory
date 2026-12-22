@@ -17,22 +17,19 @@ export function stubProvider(script: string, env: NodeJS.ProcessEnv): Provider {
     defaultModel: 'echo',
     defaultEffort: 'medium',
     efforts: ['low', 'medium', 'high'],
-    async run({ cwd, prompt, tracePath, timeoutMs }) {
+    async run({ cwd, prompt, tracePath, timeoutMs, idleMs, env: given = env, onHeartbeat }) {
       const promptFile = tracePath ? tracePath.replace(/\.jsonl$/, '.prompt.txt') : join(tmpdir(), `factory-stub-${process.pid}.txt`);
       writeFileSync(promptFile, prompt);
       let result: AgentResult | undefined;
-      const previous = process.env.FACTORY_STUB_PROMPT;
-      process.env.FACTORY_STUB_PROMPT = promptFile;
-      try {
-        const limit = env.FACTORY_STUB_TIMEOUT_MS ? Number(env.FACTORY_STUB_TIMEOUT_MS) : timeoutMs;
-        const { launched, failure } = await runJsonLines('node', [resolve(script)], cwd, (event) => {
-          result = parseResult(event) ?? result;
-        }, tracePath, limit);
-        return { launched, failure, result, tokens: null, commands: 0 };
-      } finally {
-        if (previous === undefined) delete process.env.FACTORY_STUB_PROMPT;
-        else process.env.FACTORY_STUB_PROMPT = previous;
-      }
+      const { launched, failure } = await runJsonLines('node', [resolve(script)], cwd, (event) => {
+        result = parseResult(event) ?? result;
+      }, {
+        trace: tracePath, onHeartbeat,
+        maxMs: env.FACTORY_STUB_TIMEOUT_MS ? Number(env.FACTORY_STUB_TIMEOUT_MS) : timeoutMs,
+        idleMs: env.FACTORY_STUB_IDLE_MS ? Number(env.FACTORY_STUB_IDLE_MS) : idleMs,
+        env: { ...given, FACTORY_STUB_PROMPT: promptFile },
+      });
+      return { launched, failure, result, tokens: null, commands: 0 };
     },
   };
 }

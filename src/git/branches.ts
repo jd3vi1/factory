@@ -6,7 +6,7 @@
  * base commit. The runner decides here, before any agent time is spent.
  */
 import type { Context } from '../context.ts';
-import { readVersion, supportsSource } from '../release/packageVersion.ts';
+import { versionSourceFor } from '../release/versionSources.ts';
 import { vocabulary } from '../tickets/schema.ts';
 import type { Git } from './git.ts';
 import { operationInProgress, worktreeOf } from './rebase.ts';
@@ -114,8 +114,8 @@ function conflictMessage(ctx: Context, theirs: string, paths: string[], how: str
   const { main: mainBranch, remote } = ctx.config.git;
   const { source } = ctx.config.version;
   const both = `${mainBranch} and ${remote}/${mainBranch} both changed ${paths.join(', ') || 'the same files'}.`;
-  if (source === 'none' || !supportsSource(source) || !paths.includes(source)) return `${both} ${how}, then rerun.`;
-  const at = (ref: string) => readVersion(git('show', `${ref}:${source}`));
+  if (source === 'none' || !paths.includes(source)) return `${both} ${how}, then rerun.`;
+  const at = (ref: string) => versionSourceFor(source).read(git('show', `${ref}:${source}`));
   return `${both} Both released without the other (${mainBranch} is at ${at(mainRef(ctx))}, ${remote}/${mainBranch} at ${at(theirs)}), so their version numbers clash. `
     + `${how}, keeping ${remote}'s releases and numbering ${mainBranch}'s unpushed ones after them (with their tags), then rerun.`;
 }

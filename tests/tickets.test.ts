@@ -92,7 +92,7 @@ describe('views', () => {
 
   it('puts the contract, the state and the failure in the prompt, without history or usage', () => {
     const prompt = buildPrompt(ctx, ticket, { progress: '## Current state\n\nVersion 1.0.0\n\n## Log\n\nOld notes.', version: '1.0.1', gateFailure: 'Regression in a.test.ts' });
-    for (const part of ['Implement T-999 only', 'docs/tickets/T-999-example.json', 'Keep both themes', 'Current state\nVersion 1.0.0', 'Regression in a.test.ts', 'package.json is already 1.0.1', 'LOG.md has']) expect(prompt).toContain(part);
+    for (const part of ['You are working on ticket T-999, and only on it', 'docs/tickets/T-999-example.json', 'Keep both themes', 'Current state\nVersion 1.0.0', 'Regression in a.test.ts', 'package.json is already 1.0.1', 'LOG.md has']) expect(prompt).toContain(part);
     expect(prompt).not.toMatch(/Completed prerequisite|Older decision|example-model|Old notes/);
   });
 

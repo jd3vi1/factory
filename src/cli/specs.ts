@@ -62,7 +62,7 @@ export function factoryCli(ctx: Context): Cli {
     },
     {
       name: 'next', summary: 'The ticket to work on: in progress first, then the top ready one.',
-      options: [epic, { name: 'full', desc: 'Print the whole ticket.' }, json, field],
+      options: [epic, { name: 'brief', desc: 'The short form; this is the default.' }, { name: 'full', desc: 'Print the whole ticket.' }, json, field],
       examples: [`${t} next --epic design`],
     },
     {
@@ -70,7 +70,10 @@ export function factoryCli(ctx: Context): Cli {
       options: [{ name: 'brief', desc: 'The short form.' }, json, field],
       examples: [`${t} show ${prefix}141 --brief`, `${t} show ${prefix}141 --json --field verify`],
     },
-    { name: 'usage', summary: 'Agent runs, time, tokens and cost by ticket and by agent/model.', options: [epic] },
+    {
+      name: 'usage', summary: 'Agent runs, time, tokens and cost by ticket and by agent/model.',
+      options: [epic, { name: 'suggest', desc: 'What the recorded runs suggest changing: agents by kind of work, and prompt rules.' }, json],
+    },
     {
       name: 'note', summary: 'Add a dated line to a ticket’s notes.',
       positionals: [id, { name: 'text', desc: 'The note.', rest: true }],
@@ -118,6 +121,20 @@ export function factoryCli(ctx: Context): Cli {
     },
     { name: 'ports', summary: 'Check that the ports in ports.probe are free.', positionals: [{ name: 'name', values: Object.keys(ctx.config.ports?.probe ?? {}), rest: true, optional: true }] },
     { name: 'gate', summary: 'Run the gate alone, without a ticket.' },
+    { name: 'status', summary: 'What each run is doing, in this checkout and its worktrees.', options: [json] },
+    {
+      name: 'init', summary: 'Set up this folder. It only adds, and asks nothing.',
+      options: [
+        { name: 'yes', desc: 'For unattended use; init never asks a question.' },
+        json,
+        { name: 'dry-run', desc: 'Report what would happen and write nothing.' },
+        { name: 'prefix', arg: 'text', desc: 'Ticket id prefix.' },
+        { name: 'log', arg: 'file', desc: 'Keep a release log (default docs/LOG.md when no file is given).' },
+        { name: 'adopt', arg: 'folder', desc: 'Import Markdown tickets (the usual folders when none is named).' },
+      ],
+    },
+    { name: 'upgrade', summary: 'Rewrite the guide blocks the factory owns.', options: [{ name: 'dry-run', desc: 'Report what would change and write nothing.' }, json] },
+    { name: 'doctor', summary: 'Check the setup.', options: [{ name: 'fix', desc: 'Regenerate the board and repair the managed blocks and .gitignore.' }, json] },
   ];
   return {
     run: t,

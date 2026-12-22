@@ -3,6 +3,7 @@ import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, read
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { hasActiveChild, watchProcess, type Heartbeat } from './watch.ts';
 
 const executable = (path: string) => { try { accessSync(path, constants.X_OK); return true; } catch { return false; } };
 
@@ -22,64 +23,66 @@ export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process
   return undefined;
 }
 
-/** How long a timed-out CLI gets to exit after SIGTERM before it is killed outright. */
+/** How long a stopped CLI gets to exit after SIGTERM before it is killed outright. */
 const KILL_GRACE_MS = 30_000;
 
+export type LaunchOptions = {
+  /** File to save every stdout line to. */
+  trace?: string;
+  /** Stop after this long, whatever it is doing. */
+  maxMs?: number;
+  /** Stop after this long with no output and nothing it started using CPU. */
+  idleMs?: number;
+  env?: NodeJS.ProcessEnv;
+  /** Called every half minute while it runs, with when it last printed. */
+  onHeartbeat?: (beat: Heartbeat) => void;
+};
+
+const after = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);
+
 /**
- * Run a CLI that prints one JSON event a line on stdout. Non-JSON lines are echoed to stderr.
- * Resolves once the process has closed. With `trace`, every stdout line is also saved to that file.
+ * Run a CLI that prints one JSON event a line on stdout. Non-JSON lines are echoed to stderr, as is its stderr.
+ * Resolves once the process has ended.
  */
 export async function runJsonLines(
   command: string,
   args: string[],
   cwd: string,
   onEvent: (event: Record<string, unknown>) => void,
-  trace?: string,
-  timeoutMs?: number,
+  { trace, maxMs, idleMs, env = process.env, onHeartbeat }: LaunchOptions = {},
 ): Promise<{ launched: boolean; failure?: string }> {
-  const found = resolveCommand(command);
+  const found = resolveCommand(command, env);
   if (!found) return { launched: false, failure: `${command} CLI not found (ENOENT). Install it, put it on the PATH, or set ${command.toUpperCase()}_BIN=/path/to/${command}` };
   if (!existsSync(cwd)) return { launched: false, failure: `working directory ${cwd} is missing (ENOENT)` };
-  const child = spawn(found, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
-  let failure: string | undefined;
-  let launched = false;
-  const exit = new Promise<void>((resolve) => {
-    child.once('spawn', () => { launched = true; });
-    child.once('error', (error) => {
-      failure = (error as NodeJS.ErrnoException).code ?? error.message;
-      resolve();
-    });
-    child.once('close', (code, signal) => {
-      if (code !== 0) failure ??= signal ?? `exit ${code}`;
-      resolve();
-    });
-  });
-  let hardKill: NodeJS.Timeout | undefined;
-  const timer = timeoutMs ? setTimeout(() => {
-    failure ??= `timed out after ${Math.round(timeoutMs / 60_000)} min`;
-    child.kill();
-    // A CLI that ignores SIGTERM would hold the runner forever.
-    hardKill = setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); }, KILL_GRACE_MS);
-  }, timeoutMs) : undefined;
   if (trace) mkdirSync(dirname(trace), { recursive: true });
   const traceFd = trace ? openSync(trace, 'w') : undefined;
-  try {
-    for await (const line of createInterface({ input: child.stdout, crlfDelay: Infinity })) {
-      if (traceFd !== undefined) writeSync(traceFd, line + '\n');
-      let event: unknown;
-      try {
-        event = JSON.parse(line);
-      } catch {
-        if (line.trim()) console.error(line);
-        continue;
-      }
-      if (typeof event === 'object' && event !== null) onEvent(event as Record<string, unknown>);
+  // Its own process group, so that stopping it stops what it started too.
+  const child = spawn(found, args, { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const { pid } = child;
+  const watched = watchProcess(child, {
+    maxMs, idleMs, onHeartbeat, killGraceMs: KILL_GRACE_MS,
+    isBusy: () => (pid === undefined ? false : hasActiveChild(pid)),
+  });
+  child.stderr.on('data', (chunk: Buffer) => { process.stderr.write(chunk); });
+  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  const drained = new Promise<void>((resolve) => { lines.once('close', resolve); });
+  lines.on('line', (line) => {
+    if (traceFd !== undefined) writeSync(traceFd, line + '\n');
+    let event: unknown;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      if (line.trim()) console.error(line);
+      return;
     }
-  } finally {
-    if (traceFd !== undefined) closeSync(traceFd);
-  }
-  await exit;
-  clearTimeout(timer);
-  clearTimeout(hardKill);
-  return { launched, failure };
+    if (typeof event === 'object' && event !== null) onEvent(event as Record<string, unknown>);
+  });
+  const { reason, code, signal, error } = await watched;
+  await drained;
+  if (traceFd !== undefined) closeSync(traceFd);
+  if (error) return { launched: false, failure: (error as NodeJS.ErrnoException).code ?? error.message };
+  const failure = reason === 'max' ? `timed out after ${after(maxMs!)}`
+    : reason === 'idle' ? `stalled: no output for ${after(idleMs!)}`
+      : code === 0 ? undefined : signal ?? `exit ${code}`;
+  return { launched: true, failure };
 }

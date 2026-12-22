@@ -133,3 +133,5 @@ type Parsed = z.infer<typeof configSchema>;
 /** A validated config with every default filled in. */
 export type Config = Omit<Parsed, 'paths'> & { paths: Parsed['paths'] & { board: string } };
 export type ConfigInput = z.input<typeof configSchema>;
+
+export type GateStep = z.infer<typeof gateStep>;

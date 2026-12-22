@@ -1,6 +1,7 @@
 /** What the stages pass to each other. */
 import type { Context } from '../context.ts';
 import type { Agent } from '../providers/index.ts';
+import type { RunStatus } from '../runner-status/status.ts';
 import { loadTickets } from '../tickets/store.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import type { Handoff } from './handoff.ts';
@@ -38,6 +39,8 @@ export type TicketRun = {
   /** Told to the first attempt after a handoff. */
   takeover: string;
   files: { logDir: string; log: string; failure: string; schema: string };
+  /** As last written to status.json. */
+  status?: RunStatus;
 };
 
 /** The ticket as its file now reads: an agent or a rebase may have changed it. Undefined when it is gone; an invalid file throws. */

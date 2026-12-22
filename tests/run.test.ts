@@ -17,7 +17,7 @@ describe.concurrent('factory run', () => {
     r.plan({ [id]: [{ write: { 'feature.txt': 'done' } }] });
     const run = await r.cli(['run', '--once']);
     expect(run.status, run.out).toBe(0);
-    expect(run.out).toContain(`Published ${id} as v1.0.1.`);
+    expect(run.out).toContain(`${id} was merged into main and tagged v1.0.1 and pushed to origin.`);
     expect(r.git('branch', '--show-current')).toBe('main');
     expect(r.git('status', '--porcelain')).toBe('');
     expect(r.git('log', '-1', '--format=%s')).toBe('Merge stub/T-001: 1.0.1');
@@ -141,7 +141,7 @@ describe.concurrent('factory run', () => {
     const run = await r.cli(['run', '--once']);
     expect(run.status, run.out).toBe(0);
     expect(run.out).toContain('Skipping T-002 (Sample 2): waits on T-001.');
-    expect(run.out).toContain('Published T-001');
+    expect(run.out).toContain('T-001 was merged into main');
   });
 
   it('rebases a branch left behind main, keeping its uncommitted work', async () => {
@@ -171,9 +171,9 @@ describe.concurrent('factory run', () => {
     r.plan({ [id]: [{ write: { 'feature.txt': 'done' } }] });
     const run = await r.cli(['run', '--once']);
     expect(run.status, run.out).toBe(0);
-    expect(run.out).toContain('Merged T-001 into main (not pushed).');
+    expect(run.out).toContain('T-001 was merged into main. Nothing was pushed.');
     expect(r.git('tag', '--list')).toBe('');
-    expect(r.git('log', '-1', '--format=%s')).toBe('Merge stub/T-001');
+    expect(r.git('log', '-1', '--format=%s')).toBe('Merge stub/T-001: T-001');
     expect(r.git('log', '-1', '--format=%s', 'stub/T-001')).toBe('T-001: Sample 1');
     expect(r.read('package.json')).toContain('1.0.0');
     expect(r.readTicket(id).status).toBe('done');
@@ -203,23 +203,23 @@ describe.concurrent('factory run', () => {
   });
 
   it('refuses settings it cannot honour before running an agent', async () => {
-    const r = make({ config: { git: { mode: 'pr' }, review: { enabled: true } } });
+    const r = make({ remote: false, config: { git: { mode: 'pr' }, review: { enabled: true } } });
     r.ticket(1);
     const run = await r.cli(['run', '--once']);
     expect(run.status).toBe(1);
-    expect(run.out).toContain('git.mode "pr" is not available yet');
+    expect(run.out).toContain('git.mode is "pr" but there is no "origin" remote');
     expect(run.out).toContain('"review" is not available yet');
     expect(r.git('branch', '--list', 'stub/*')).toBe('');
   });
 
   it('types the project\'s own command names in its messages', async () => {
     const r = make({ config: { commands: { tickets: 'make tickets', run: 'make run', verify: 'make verify' } } });
-    const id = r.ticket(1);
+    const id = r.ticket(1, { criteria: [{ checked: false, text: 'The owner approved it.' }, { checked: false, text: 'It is done.' }] });
     r.plan({ [id]: [{ status: 'blocked' }] });
     expect((await r.cli(['run', '--once'])).out).toContain('Rerun from stub/T-001 with make run');
     expect((await r.cli(['show', id, '--brief'])).out).toContain('Full ticket: make tickets show T-001');
     const prompt = r.read('.cache/ticket-runs/T-001/attempt-1.prompt.txt');
-    expect(prompt).toContain('make tickets review <id> add');
+    expect(prompt).toContain('make tickets review T-001 add');
     expect(prompt).not.toContain('factory ');
     expect((await r.cli(['run', '--help'])).out).toContain('make run [id]');
   });

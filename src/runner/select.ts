@@ -31,6 +31,34 @@ export function withBranchRecords(ctx: Context, tickets: Ticket[]): Ticket[] {
   });
 }
 
+/**
+ * Tickets finished on a branch that main does not hold yet (git.mode `pr` or `local`): the queue must not run
+ * them again. Maps each id to its branch.
+ */
+export function pendingReleases(ctx: Context, tickets: Ticket[]): Map<string, string> {
+  const { git } = ctx;
+  const found = new Map<string, string>();
+  if (ctx.config.git.mode === 'merge') return found;
+  const heads = new Set(git('for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n'));
+  for (const ticket of tickets) {
+    if (isClosed(ctx, ticket)) continue;
+    for (const provider of Object.keys(ctx.providers)) {
+      const name = `${provider}/${ticket.id}`;
+      if (!heads.has(name) || git('rev-list', '--count', `${mainRef(ctx)}..refs/heads/${name}`) === '0') continue;
+      try {
+        const copy = parseTicket(ctx, ticket.file, git('show', `refs/heads/${name}:${ctx.config.paths.tickets}/${ticket.file}`));
+        if (isClosed(ctx, copy)) found.set(ticket.id, name);
+      } catch {
+        // Renamed or unreadable on the branch.
+      }
+    }
+  }
+  return found;
+}
+
+export const pendingMessage = (ctx: Context, id: string, branch: string) =>
+  `${id} is finished on ${branch} and waits to reach ${ctx.config.git.main}; there is nothing to run. Merge it (git merge --no-ff ${branch}), or delete the branch to run it again.`;
+
 /** Tell the owner why the queue passed a ticket over, so a stuck one is never silent. */
 export const logSkip = (ctx: Context) => (ticket: Ticket, reason: string) =>
   ctx.log(painter(useColor()).dim(`Skipping ${ticket.id} (${ticket.title}): ${reason}.`));
@@ -40,8 +68,10 @@ export function selectTicket(ctx: Context, { branch, resumed, named }: Checkout,
   const { main: mainBranch } = ctx.config.git;
   const onMain = branch === mainBranch;
   const tickets = loadTickets(ctx);
+  const pending = onMain ? pendingReleases(ctx, tickets) : new Map<string, string>();
+  if (named && pending.has(named.id)) throw new NothingToRun(named, pendingMessage(ctx, named.id, pending.get(named.id)!));
   const selected = named && onMain ? tickets.find(({ id }) => id === named.id)
-    : onMain ? nextTicket(ctx, withBranchRecords(ctx, tickets), epic, { includeBacklog: true, onSkip: logSkip(ctx) })
+    : onMain ? nextTicket(ctx, withBranchRecords(ctx, tickets), epic, { includeBacklog: true, onSkip: logSkip(ctx), held: pending })
       : tickets.find(({ id }) => id === resumed?.ticketId);
   if (!selected) {
     if (named) throw new Error(`${named.id} is missing from ${mainBranch}. Add its ticket file to ${mainBranch}, then rerun.`);

@@ -61,14 +61,20 @@ export function matchesEpic(ticket: Ticket, epic?: string): boolean {
 
 export function nextTicket(
   ctx: Context, tickets: Ticket[], epic?: string,
-  { includeBacklog = false, onSkip }: { includeBacklog?: boolean; onSkip?: (ticket: Ticket, reason: string) => void } = {},
+  { includeBacklog = false, onSkip, held }: {
+    includeBacklog?: boolean;
+    onSkip?: (ticket: Ticket, reason: string) => void;
+    /** Finished on a branch main does not hold yet: passed over, but still open for dependsOn. */
+    held?: ReadonlyMap<string, string>;
+  } = {},
 ): Ticket | undefined {
   const { status } = vocabulary(ctx.config);
   const order = [status.inProgress, status.ready, ...includeBacklog ? [status.backlog] : []];
   const pool = tickets.filter((ticket) => matchesEpic(ticket, epic));
   for (const wanted of order) {
     for (const ticket of pool.filter((t) => t.status === wanted)) {
-      const reason = stuckReason(ctx, ticket, tickets);
+      const branch = held?.get(ticket.id);
+      const reason = branch ? `finished on ${branch}, waiting to be merged` : stuckReason(ctx, ticket, tickets);
       if (!reason) return ticket;
       onSkip?.(ticket, reason);
     }

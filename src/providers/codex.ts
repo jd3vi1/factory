@@ -114,7 +114,7 @@ export const codex: Provider = {
   defaultModel: 'sol',
   defaultEffort: 'medium',
   efforts: ['low', 'medium', 'high', 'xhigh'],
-  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, codexClientName }) {
+  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, codexClientName }) {
     let commands = 0;
     const before = await readCodexLimits(cwd, codexClientName);
     let tokens: Tokens | null = null;
@@ -137,7 +137,7 @@ export const codex: Provider = {
         if (parsed) result = parsed;
         else console.log(event.item.text);
       }
-    }, tracePath, timeoutMs);
+    }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
     const after = launched ? await readCodexLimits(cwd, codexClientName) : undefined;
     return { launched, failure, result, tokens, commands, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
   },

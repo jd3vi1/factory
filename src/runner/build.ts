@@ -10,12 +10,12 @@ import { addNote, moveTicket } from '../tickets/store.ts';
 import { recordUsage, runAttempt } from './attempt.ts';
 import { LaunchError } from './errors.ts';
 import { releaseGaps } from './gaps.ts';
-import { gateSummary, gateTicket } from './gate.ts';
+import { gateSummary, gateTicket, quickCheckTicket } from './gate.ts';
 import { limitHint } from './handoff.ts';
 import { askOwner, confirmRerun } from './owner.ts';
 import { reload, type TicketRun } from './types.ts';
 
-const isTimeout = (failure: string) => failure.startsWith('timed out after');
+const isCutOff = (failure: string) => /^(timed out after|stalled)/.test(failure);
 
 /** The refs the runner relies on must not move while an agent works. */
 export function assertRefs(ctx: Context, run: TicketRun): void {
@@ -89,12 +89,14 @@ export async function buildTicket(
     takeover = '';
     assertRefs(ctx, run);
     const { failure, result } = attempt;
-    // The time cap cut the agent off mid-work: its edits are still here, so another attempt can carry on.
-    if (failure && isTimeout(failure)) {
-      addNote(ctx, run.ticket, `Run stopped by the runner's ${failure.replace('timed out after ', '')} cap; the work so far is kept on ${run.branch}.`);
-      recordUsage(ctx, run, run.ticket, 'Timed out', attempt);
+    // Stopped mid-work, by the time cap or for going quiet: its edits are still here, so another attempt can carry on.
+    if (failure && isCutOff(failure)) {
+      const stalled = failure.startsWith('stalled');
+      const why = stalled ? 'went quiet and was stopped' : 'hit the time cap and was stopped';
+      addNote(ctx, run.ticket, `The runner ${stalled ? 'stopped a stalled run' : 'stopped the run at its time cap'} (${failure}); the work so far is kept on ${run.branch}.`);
+      recordUsage(ctx, run, run.ticket, stalled ? 'Stalled' : 'Timed out', attempt);
       if (!retry) throw new Error(`Stopped at ${id} (${failure}). Its work is kept on ${run.branch}; rerun from there with ${ctx.commands.run} to carry on.`);
-      feedback = `Your previous run on ${id} hit the runner's time cap (${failure}) and was stopped, possibly mid-command. Your edits are still in the working tree. Start from \`git status\` and \`git diff\`, check what the cut-off command completed, and run long checks with less work (focused files) so you finish inside the cap.`;
+      feedback = `Your previous run on ${id} ${why} (${failure}), possibly mid-command. Your edits are still in the working tree. Start from \`git status\` and \`git diff\`, check what the cut-off command completed, and run long checks with less work (focused files) and visible progress.`;
       ctx.log(painter(useColor()).fail(`${id} ${failure}; retrying with the work so far.`));
       continue;
     }
@@ -120,6 +122,15 @@ export async function buildTicket(
       throw new Error(`${id}: ${feedback} Fix it on ${run.branch} and rerun with ${ctx.commands.run}.`);
     }
     if (!ctx.git('status', '--porcelain')) throw new Error(`${id} has no changes to commit.`);
+
+    const quick = quickCheckTicket(ctx, run);
+    if (quick && !quick.ok) {
+      recordUsage(ctx, run, finished!, 'Quick check failed', attempt, { gateSeconds: quick.seconds, gateFailure: gateSummary(quick) });
+      if (!retry) throw new Error(`${id} failed the quick check (${gateSummary(quick)}). Rerun from ${run.branch} with ${ctx.commands.run} to retry.\n${quick.excerpt}`);
+      feedback = quick.excerpt;
+      ctx.log(`Retrying ${id} with the quick check failure.`);
+      continue;
+    }
 
     const outcome = gateTicket(ctx, run, finished!, version);
     if (outcome.ok) {

@@ -36,7 +36,7 @@ export const agy: Provider = {
   defaultModel: 'helium',
   defaultEffort: 'medium',
   efforts: ['low', 'medium', 'high', 'xhigh'],
-  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs }) {
+  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat }) {
     let commands = 0;
     let tokens: RunOutput['tokens'] = null;
     let result: RunOutput['result'];
@@ -60,7 +60,7 @@ export const agy: Provider = {
       tokens = readTokens(final.usage);
       if (final.status === 'SUCCESS') result = parseResult(final.structured_output) ?? parseResult(final.response);
       else reportedFailure = final.error || `Antigravity finished with status ${final.status}`;
-    }, tracePath, timeoutMs);
-    return { launched, failure: failure?.startsWith('timed out') ? failure : reportedFailure ?? failure, result, tokens, commands };
+    }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
+    return { launched, failure: /^(timed out|stalled)/.test(failure ?? '') ? failure : reportedFailure ?? failure, result, tokens, commands };
   },
 };

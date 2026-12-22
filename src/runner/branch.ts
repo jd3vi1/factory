@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Context } from '../context.ts';
 import { isBasedOn, mainProblems, mainRef, planTicketBranch, readTicketBranches } from '../git/branches.ts';
 import { rebaseOntoMain, unparkBranch, worktreeOf } from '../git/rebase.ts';
-import { nextPatch, readVersion } from '../release/packageVersion.ts';
+import { nextPatch, versionSourceFor } from '../release/versionSources.ts';
 import { agentFor } from '../providers/index.ts';
 import { painter, useColor } from '../style.ts';
 import { writeBoard } from '../tickets/board.ts';
@@ -20,7 +20,7 @@ export const agentSettings = (ctx: Context) => ({ providers: ctx.providers, defa
 export function readBase(ctx: Context): TicketRun['base'] {
   const sha = ctx.git('rev-parse', mainRef(ctx));
   const { source } = ctx.config.version;
-  return { sha, version: source === 'none' ? undefined : readVersion(ctx.git('show', `${sha}:${source}`)) };
+  return { sha, version: source === 'none' ? undefined : versionSourceFor(source).read(ctx.gitRaw('show', `${sha}:${source}`)) };
 }
 
 /** Check everything that would stop the release now, before any agent time is spent. */

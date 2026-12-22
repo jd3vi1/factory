@@ -1,25 +1,24 @@
 /** What an agent is told: the rules, the ticket, the project's current state and any failure to fix. */
 import type { Context } from '../context.ts';
+import { defaultPromptRules } from '../init/templates.ts';
 import { currentState, logSettings } from '../release/log.ts';
+import { approvalCriteria } from '../tickets/review.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { ticketPath } from '../tickets/store.ts';
 import { ticketContext } from '../tickets/views.ts';
 
-/** The rules used when the config gives none. */
-export function defaultRules(ctx: Context): string[] {
-  const { version, paths, ports, verify } = ctx.config;
+/** What the runner knows about this run, whatever rules the project uses. */
+function runFacts(ctx: Context, ticket: Ticket, version: string): string {
+  const { version: { source }, paths, ports, verify, commands } = { ...ctx.config, commands: ctx.commands };
   const kinds = Object.keys(verify.commands);
   return [
-    'Implement {ticketId} only. Follow {guide} if the project has it. The ticket is below; its file is {ticketPath}. Use any existing changes in the checkout and start with the remaining work.',
-    kinds.length
-      ? `Read targeted source ranges and search with limits. Run only the focused checks your change affects, with {verify} <${kinds.join('|')}> <arguments>. The runner's gate runs the full checks, so don't run the whole suite yourself.`
-      : 'Read targeted source ranges and search with limits. Run only the focused checks your change affects. The runner\'s gate runs the full checks, so don\'t run the whole suite yourself.',
-    ...ports?.reserved.length ? ['Never use these ports: {reservedPorts}.'] : [],
-    'The runner owns ticket status, Git and releases: don\'t commit, switch branches or move the ticket. Set checked to true in the ticket file for each criterion your work verified or the gate will verify.',
-    ...version.source === 'none' ? [] : ['{versionSource} is already {version}; don\'t change the version.'],
-    ...paths.log === undefined ? [] : ['{logPath} has this ticket\'s log entry open. Replace its TODO lines (Built, Checked) with what you built and the checks you actually ran.'],
-    'Return ready only when the full gate is the only check left. Otherwise return blocked. If the only open criterion needs the owner\'s approval, record each file they must look at with {tickets} review <id> add <path> <what to check>, and return blocked. In handoff, say what passed, what remains, and the exact next command or blocker.',
-  ];
+    `Ticket file: ${ticketPath(ctx, ticket)}. Use any existing changes in the checkout and start with the remaining work.`,
+    version && `${source} is already ${version}; don't change the version.`,
+    paths.log !== undefined && `${paths.log} has this ticket's log entry open. Replace its TODO lines (Built, Checked) with what you built and the checks you actually ran.`,
+    kinds.length && `Focused checks: ${commands.verify} <${kinds.join('|')}> <arguments>.`,
+    ports?.reserved.length && `Never use these ports: ${ports.reserved.join(', ')}.`,
+    approvalCriteria(ticket).length && `If the only open criterion needs the owner's approval, record each file they must look at with ${commands.tickets} review ${ticket.id} add <path> <what to check>, and return blocked.`,
+  ].filter(Boolean).join('\n');
 }
 
 export function buildPrompt(
@@ -37,8 +36,9 @@ export function buildPrompt(
   };
   const state = log && currentState(log, progress);
   return [
-    ...(prompt.rules ?? defaultRules(ctx)).map((rule) => rule.replace(/\{(\w+(?::[\w-]+)?)\}/g, (match, key: string) =>
+    ...(prompt.rules ?? defaultPromptRules()).map((rule) => rule.replace(/\{(\w+(?::[\w-]+)?)\}/g, (match, key: string) =>
       Object.hasOwn(variables, key) ? variables[key]! : match)),
+    runFacts(ctx, ticket, version),
     ticketContext(ctx, ticket),
     state && `${log.stateHeading}\n${state}`,
     takeover,

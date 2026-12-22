@@ -2,7 +2,6 @@
  * `factory run --worktree`: a batch of tickets runs in one git worktree, so the checkout you are in is never switched,
  * parked or rebased. These are the git pieces; `runner/batch.ts` drives them.
  */
-import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { gitIn, type Git } from './git.ts';
@@ -68,21 +67,6 @@ export function enterBranch(git: Git, branch: string, base: string, resume: bool
   }
   if (resume) git('switch', branch);
   else git('switch', '-C', branch, base);
-}
-
-/**
- * Merge `branch` into `mainBranch` with a merge commit, wherever main lives. The branch must start from main's tip.
- * If a worktree has main checked out the merge happens there; otherwise the merge commit is made directly.
- */
-export function mergeIntoMain(git: Git, mainBranch: string, branch: string, message: string): void {
-  const block = git('worktree', 'list', '--porcelain').split(/\n\n+/).find((lines) => lines.split('\n').includes(`branch refs/heads/${mainBranch}`));
-  const dir = block?.split('\n').find((line) => line.startsWith('worktree '))?.slice(9);
-  if (dir) {
-    execFileSync('git', ['merge', '--no-ff', '-m', message, branch], { cwd: dir, stdio: ['ignore', 'inherit', 'inherit'] });
-    return;
-  }
-  const merge = git('commit-tree', `${branch}^{tree}`, '-p', `refs/heads/${mainBranch}`, '-p', `refs/heads/${branch}`, '-m', message);
-  git('update-ref', `refs/heads/${mainBranch}`, merge);
 }
 
 /** Leave a merged ticket's branch (the worktree stays, detached) and delete it; `-D` because main need not be what HEAD sees as merged into. */

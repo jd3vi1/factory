@@ -18,7 +18,7 @@ import type { Ticket } from '../tickets/schema.ts';
 import { agentSettings, assertReleasable, readBase } from './branch.ts';
 import { ensureIgnored } from './ignore.ts';
 import { CLI_PATH } from './reload.ts';
-import { logSkip, withBranchRecords } from './select.ts';
+import { logSkip, pendingMessage, pendingReleases, withBranchRecords } from './select.ts';
 import { bringMainUpToDate, commitTicketEdits } from './sync.ts';
 import type { AgentChoice } from './types.ts';
 
@@ -34,7 +34,9 @@ export function batchForEpic(ctx: Context, epic: string): string[] {
   const skipped = new Set<string>();
   const skip = logSkip(ctx);
   const onSkip = (ticket: Ticket, reason: string) => { if (!skipped.has(ticket.id)) { skipped.add(ticket.id); skip(ticket, reason); } };
-  const pick = () => nextTicket(ctx, all.filter(({ id }) => !batch.includes(id)), epic, { includeBacklog: true, onSkip });
+  const held = pendingReleases(ctx, all);
+  // All of `all` stays in view for dependsOn; what the batch already holds is only passed over.
+  const pick = () => nextTicket(ctx, all.filter(({ id }) => !batch.includes(id)), epic, { includeBacklog: true, onSkip, held });
   for (let next = pick(); next; next = pick()) batch.push(next.id);
   return batch;
 }
@@ -78,6 +80,8 @@ export function runInWorktree(ctx: Context, ids: string[], { choice, retries, re
   for (const [index, id] of ids.entries()) {
     const ticket = readTicket(ctx, id);
     if (isClosed(ctx, ticket)) { ctx.log(p.dim(`${ticket.id} is ${ticket.status}; skipped.`)); continue; }
+    const waiting = pendingReleases(ctx, [ticket]).get(ticket.id);
+    if (waiting) { ctx.log(p.dim(pendingMessage(ctx, ticket.id, waiting))); continue; }
     ctx.log(p.dim(`Ticket ${ticket.id} (${index + 1} of ${ids.length}).`));
     try {
       bringMainUpToDate(ctx);
@@ -100,7 +104,9 @@ export function runInWorktree(ctx: Context, ids: string[], { choice, retries, re
       if (rerun) args.push('--rerun');
       // Its output says why it stopped.
       execFileSync(process.execPath, args, { cwd: batch.dir, stdio: 'inherit', env: { ...ctx.env, [WORKTREE_ENV]: '1' } });
-      dropBranch(inside, plan.branch);
+      // Only a merged branch can go; in pr and local mode it is the release.
+      if (ctx.config.git.mode === 'merge') dropBranch(inside, plan.branch);
+      else inside('switch', '--quiet', '--detach');
     } catch (error) {
       ctx.log(p.fail((error as { status?: number }).status === undefined ? (error as Error).message : `${ticket.id} did not finish.`));
       return `${ticket.id} stopped the batch; ${batch.dir} is kept with its work. Rerun the same command to resume there.`;

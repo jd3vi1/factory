@@ -1,19 +1,22 @@
 /** The ticket commands: list, next, show, new, note, move, recommend, usage, review, approve, changes, handoff. */
 import type { Context } from '../context.ts';
+import { pendingReleases } from '../runner/select.ts';
 import { performHandoff, parseHandoff, recordHandoff } from '../runner/handoff.ts';
 import { painter, useColor } from '../style.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { renderTicketList } from '../tickets/list.ts';
-import { nextTicket } from '../tickets/queue.ts';
+import { matchesEpic, nextTicket } from '../tickets/queue.ts';
 import { addReview, approveTicket, renderReview, requestChanges, reviewPaths } from '../tickets/review.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { addNote, createTicket, loadTickets, moveTicket, readTicket, recommend, ticketPath } from '../tickets/store.ts';
 import { brief, formatRecommended, renderTicket, ticketDetails } from '../tickets/views.ts';
 import { renderUsageReport } from '../usage/report.ts';
+import { renderSuggestions, suggest, type AttemptRecord } from '../usage/suggest.ts';
 import { openFiles } from './open.ts';
 import { show } from './output.ts';
 
 export type TicketValues = {
+  suggest?: boolean;
   epic?: string; status?: string; field?: string; full?: boolean; brief?: boolean; json?: boolean; open?: boolean;
 };
 
@@ -31,6 +34,14 @@ function printJson(ctx: Context, ticket: Ticket | undefined, field: string | und
   ctx.log(JSON.stringify(field === undefined ? details : details[field as keyof typeof details]));
 }
 
+/** The recorded runs as the suggestions read them. One that never started says nothing about the agent. */
+function attemptRecords(ctx: Context, tickets: Ticket[]): AttemptRecord[] {
+  return tickets.flatMap((ticket) => (ticket.agentUsage ?? []).filter(({ outcome }) => outcome !== 'Did not start').map((run) => ({
+    ticket: ticket.id, epic: ticket.epic, type: ticket.type, agent: run.provider, model: run.model, effort: run.effort, startedAt: run.startedAt,
+    passed: run.outcome === 'Check passed', seconds: run.seconds, cost: run.cost, gateFailure: run.gateFailure,
+  })));
+}
+
 /** `command` is undefined for a bare `factory`, which lists. The caller has checked the arguments it needs. */
 export function runTicketCommand(ctx: Context, command: string, args: string[], values: TicketValues): void {
   const color = useColor();
@@ -38,7 +49,7 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
   const { statuses, types, priorities } = vocabulary(ctx.config);
   const { full, brief: short, epic, json, field, status } = values;
   if (field !== undefined && !json) throw new Error('--field requires --json.');
-  if (json && (full || short)) throw new Error('--json cannot be combined with --brief or --full.');
+  if (json && (full || short) && command !== 'next') throw new Error('--json cannot be combined with --brief or --full.');
   if (command === 'list' || command === 'all') {
     if (status !== undefined && !statuses.includes(status)) throw new Error(`--status must be one of ${statuses.join(', ')}.`);
     const tickets = loadTickets(ctx);
@@ -46,10 +57,17 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
     writeBoard(ctx, tickets);
     return;
   }
+  if (command === 'usage' && json && !values.suggest) throw new Error('usage --json needs --suggest.');
+  if (command === 'usage' && values.suggest) {
+    const found = suggest(attemptRecords(ctx, loadTickets(ctx).filter((ticket) => matchesEpic(ticket, epic))));
+    ctx.log(json ? JSON.stringify(found, null, 2) : renderSuggestions(found));
+    return;
+  }
   if (command === 'usage') {
     ctx.log(renderUsageReport(ctx, loadTickets(ctx), { epic, columns: process.stdout.columns, styled: color }));
   } else if (command === 'next') {
-    const t = nextTicket(ctx, loadTickets(ctx), epic);
+    const tickets = loadTickets(ctx);
+    const t = nextTicket(ctx, tickets, epic, { held: pendingReleases(ctx, tickets) });
     if (json) printJson(ctx, t, field);
     else if (!t) console.log(p.dim(`Nothing in progress or ready${epic ? ` in an epic matching "${epic}"` : ''}.`));
     else show(ctx, full ? renderTicket(t) : brief(ctx, t));

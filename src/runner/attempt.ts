@@ -8,6 +8,7 @@ import { painter, useColor } from '../style.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { addAgentAttempt } from '../tickets/store.ts';
 import { buildPrompt } from './prompt.ts';
+import { heartbeat, startStatus } from './status.ts';
 import { reload, type TicketRun } from './types.ts';
 
 export type AgentRun = RunOutput & {
@@ -32,9 +33,13 @@ export async function runAttempt(
   const prompt = buildPrompt(ctx, ticket, { progress, version, gateFailure: feedback, takeover });
   const tracePath = join(run.files.logDir, `attempt-${number}.jsonl`);
   const started = Date.now();
-  const { maxMinutes, claudeTools, codexClientName } = ctx.config.agents;
+  const { maxMinutes, idleMinutes, claudeTools, codexClientName } = ctx.config.agents;
+  startStatus(ctx, run, 'agent');
   const output = await provider.run({
-    cwd: ctx.root, prompt, model, effort, schemaPath: run.files.schema, tracePath, timeoutMs: maxMinutes * 60_000, claudeTools, codexClientName,
+    cwd: ctx.root, prompt, model, effort, schemaPath: run.files.schema, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools, codexClientName,
+    // Tells hooks and tools inside the agent that the runner owns this session.
+    env: { ...ctx.env, FACTORY_RUN: '1' },
+    onHeartbeat: ({ lastOutputAt }) => heartbeat(run, lastOutputAt),
   });
   return {
     ...output, started, elapsed: Math.round((Date.now() - started) / 1000),

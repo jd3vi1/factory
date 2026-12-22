@@ -1,4 +1,6 @@
-export type TestFailure = { file: string; name: string; message: string };
+import type { TestFailure } from './reporters/types.ts';
+
+export type { TestFailure };
 
 export type GateResult =
   | { ok: true; seconds: number; flaky: TestFailure[] }

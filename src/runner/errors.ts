@@ -5,7 +5,7 @@ export class LaunchError extends Error {}
 
 /** The named ticket is already closed (possibly on main only, once its branch is parked): a list skips it. */
 export class NothingToRun extends Error {
-  constructor(ticket: Ticket) {
-    super(`${ticket.id} is ${ticket.status}; there is nothing to run.`);
+  constructor(ticket: Ticket, message = `${ticket.id} is ${ticket.status}; there is nothing to run.`) {
+    super(message);
   }
 }

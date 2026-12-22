@@ -11,6 +11,8 @@ import { probePorts } from '../verify/ports.ts';
 import { runVerify } from '../verify/verify.ts';
 import { findCommand, friendlyArgError, parseOptionsOf, unknownCommand, type Cli, type Command } from './help.ts';
 import { printCompletion, showHelp } from './output.ts';
+import { runSetup, SETUP_COMMANDS } from './setup.ts';
+import { showStatus } from './status.ts';
 import { runCommand, type RunValues } from './run.ts';
 import { factoryCli } from './specs.ts';
 import { runTicketCommand, type TicketValues } from './tickets.ts';
@@ -79,6 +81,7 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
   }
   if (command?.name === 'ports') return probePorts(ctx, args);
   if (command?.name === 'gate') return gateCommand(ctx);
+  if (command?.name === 'status') return showStatus(ctx, values.json === true);
   if (command && command.name !== 'show' && args.length < required(command)) {
     console.error(painter(useColor()).fail(`Missing arguments for ${command.name}.`));
     showHelp(ctx, cli, command.name);
@@ -90,6 +93,8 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
 
 export async function main(argv: string[], cwd: string = process.cwd(), env: NodeJS.ProcessEnv = process.env): Promise<number> {
   try {
+    const [first, ...rest] = argv;
+    if (first && SETUP_COMMANDS.includes(first) && !rest.includes('--help') && !rest.includes('-h')) return runSetup(first, rest, cwd, env);
     const words = argv[0] === 'run' ? argv.slice(1, 2) : argv.slice(0, 1);
     const askingAboutCli = argv[0] !== 'verify' && (argv.includes('--help') || argv.includes('-h') || words[0] === 'help' || words[0] === 'completion');
     const ctx = contextFor(cwd, env, !askingAboutCli);

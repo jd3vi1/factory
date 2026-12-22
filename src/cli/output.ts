@@ -17,6 +17,9 @@ export function printCompletion(ctx: Context, shell: string | undefined): void {
   if (!shell || !SHELLS.includes(shell as Shell)) {
     throw new Error(`Say which shell: ${main.run} completion <${SHELLS.join('|')}>\n${SHELLS.map((x) => `  ${installHint(main, x)}`).join('\n')}`);
   }
-  process.stdout.write(completionScript(main, shell as Shell));
-  if (ctx.commands.run !== `${ctx.commands.tickets} run`) process.stdout.write(completionScript(runCli(ctx), shell as Shell));
+  // Completion can hook one word, or a runner and its script; anything longer completes `factory` itself.
+  const hookable = (cli: Cli, fallback: string) => (cli.run.split(' ').length <= 2 ? cli : { ...cli, run: fallback });
+  process.stdout.write(completionScript(hookable(main, 'factory'), shell as Shell));
+  const run = runCli(ctx);
+  if (ctx.commands.run !== `${ctx.commands.tickets} run` && run.run.split(' ').length <= 2) process.stdout.write(completionScript(run, shell as Shell));
 }

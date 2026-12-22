@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path';
 import type { Context } from '../context.ts';
 import type { AgentAttempt } from '../usage/usage.ts';
+import { highestTicketNumber } from './ids.ts';
 import { ticketSchema, vocabulary, type Recommended, type Status, type Ticket, type TicketData } from './schema.ts';
 
 export type { Ticket, Status, Recommended } from './schema.ts';
@@ -72,7 +73,7 @@ export function slug(title: string): string {
 
 export function createTicket(ctx: Context, type: string, priority: string, epic: string, title: string): Ticket {
   const words = vocabulary(ctx.config);
-  const next = Math.max(0, ...loadTickets(ctx).map((ticket) => ticketNumber(ctx, ticket.id))) + 1;
+  const next = highestTicketNumber(ctx) + 1;
   const id = words.prefix + String(next).padStart(words.digits, '0');
   const file = id + '-' + (slug(title) || 'ticket') + '.json';
   const data = validateTicket(ctx, file, {

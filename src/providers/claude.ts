@@ -99,7 +99,7 @@ export const claude: Provider = {
   defaultModel: 'sonnet',
   defaultEffort: 'medium',
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, claudeTools }) {
+  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, claudeTools }) {
     let commands = 0;
     const stats = new ClaudeStats();
     const lean = leanFlags(claudeTools ?? DEFAULT_TOOLS);
@@ -126,7 +126,7 @@ export const claude: Provider = {
         outcome = readClaudeResult(event as ClaudeResult);
         if (!outcome.result && typeof event.result === 'string') console.log(event.result);
       }
-    }, tracePath, timeoutMs);
+    }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
     return {
       launched,
       failure: failure ?? outcome?.failure,

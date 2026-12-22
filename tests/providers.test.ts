@@ -110,7 +110,7 @@ describe('launching a CLI', () => {
   });
 
   it('stops one that outlives its time limit', async () => {
-    const run = await runJsonLines('node', ['-e', 'setTimeout(() => {}, 30000)'], dir, () => {}, undefined, 300);
+    const run = await runJsonLines('node', ['-e', 'setTimeout(() => {}, 30000)'], dir, () => {}, { maxMs: 300 });
     expect(run.failure).toMatch(/timed out/);
   });
 });
