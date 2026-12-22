@@ -85,6 +85,11 @@ export function factoryCli(ctx: Context): Cli {
       options: [{ name: 'open', desc: 'Open the files with the OS default app.' }],
       examples: [`${t} review ${prefix}141 --open`, `${t} review ${prefix}141 add docs/x.md "Check the tone"`],
     },
+    {
+      name: 'answer', summary: 'Answer the question a ticket waits on; the next run reads it.',
+      positionals: [id, { name: 'text', desc: 'Your answer.', rest: true }],
+      examples: [`${t} answer ${prefix}141 "Use the first option"`],
+    },
     { name: 'approve', summary: 'Owner approves: ticks the ticket’s owner-approval criteria.', positionals: [id] },
     {
       name: 'changes', summary: 'Owner asks for changes: the next run gives them to the agent.',

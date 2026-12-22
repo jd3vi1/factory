@@ -18,6 +18,7 @@ export type Step = {
   remove?: string[];
   status?: 'ready' | 'blocked';
   handoff?: string;
+  question?: string;
   /** Leave the criteria unticked. */
   noTick?: boolean;
   /** Never finish. */
@@ -126,7 +127,7 @@ export function tempRepo({ config = {}, remote = true, files = {} }: RepoOptions
       return id;
     },
     readTicket(id: string, at = dir) {
-      return JSON.parse(read(`docs/tickets/${id}-sample.json`, at)) as { status: string; version?: string; agentUsage?: { outcome: string }[]; notes?: { text: string }[] };
+      return JSON.parse(read(`docs/tickets/${id}-sample.json`, at)) as { question?: string; answer?: string; status: string; version?: string; agentUsage?: { outcome: string }[]; notes?: { text: string }[] };
     },
     /** What the stub does, ticket by ticket, one step a run. */
     plan(plan: Record<string, Step[]>) {

@@ -4,6 +4,7 @@ export const CONFIG_FILE = 'factory.config.json';
 export const DEFAULT_COMMANDS = { tickets: 'factory', run: 'factory run', verify: 'factory verify' };
 
 export const DEFAULT_STATUSES = {
+  needsHuman: { id: 'needs-human', label: 'Needs you' },
   inProgress: { id: 'in-progress', label: 'In progress' },
   ready: { id: 'ready', label: 'Ready' },
   backlog: { id: 'backlog', label: 'Backlog' },

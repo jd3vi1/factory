@@ -46,7 +46,7 @@ export function stuckReason(ctx: Context, ticket: Ticket, tickets: Ticket[]): st
   if (waiting.length) return `waits on ${waiting.join(', ')}`;
   const designs = missingDesigns(ctx, ticket);
   if (designs.length) return `needs its /design canvas exported first (${designs.join(', ')} missing); runner agents cannot run /design`;
-  if (ticket.agentUsage?.at(-1)?.outcome === 'Blocked' && !ticket.changes && !waitingOnOwner(ticket)) {
+  if (ticket.agentUsage?.at(-1)?.outcome === 'Blocked' && !ticket.changes && !ticket.answer && !waitingOnOwner(ticket)) {
     return 'its last run stopped blocked; name it to run it again';
   }
   return undefined;
@@ -71,6 +71,7 @@ export function nextTicket(
   const { status } = vocabulary(ctx.config);
   const order = [status.inProgress, status.ready, ...includeBacklog ? [status.backlog] : []];
   const pool = tickets.filter((ticket) => matchesEpic(ticket, epic));
+  for (const ticket of pool.filter((t) => t.status === status.needsHuman)) onSkip?.(ticket, `waits for your answer: ${ticket.question ?? 'a decision'}`);
   for (const wanted of order) {
     for (const ticket of pool.filter((t) => t.status === wanted)) {
       const branch = held?.get(ticket.id);

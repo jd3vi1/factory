@@ -35,4 +35,4 @@ if (status === 'ready' && !step.noTick) {
 if (existsSync('LOG.md') && status === 'ready') {
   writeFileSync('LOG.md', readFileSync('LOG.md', 'utf8').replace('- Built: TODO', '- Built: the sample.').replace('- Checked: TODO', '- Checked: the gate.'));
 }
-console.log(JSON.stringify({ status, handoff: step.handoff ?? `stub ${status}` }));
+console.log(JSON.stringify({ status, handoff: step.handoff ?? `stub ${status}`, question: step.question }));

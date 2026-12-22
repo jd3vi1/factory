@@ -10,7 +10,10 @@ import { selectTicket } from './select.ts';
 import { bringMainUpToDate, commitTicketEdits } from './sync.ts';
 import { applyHandoff } from './takeover.ts';
 import { setPhase, startStatus } from './status.ts';
-import type { RunOptions } from './types.ts';
+import { reload, type RunOptions } from './types.ts';
+import { waitingMessage } from '../tickets/human.ts';
+import { withBranchRecords } from '../tickets/records.ts';
+import { NeedsHuman, setAside } from './human.ts';
 
 export type Session = {
   /** Restarts the process when a pull or rebase changed the runner or its config. */
@@ -52,8 +55,15 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
       } else commitClosedTicket(ctx, run);
       await publishTicket(ctx, run, session);
     } catch (error) {
-      setPhase(run, 'stopped');
-      throw error;
+      if (!(error instanceof NeedsHuman)) {
+        setPhase(run, 'stopped');
+        throw error;
+      }
+      setPhase(run, 'waiting for you');
+      const stayed = setAside(ctx, run, session);
+      ctx.log(`\n${waitingMessage(ctx, stayed ? reload(ctx, run.ticket)! : withBranchRecords(ctx, [reload(ctx, run.ticket)!])[0]!)}`);
+      if (stayed) return;
+      continue;
     }
     setPhase(run, 'finished');
   } while (!once);

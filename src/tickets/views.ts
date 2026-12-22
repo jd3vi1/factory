@@ -38,6 +38,7 @@ export function ticketContext(ctx: Context, ticket: Ticket): string {
   return [
     id + ' ' + title,
     what,
+    ticket.question && ticket.answer && `You asked: ${ticket.question}\nThe owner answered: ${ticket.answer}`,
     block('Start here', list(startHere)),
     ['Remaining criteria (' + done + ' completed)', ...open.map(formatCriterion)].join('\n'),
     block('Verify', list(verify)),
@@ -114,6 +115,7 @@ function renderUsage(attempts: AgentAttempt[]): string {
 export function renderTicket(ticket: Ticket): string {
   return [
     ticket.id + ' ' + ticket.title + '\n' + summary(ticket),
+    block('## Waiting for your answer', ticket.answer ? '' : ticket.question ?? ''),
     block('## What', ticket.what),
     block('## Start here', list(ticket.startHere ?? [])),
     block('## Done when', ticket.criteria.map(formatCriterion).join('\n')),

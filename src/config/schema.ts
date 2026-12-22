@@ -53,7 +53,7 @@ export const configSchema = z.strictObject({
     runs: path.default('.cache/ticket-runs'),
   }).prefault({}),
   tickets: z.strictObject({
-    statuses: z.strictObject({ inProgress: status, ready: status, backlog: status, done: status, wontfix: status }).default(DEFAULT_STATUSES),
+    statuses: z.strictObject({ needsHuman: status.default(DEFAULT_STATUSES.needsHuman), inProgress: status, ready: status, backlog: status, done: status, wontfix: status }).default(DEFAULT_STATUSES),
     types: z.array(key).min(1).default(DEFAULT_TYPES),
     priorities: z.array(key).min(1).default(DEFAULT_PRIORITIES),
   }).prefault({}),

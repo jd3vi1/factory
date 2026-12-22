@@ -1,6 +1,6 @@
 import type { Cost, CostUnit, Limits, Tokens } from '../usage/usage.ts';
 
-export type AgentResult = { status: 'ready' | 'blocked'; handoff: string };
+export type AgentResult = { status: 'ready' | 'blocked'; handoff: string; question?: string };
 
 /** Per-million-token rates used to estimate cost when the CLI does not report one. */
 export type Rates = {
@@ -68,8 +68,13 @@ export type RunOutput = {
 /** The JSON Schema of the final message every agent returns. */
 export const RESULT_SCHEMA = {
   type: 'object',
-  properties: { status: { type: 'string', enum: ['ready', 'blocked'] }, handoff: { type: 'string' } },
-  required: ['status', 'handoff'],
+  properties: {
+    status: { type: 'string', enum: ['ready', 'blocked'] },
+    handoff: { type: 'string' },
+    question: { type: 'string', description: 'Empty, unless status is blocked and only a person can decide: the one question to ask them.' },
+  },
+  // Codex refuses a schema with optional properties; "" means no question.
+  required: ['status', 'handoff', 'question'],
   additionalProperties: false,
 };
 
@@ -96,7 +101,7 @@ export function parseResult(value: unknown): AgentResult | undefined {
   }
   const parsed = value as Partial<AgentResult> | null;
   if ((parsed?.status === 'ready' || parsed?.status === 'blocked') && typeof parsed.handoff === 'string') {
-    return { status: parsed.status, handoff: parsed.handoff };
+    return { status: parsed.status, handoff: parsed.handoff, ...typeof parsed.question === 'string' && parsed.question.trim() && { question: parsed.question.trim() } };
   }
 }
 

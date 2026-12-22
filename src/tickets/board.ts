@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import type { Context } from '../context.ts';
 import { isClosed } from './queue.ts';
+import { withHumanStatus } from './records.ts';
 import { vocabulary, type Ticket } from './schema.ts';
 import { loadTickets, ticketsDir } from './store.ts';
 
@@ -20,6 +21,8 @@ export function renderBoard(ctx: Context, tickets: Ticket[]): string {
   ];
   for (const status of statuses) {
     const list = tickets.filter((t) => t.status === status);
+    // Only tickets that wait on someone get this section, so a board without them reads as before.
+    if (!list.length && status === words.needsHuman) continue;
     lines.push(`## ${statusNames[status]} (${list.length})`, '');
     if (list.length === 0) {
       lines.push('Nothing here.', '');
@@ -47,5 +50,5 @@ export function renderBoard(ctx: Context, tickets: Ticket[]): string {
 export function writeBoard(ctx: Context, tickets = loadTickets(ctx)): void {
   const boardPath = join(ctx.root, ctx.config.paths.board);
   mkdirSync(dirname(boardPath), { recursive: true });
-  writeFileSync(boardPath, renderBoard(ctx, tickets));
+  writeFileSync(boardPath, renderBoard(ctx, withHumanStatus(ctx, tickets)));
 }

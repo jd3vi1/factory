@@ -57,6 +57,7 @@ Merging into main and pushing to it happen only when `git.mode` is `merge`. Set 
 | `factory recommend` | Set the agent and model for a ticket |
 | `factory usage [--suggest]` | Runs, time, tokens and cost, and what they suggest changing |
 | `factory review` | What the owner must check |
+| `factory answer <id> "<text>"` | Answer the question a ticket waits on |
 | `factory approve` | Tick the owner-approval criteria |
 | `factory changes` | Ask for changes; the next run passes them on |
 | `factory handoff` | Pass a ticket branch to another agent |

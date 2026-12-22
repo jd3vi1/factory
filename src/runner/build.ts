@@ -6,7 +6,8 @@ import { painter, useColor } from '../style.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { approveTicket, clearChanges, renderReview, waitingOnOwner } from '../tickets/review.ts';
 import { vocabulary } from '../tickets/schema.ts';
-import { addNote, moveTicket } from '../tickets/store.ts';
+import { addNote, moveTicket, updateTicket } from '../tickets/store.ts';
+import { NeedsHuman } from './human.ts';
 import { recordUsage, runAttempt } from './attempt.ts';
 import { LaunchError } from './errors.ts';
 import { releaseGaps } from './gaps.ts';
@@ -59,6 +60,18 @@ function ownerChanges(ctx: Context, run: TicketRun): string | undefined {
   return `The owner reviewed your work and asked for these changes:\n${ticket.changes}\nMake them, then record the files to check again with \`${ctx.commands.tickets} review ${ticket.id} add <path> <what to check>\`. Leave the owner-approval criterion unticked and return blocked for approval.`;
 }
 
+/** Store the question and move the ticket to needs-human, or forget an answer that was already used. */
+function askHuman(ctx: Context, run: TicketRun, question: string | undefined): void {
+  const current = reload(ctx, run.ticket)!;
+  if (!question) {
+    if (current.answer) updateTicket(ctx, current.file, () => ({ question: undefined, answer: undefined }));
+    return;
+  }
+  updateTicket(ctx, current.file, () => ({ status: vocabulary(ctx.config).status.needsHuman, question, answer: undefined }));
+  writeBoard(ctx);
+  throw new NeedsHuman(current.id, question);
+}
+
 /** Returns once the gate passed, with the ticket closed. Throws, leaving the work on the branch, when it cannot. */
 export async function buildTicket(
   ctx: Context, run: TicketRun, { version, feedback, retries, rerun }: { version: string | undefined; feedback: string; retries: number; rerun: boolean },
@@ -78,7 +91,7 @@ export async function buildTicket(
     feedback = outcome.excerpt;
   }
   // A run that ended blocked, with no gate failure or owner change to act on, would meet the same blocker.
-  if (!feedback && !rerun && reload(ctx, run.ticket)?.agentUsage?.at(-1)?.outcome === 'Blocked' && !(await confirmRerun(ctx, reload(ctx, run.ticket)!))) {
+  if (!feedback && !rerun && !current.answer && current.agentUsage?.at(-1)?.outcome === 'Blocked' && !(await confirmRerun(ctx, reload(ctx, run.ticket)!))) {
     throw new Error(`${id} is still blocked. No agent was run. Resolve the blocker, then rerun with ${ctx.commands.run} ${id} --rerun.`);
   }
 
@@ -108,6 +121,8 @@ export async function buildTicket(
         writeBoard(ctx);
       }
       recordUsage(ctx, run, run.ticket, !attempt.launched ? 'Did not start' : failure ? 'CLI failed' : result ? 'Blocked' : 'Missing result', attempt);
+      // A question goes to a person, and the queue goes on. Without one the run stops, as before.
+      if (!failure && result?.status === 'blocked') askHuman(ctx, run, result.question);
       const blocked = reload(ctx, run.ticket);
       if (blocked && !failure && (waitingOnOwner(blocked) || blocked.review?.length)) ctx.log(`\n${renderReview(ctx, blocked, { styled: useColor() })}\n`);
       throw new (attempt.launched ? Error : LaunchError)(`Stopped at ${id} (${failure ?? result?.handoff ?? 'missing agent result'}). Rerun from ${run.branch} with ${ctx.commands.run} after resolving the blocker.${limitHint(ctx, failure, run.agent.provider.id)}`);

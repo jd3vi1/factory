@@ -1,6 +1,8 @@
 /** Pick the ticket this run works on, and refuse one that cannot move before any agent time is spent. */
 import type { Context } from '../context.ts';
 import { mainRef } from '../git/branches.ts';
+import { waitingMessage } from '../tickets/human.ts';
+import { withBranchRecords } from '../tickets/records.ts';
 import { painter, useColor } from '../style.ts';
 import { isClosed, missingDesigns, nextTicket, waitsOn } from '../tickets/queue.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
@@ -8,29 +10,6 @@ import { loadTickets, parseTicket } from '../tickets/store.ts';
 import { NothingToRun } from './errors.ts';
 import { protectedHits } from './protected.ts';
 import type { Checkout } from './types.ts';
-
-/**
- * A run that stops records it on its ticket branch, which main never sees until the merge. Read those records
- * so the queue on main skips a ticket whose branch already stopped blocked.
- */
-export function withBranchRecords(ctx: Context, tickets: Ticket[]): Ticket[] {
-  const { git } = ctx;
-  const heads = new Set(git('for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n'));
-  return tickets.map((ticket) => {
-    if (isClosed(ctx, ticket)) return ticket;
-    for (const provider of Object.keys(ctx.providers)) {
-      const name = `${provider}/${ticket.id}`;
-      if (!heads.has(name) || git('rev-list', '--count', `${mainRef(ctx)}..refs/heads/${name}`) === '0') continue;
-      try {
-        const copy = parseTicket(ctx, ticket.file, git('show', `refs/heads/${name}:${ctx.config.paths.tickets}/${ticket.file}`));
-        return { ...ticket, agentUsage: copy.agentUsage, changes: copy.changes, criteria: copy.criteria, review: copy.review };
-      } catch {
-        // Renamed or unreadable on the branch: main's copy stands.
-      }
-    }
-    return ticket;
-  });
-}
 
 /**
  * Tickets finished on a branch that main does not hold yet (git.mode `pr` or `local`): the queue must not run
@@ -73,7 +52,7 @@ export function selectTicket(ctx: Context, { branch, resumed, named }: Checkout,
   const tickets = loadTickets(ctx);
   const pending = onMain ? pendingReleases(ctx, tickets) : new Map<string, string>();
   if (named && pending.has(named.id)) throw new NothingToRun(named, pendingMessage(ctx, named.id, pending.get(named.id)!));
-  const selected = named && onMain ? tickets.find(({ id }) => id === named.id)
+  const selected = named && onMain ? withBranchRecords(ctx, tickets.filter(({ id }) => id === named.id))[0]
     : onMain ? nextTicket(ctx, withBranchRecords(ctx, tickets), epic, { includeBacklog: true, onSkip: logSkip(ctx), held: pending })
       : tickets.find(({ id }) => id === resumed?.ticketId);
   if (!selected) {
@@ -82,6 +61,8 @@ export function selectTicket(ctx: Context, { branch, resumed, named }: Checkout,
     return undefined;
   }
   if (named && isClosed(ctx, selected)) throw new NothingToRun(selected);
+  // Nothing has changed since the run that asked: another would only ask again.
+  if (selected.status === vocabulary(ctx.config).status.needsHuman) throw new NothingToRun(selected, `${waitingMessage(ctx, selected)}\nNo agent was run.`);
   // A ticket that needs another to land first would only stop blocked again.
   const waiting = waitsOn(ctx, selected, tickets);
   if (waiting.length) {
@@ -94,3 +75,5 @@ export function selectTicket(ctx: Context, { branch, resumed, named }: Checkout,
   }
   return selected;
 }
+
+export { withBranchRecords };

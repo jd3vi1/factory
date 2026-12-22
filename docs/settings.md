@@ -7,7 +7,7 @@
 | `project.ticketPrefix`, `ticketDigits` | required, `3` | Ids look like `T-001` |
 | `paths.tickets`, `board`, `guide`, `runs` | `docs/tickets`, `<tickets>/BOARD.md`, `AGENTS.md`, `.cache/ticket-runs` | Where things live. `runs` holds logs and `status.json` |
 | `paths.log`, `logArchive`, `log` | none | A release log: the runner opens an entry, the agent fills it in |
-| `tickets.statuses`, `types`, `priorities` | five statuses, `feature bug chore`, `P1 P2 P3` | The words tickets use |
+| `tickets.statuses`, `types`, `priorities` | six statuses, `feature bug chore`, `P1 P2 P3` | The words tickets use. `needsHuman` (`needs-human`, "Needs you") may be left out |
 | `git.main`, `remote`, `tag` | `main`, `origin`, `v{version}` | |
 | `git.mode`, `push` | `local`, `true` | `merge` merges, tags and pushes; `pr` pushes the branch and opens a pull request; `local` commits and stops |
 | `version.source` | `none` | `package.json`, `pyproject.toml`, `Cargo.toml` or `VERSION`. Each release bumps the patch |
@@ -21,8 +21,21 @@
 | `agents.default`, `maxMinutes`, `idleMinutes` | `claude`, `45`, `10` | Which agent, and when to stop one |
 | `agents.claudeTools`, `codexClientName` | a lean tool set, `factory_runner` | |
 | `release.requireCriteria` | `true` | Refuse to release with an unchecked criterion |
+| `protected` | the runner's config, CI workflows, test, lint and typecheck settings | Globs a run may not change and release by itself; `[]` turns it off |
 | `prompt.rules` | built in | Paragraphs that open every prompt. `{ticketId}`, `{guide}`, `{version}`, `{logPath}`, `{reservedPorts}`, `{tickets}`, `{run}`, `{verify}` and `{port:<name>}` are filled in |
 
-Not available yet: `release.when: "after-merge"`, `protected` other than the default (and the default is not enforced), `review` and `plan.approval` stop a run with a message. `ports.perRun` is ignored with a warning.
+Not available yet: `release.when: "after-merge"`, `review` and `plan.approval` stop a run with a message. `ports.perRun` is ignored with a warning.
 
 Test reports: `vitest-json` adds its own flags; `junit` adds a flag to pytest and otherwise reads `reportFile`; `plain` (the default) uses the exit status. `rerunTimeouts` runs the files that only timed out once more.
+
+## Protected paths
+
+A run whose changes against main (committed or not, renames and deletions included) touch a `protected` path does not release by itself. In `merge` mode the branch is pushed as a pull request when a remote and `gh` exist, and otherwise stays committed for a person to merge; in `pr` and `local` mode the paths are only named, in the message, the ticket note and the pull request. The default is `factory.config.json`, `.github/workflows/**`, and vitest, jest, playwright, pytest.ini, eslint, ruff and tsconfig settings at any depth; mixed files such as `package.json` and `pyproject.toml` are not protected. In a glob `**` crosses folders, `*` does not, and a pattern without a slash matches at the top only. The runner reads `protected` from main, and its own version bump, log and ticket files never count.
+
+A ticket that must change one lists it in `allows` (globs). Only a person writes it, on main: the runner reads it from there and puts back anything a run changed.
+
+A run that adds, removes or rewords a ticket's criteria is sent back to the agent until they read as they do on main.
+
+## Waiting for a person
+
+An agent that returns blocked with a `question` moves its ticket to `needs-human`, keeps its work on the branch and lets the queue go on. `factory next` and `list` show the question; `factory answer <id> "<text>"` makes the ticket ready, and the next prompt has the question and the answer. The ticket does not run again until then. A blocked result without a question stops the run as before.
