@@ -1,0 +1,20 @@
+/** Values a config may leave out. */
+export const CONFIG_FILE = 'factory.config.json';
+
+export const DEFAULT_COMMANDS = { tickets: 'factory', run: 'factory run', verify: 'factory verify' };
+
+export const DEFAULT_STATUSES = {
+  inProgress: { id: 'in-progress', label: 'In progress' },
+  ready: { id: 'ready', label: 'Ready' },
+  backlog: { id: 'backlog', label: 'Backlog' },
+  done: { id: 'done', label: 'Done' },
+  wontfix: { id: 'wontfix', label: "Won't fix" },
+};
+
+export const DEFAULT_TYPES = ['feature', 'bug', 'chore'];
+export const DEFAULT_PRIORITIES = ['P1', 'P2', 'P3'];
+export const DEFAULT_PROTECTED = [CONFIG_FILE];
+export const DEFAULT_IDLE_MINUTES = 10;
+/** Cap on one agent run: long enough for a passing run, short enough to notice one that never ends. */
+export const DEFAULT_MAX_MINUTES = 45;
+export const DEFAULT_SUMMARY_PATTERN = '^\\s*(?:Test Files\\b|Tests\\b|\\d+ passed\\b|Done:|Failed steps:|Open )';

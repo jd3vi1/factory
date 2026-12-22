@@ -5,9 +5,11 @@
 | Folder | Holds |
 |---|---|
 | `src/config/` | `schema.ts` (zod), `load.ts` (`findRoot(cwd)`, `loadConfig(root)`), `defaults.ts`. Nothing reads config at import time |
-| `src/context.ts` | `Context`: `{ root, config, git, commands, log }`, made once by the CLI and passed down |
+| `src/context.ts` | `Context`: `{ root, config, git, gitRaw, commands, log, providers, env }`, made once by the CLI and passed down |
+| `src/git/` | branches and main sync, parking and rebasing, the batch worktree |
+| `src/runner-status/` | `status.json` and the `factory status` view |
 | `src/tickets/` | store, schema, queue selection, board, views |
-| `src/runner/` | one file a stage: `select`, `branch`, `prepare`, `attempt`, `gate`, `publish`, and `run.ts` which only calls them |
+| `src/runner/` | the stages `checkout`, `select`, `branch`, `prepare`, `build` (with `attempt`, `gate` and `gaps`), `publish`, and `run.ts` which only calls them; `batch`, `handoff`, `reload` |
 | `src/gate/` | steps and `reporters/` |
 | `src/release/` | `versionSources.ts`, `log.ts`, `modes.ts` (merge, pr, local) |
 | `src/providers/` | one adapter per agent CLI, plus `stub` for tests |

@@ -28,9 +28,9 @@ In a Node project, call it the way `init` printed (for example `npx factory`). M
 1. Picks a ticket: one in progress, then the top ready one, then the backlog. A ticket waiting on another is skipped.
 2. Puts it on its own branch, `<agent>/<id>`, from your main branch.
 3. Marks it in progress and, if you configured them, bumps the version and opens a log entry.
-4. Gives the agent the ticket. The agent builds it and answers ready or blocked.
-5. Checks that every criterion is ticked, then runs your `gate` commands. On failure the agent gets one more try with the output.
-6. Commits, and releases according to `git.mode`.
+4. Gives the agent the ticket. The agent builds it and answers ready or blocked. An agent that prints nothing for `agents.idleMinutes` (10 by default), with nothing it started using the processor, is stopped as stalled; one that runs past `agents.maxMinutes` (45) is stopped too. Both keep the work, and the next try carries on from it.
+5. Checks that every criterion is ticked, runs your `quickCheck` commands if you set any, then your `gate` commands. On failure the agent gets one more try with the output.
+6. Commits, and releases according to `git.mode`. In `pr` and `local` mode the queue leaves a finished ticket alone until it reaches main.
 
 A run that cannot finish stops, keeps the work on the ticket's branch and says what to do. `--once` stops after one ticket; without it the queue carries on.
 
@@ -55,7 +55,7 @@ Merging into main and pushing to it happen only when `git.mode` is `merge`. Set 
 | `factory note` | Add a dated note |
 | `factory move` | Change a ticket's status |
 | `factory recommend` | Set the agent and model for a ticket |
-| `factory usage` | Runs, time, tokens and cost |
+| `factory usage [--suggest]` | Runs, time, tokens and cost, and what they suggest changing |
 | `factory review` | What the owner must check |
 | `factory approve` | Tick the owner-approval criteria |
 | `factory changes` | Ask for changes; the next run passes them on |
@@ -88,5 +88,6 @@ Claude Code plugin:
 
 - [Installing and undoing](docs/install.md)
 - [For agents](docs/agents.md)
+- [Settings](docs/settings.md)
 - [Ticket format](templates/tickets-readme.md)
 - [Architecture](docs/architecture.md)

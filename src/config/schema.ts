@@ -1,0 +1,137 @@
+/**
+ * The shape of factory.config.json. `schema.json` at the package root is generated from this for editors;
+ * tests/config.test.ts keeps the two in step.
+ */
+import { z } from 'zod';
+import {
+  DEFAULT_COMMANDS, DEFAULT_IDLE_MINUTES, DEFAULT_MAX_MINUTES, DEFAULT_PRIORITIES, DEFAULT_PROTECTED, DEFAULT_STATUSES,
+  DEFAULT_SUMMARY_PATTERN, DEFAULT_TYPES,
+} from './defaults.ts';
+
+const text = z.string().min(1);
+const line = z.string().regex(/^[^\r\n]+$/);
+const key = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/);
+/** A path inside the project: relative, with no `.` or `..` parts. */
+const path = z.string().regex(/^(?![A-Za-z]:|\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[^\\\r\n/]+(?:\/[^\\\r\n/]+)*$/);
+const port = z.number().int().min(1).max(65535);
+const minutes = z.number().int().positive();
+/** An argument array: the executable first. */
+const command = z.tuple([text], z.string());
+const status = z.strictObject({ id: key, label: line });
+const pattern = text.refine((value) => {
+  try {
+    new RegExp(value, 'm');
+    return true;
+  } catch {
+    return false;
+  }
+}, 'Expected a valid regular expression');
+
+const gateStep = z.strictObject({
+  name: key,
+  run: command,
+  report: z.enum(['vitest-json', 'junit', 'plain']).optional(),
+  /** Where a `junit` step writes its report. */
+  reportFile: path.optional(),
+  rerunTimeouts: z.boolean().optional(),
+});
+
+export const configSchema = z.strictObject({
+  $schema: text.optional(),
+  project: z.strictObject({
+    name: line.optional(),
+    ticketPrefix: key,
+    ticketDigits: z.number().int().min(1).max(16).default(3),
+  }),
+  paths: z.strictObject({
+    tickets: path.default('docs/tickets'),
+    /** Defaults to BOARD.md in the tickets folder. */
+    board: path.optional(),
+    guide: path.default('AGENTS.md'),
+    log: path.optional(),
+    logArchive: path.optional(),
+    runs: path.default('.cache/ticket-runs'),
+  }).prefault({}),
+  tickets: z.strictObject({
+    statuses: z.strictObject({ inProgress: status, ready: status, backlog: status, done: status, wontfix: status }).default(DEFAULT_STATUSES),
+    types: z.array(key).min(1).default(DEFAULT_TYPES),
+    priorities: z.array(key).min(1).default(DEFAULT_PRIORITIES),
+  }).prefault({}),
+  git: z.strictObject({
+    main: line.default('main'),
+    remote: line.default('origin'),
+    tag: text.regex(/^[^\s]*\{version\}[^\s]*$/).default('v{version}'),
+    mode: z.enum(['local', 'merge', 'pr']).default('local'),
+    push: z.boolean().default(true),
+  }).prefault({}),
+  version: z.strictObject({ source: path.default('none') }).prefault({}),
+  log: z.strictObject({
+    keep: z.number().int().positive().default(40),
+    heading: line.default('Log'),
+    stateHeading: line.default('Current state'),
+    versionRow: line.default('Version'),
+    archiveHeading: line.default('Log archive'),
+  }).optional(),
+  install: command.optional(),
+  commands: z.strictObject({
+    tickets: line.default(DEFAULT_COMMANDS.tickets),
+    run: line.default(DEFAULT_COMMANDS.run),
+    verify: line.default(DEFAULT_COMMANDS.verify),
+  }).prefault({}),
+  gate: z.array(gateStep).default([]),
+  quickCheck: z.array(z.strictObject({ name: key, run: command })).default([]),
+  verify: z.strictObject({
+    logPrefix: key.default('factory-verify-'),
+    summaryPattern: pattern.default(DEFAULT_SUMMARY_PATTERN),
+    commands: z.record(key, z.strictObject({ run: command, failurePattern: pattern.optional() })).default({}),
+  }).prefault({}),
+  ports: z.strictObject({
+    reserved: z.array(port).default([]),
+    probe: z.record(key, port).default({}),
+    perRun: z.strictObject({ base: port, size: z.number().int().positive() }).optional(),
+  }).optional(),
+  designs: z.strictObject({ folder: path, command: line }).optional(),
+  agents: z.strictObject({
+    default: z.enum(['codex', 'claude', 'agy']).default('claude'),
+    codexClientName: text.default('factory_runner'),
+    /** Claude Code's built-in tools for a ticket run. An empty list keeps every default tool, skill and MCP server. */
+    claudeTools: z.array(key).optional(),
+    /** Stop an agent CLI that runs longer than this. */
+    maxMinutes: minutes.default(DEFAULT_MAX_MINUTES),
+    idleMinutes: minutes.default(DEFAULT_IDLE_MINUTES),
+  }).prefault({}),
+  release: z.strictObject({
+    requireCriteria: z.boolean().default(true),
+    when: z.enum(['in-run', 'after-merge']).default('in-run'),
+  }).prefault({}),
+  protected: z.array(text).default(DEFAULT_PROTECTED),
+  review: z.strictObject({ enabled: z.boolean().default(false), agent: text.optional() }).prefault({}),
+  plan: z.strictObject({ approval: z.boolean().default(false) }).prefault({}),
+  /** Paragraphs that open every agent prompt. Left out, the runner uses its own generic ones. */
+  prompt: z.strictObject({ rules: z.array(text).optional() }).prefault({}),
+}).superRefine((config, ctx) => {
+  const unique = (values: string[], at: string[]) => {
+    if (new Set(values).size !== values.length) ctx.addIssue({ code: 'custom', path: at, message: 'Values must be unique' });
+  };
+  unique(Object.values(config.tickets.statuses).map(({ id }) => id), ['tickets', 'statuses']);
+  unique(config.tickets.types, ['tickets', 'types']);
+  unique(config.tickets.priorities, ['tickets', 'priorities']);
+  unique(config.gate.map(({ name }) => name), ['gate']);
+  config.gate.forEach(({ report, rerunTimeouts }, index) => {
+    if (rerunTimeouts && (!report || report === 'plain')) {
+      ctx.addIssue({ code: 'custom', path: ['gate', index, 'rerunTimeouts'], message: 'Requires a report that names failing tests' });
+    }
+  });
+  for (const [name, value] of Object.entries(config.ports?.probe ?? {})) {
+    if (config.ports?.reserved.includes(value)) {
+      ctx.addIssue({ code: 'custom', path: ['ports', 'probe', name], message: 'Probe port is reserved' });
+    }
+  }
+});
+
+type Parsed = z.infer<typeof configSchema>;
+/** A validated config with every default filled in. */
+export type Config = Omit<Parsed, 'paths'> & { paths: Parsed['paths'] & { board: string } };
+export type ConfigInput = z.input<typeof configSchema>;
+
+export type GateStep = z.infer<typeof gateStep>;

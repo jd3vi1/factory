@@ -1,0 +1,110 @@
+import type { Cost, CostUnit, Limits, Tokens } from '../usage/usage.ts';
+
+export type AgentResult = { status: 'ready' | 'blocked'; handoff: string };
+
+/** Per-million-token rates used to estimate cost when the CLI does not report one. */
+export type Rates = {
+  unit: CostUnit;
+  basis: string;
+  input: number;
+  cachedInput: number;
+  cacheWrite?: number;
+  output: number;
+};
+
+export type ModelSpec = { id: string; rates?: Rates };
+
+/** What a run did besides spend tokens: the numbers that say where its context and calls went. */
+export type RunStats = {
+  /** Model requests (Claude) or commands (Codex). */
+  calls: number;
+  /** Context size, in tokens, on the first request: what every later request re-reads before any work. */
+  baselineContext?: number;
+  /** The largest context any request carried. */
+  peakContext?: number;
+  /** Images (screenshots) the agent read; each stays in context for every later request. */
+  images?: number;
+  /** Tool calls by tool name. */
+  tools?: Record<string, number>;
+};
+
+export type RunRequest = {
+  cwd: string;
+  prompt: string;
+  model: ModelSpec;
+  effort: string;
+  /** Path to the JSON Schema the final message must match. */
+  schemaPath: string;
+  /** File to save the CLI's raw event stream to, for reading a run back later. */
+  tracePath?: string;
+  /** Stop the CLI after this long. */
+  timeoutMs?: number;
+  /** Stop it after this long with no output and nothing it started working. */
+  idleMs?: number;
+  /** The environment the CLI gets. */
+  env?: NodeJS.ProcessEnv;
+  onHeartbeat?: (beat: { lastOutputAt: number }) => void;
+  /** Claude Code's built-in tools; undefined keeps the adapter's lean set. */
+  claudeTools?: readonly string[];
+  /** The name the Codex adapter gives Codex's app server. */
+  codexClientName?: string;
+};
+
+export type RunOutput = {
+  launched: boolean;
+  failure?: string;
+  result?: AgentResult;
+  tokens: Tokens | null;
+  /** Cost the CLI reported itself. Left out when the runner should estimate from rates. */
+  cost?: Cost;
+  limits?: Limits;
+  /** Shell commands or tool calls the agent made. */
+  commands?: number;
+  stats?: RunStats;
+  /** How the CLI was launched when that changes what it loads, such as `lean` (trimmed tools and no skills). */
+  profile?: string;
+};
+
+/** The JSON Schema of the final message every agent returns. */
+export const RESULT_SCHEMA = {
+  type: 'object',
+  properties: { status: { type: 'string', enum: ['ready', 'blocked'] }, handoff: { type: 'string' } },
+  required: ['status', 'handoff'],
+  additionalProperties: false,
+};
+
+/** One agent CLI the ticket runner can drive. */
+export interface Provider {
+  /** Short id used on the command line, in branch names (`<provider>/<ticket>`) and in usage records. */
+  id: string;
+  /** Display name, such as `Codex CLI`. */
+  name: string;
+  models: Record<string, ModelSpec>;
+  defaultModel: string;
+  defaultEffort: string;
+  efforts: readonly string[];
+  run(request: RunRequest): Promise<RunOutput>;
+}
+
+export function parseResult(value: unknown): AgentResult | undefined {
+  if (typeof value === 'string') {
+    try {
+      return parseResult(JSON.parse(value));
+    } catch {
+      return;
+    }
+  }
+  const parsed = value as Partial<AgentResult> | null;
+  if ((parsed?.status === 'ready' || parsed?.status === 'blocked') && typeof parsed.handoff === 'string') {
+    return { status: parsed.status, handoff: parsed.handoff };
+  }
+}
+
+export function estimateCost(tokens: Tokens | null, rates: Rates | undefined): Cost | null {
+  if (!tokens || !rates) return null;
+  const written = rates.cacheWrite === undefined ? 0 : tokens.cacheWrite ?? 0;
+  const fresh = tokens.input - tokens.cachedInput - written;
+  const amount = (fresh * rates.input + tokens.cachedInput * rates.cachedInput +
+    written * (rates.cacheWrite ?? 0) + tokens.output * rates.output) / 1_000_000;
+  return { amount, unit: rates.unit, source: 'estimated', basis: rates.basis };
+}
