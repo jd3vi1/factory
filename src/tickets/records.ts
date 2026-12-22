@@ -1,0 +1,98 @@
+/**
+ * A run records what happened on its ticket branch, which main does not see until the merge. These read those
+ * records, so `next`, `list`, the board and the queue on main agree, and write a person's answer back to them.
+ */
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Context } from '../context.ts';
+import { mainRef } from '../git/branches.ts';
+import { PARK_SUBJECT, worktreeOf } from '../git/rebase.ts';
+import { isClosed } from './queue.ts';
+import { vocabulary, type Ticket, type TicketData } from './schema.ts';
+import { parseTicket, updateTicket } from './store.ts';
+
+/** The ticket's branch that holds commits main lacks, and the ticket as its files now read there. */
+function branchRecord(ctx: Context, ticket: Ticket): { name: string; copy: Ticket; dir: string | undefined } | undefined {
+  const { git } = ctx;
+  const heads = new Set(git('for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n'));
+  const path = `${ctx.config.paths.tickets}/${ticket.file}`;
+  for (const provider of Object.keys(ctx.providers)) {
+    const name = `${provider}/${ticket.id}`;
+    if (!heads.has(name) || git('rev-list', '--count', `${mainRef(ctx)}..refs/heads/${name}`) === '0') continue;
+    try {
+      const dir = worktreeOf(git, name);
+      const text = dir && existsSync(join(dir, path)) ? readFileSync(join(dir, path), 'utf8') : git('show', `refs/heads/${name}:${path}`);
+      return { name, dir, copy: parseTicket(ctx, ticket.file, text) };
+    } catch {
+      // Renamed or unreadable on the branch: main's copy stands.
+    }
+  }
+  return undefined;
+}
+
+/** A status a run or a person gave the ticket on its branch, which main's copy does not have. */
+const statusFromBranch = (ctx: Context, copy: Ticket) => {
+  const { status } = vocabulary(ctx.config);
+  return copy.status === status.needsHuman || copy.answer !== undefined || (copy.plan?.approved && copy.status === status.ready);
+};
+
+export function withBranchRecords(ctx: Context, tickets: Ticket[]): Ticket[] {
+  return tickets.map((ticket) => {
+    if (isClosed(ctx, ticket)) return ticket;
+    const copy = branchRecord(ctx, ticket)?.copy;
+    if (!copy) return ticket;
+    const { agentUsage, changes, criteria, review, question, answer, plan } = copy;
+    return {
+      ...ticket, agentUsage, changes, criteria, review, question, answer, plan,
+      ...statusFromBranch(ctx, copy) && { status: copy.status },
+    };
+  });
+}
+
+/** Only the waiting status, for the board: it is a file on main and everything else stays main's. */
+export function withHumanStatus(ctx: Context, tickets: Ticket[]): Ticket[] {
+  const { status } = vocabulary(ctx.config);
+  try {
+    return tickets.map((ticket) => {
+      if (isClosed(ctx, ticket)) return ticket;
+      return branchRecord(ctx, ticket)?.copy.status === status.needsHuman ? { ...ticket, status: status.needsHuman } : ticket;
+    });
+  } catch {
+    return tickets; // No Git or no main branch yet.
+  }
+}
+
+/** Replace one file in the tip commit of a branch that is not checked out, keeping it a parked commit. */
+function amendBranch(ctx: Context, branch: string, path: string, text: string): void {
+  const { git } = ctx;
+  const ref = `refs/heads/${branch}`;
+  const tip = git('rev-parse', ref);
+  const scratch = mkdtempSync(join(tmpdir(), 'factory-index-'));
+  try {
+    const env = { ...ctx.env, GIT_INDEX_FILE: join(scratch, 'index') };
+    const raw = (args: string[], input?: string) => execFileSync('git', args, { cwd: ctx.root, env, input, encoding: 'utf8' }).trim();
+    raw(['read-tree', tip]);
+    const blob = raw(['hash-object', '-w', '--stdin'], text);
+    raw(['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`]);
+    const parked = git('show', '-s', '--format=%s', tip) === PARK_SUBJECT;
+    const commit = raw(['commit-tree', raw(['write-tree']), '-p', parked ? git('rev-parse', `${tip}~1`) : tip, '-m', PARK_SUBJECT]);
+    git('update-ref', ref, commit, tip);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/** Change the ticket where its record is: on its branch when a run left one, else main's checkout. */
+export function writeRecord(ctx: Context, ticket: Ticket, update: (data: TicketData) => Partial<TicketData>): Ticket {
+  const found = branchRecord(ctx, ticket);
+  if (!found) return updateTicket(ctx, ticket.file, update);
+  if (found.dir) return updateTicket({ ...ctx, root: found.dir }, ticket.file, update);
+  const { file, ...data } = found.copy;
+  const next = { ...data, ...update(data) };
+  const text = `${JSON.stringify(next, null, 2)}\n`;
+  parseTicket(ctx, file, text); // Refuses what the schema would.
+  amendBranch(ctx, found.name, `${ctx.config.paths.tickets}/${file}`, text);
+  return { ...next, file };
+}

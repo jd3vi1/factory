@@ -7,7 +7,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { runJsonLines } from './process.ts';
 import type { LimitSnapshot, Tokens } from '../usage/usage.ts';
 import { parseResult, traceEvents, type AgentResult, type Provider, type RunOutput } from './types.ts';
@@ -38,6 +38,7 @@ export function stubProvider(script: string, env: NodeJS.ProcessEnv): Provider {
     defaultModel: 'echo',
     defaultEffort: 'medium',
     efforts: ['low', 'medium', 'high'],
+    resumes: true,
     async readLimits() {
       const file = env.FACTORY_STUB_LIMITS;
       return file && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as LimitSnapshot : undefined;
@@ -47,7 +48,7 @@ export function stubProvider(script: string, env: NodeJS.ProcessEnv): Provider {
       for (const event of traceEvents(trace)) stream.observe(event);
       return { tokens: stream.tokens(), commands: 0 };
     },
-    async run({ cwd, prompt, tracePath, timeoutMs, idleMs, env: given = env, onHeartbeat }) {
+    async run({ cwd, prompt, tracePath, timeoutMs, idleMs, env: given = env, onHeartbeat, resume, keepSession }) {
       const promptFile = tracePath ? tracePath.replace(/\.jsonl$/, '.prompt.txt') : join(tmpdir(), `factory-stub-${process.pid}.txt`);
       writeFileSync(promptFile, prompt);
       let result: AgentResult | undefined;
@@ -61,10 +62,12 @@ export function stubProvider(script: string, env: NodeJS.ProcessEnv): Provider {
         trace: tracePath, onHeartbeat,
         maxMs: env.FACTORY_STUB_TIMEOUT_MS ? Number(env.FACTORY_STUB_TIMEOUT_MS) : timeoutMs,
         idleMs: env.FACTORY_STUB_IDLE_MS ? Number(env.FACTORY_STUB_IDLE_MS) : idleMs,
-        env: { ...given, FACTORY_STUB_PROMPT: promptFile },
+        env: { ...given, FACTORY_STUB_PROMPT: promptFile, FACTORY_STUB_RESUME: resume ?? '' },
       });
+      // A session id survives a resume, like the real CLIs'.
+      const sessionId = resume ?? (keepSession ? `stub-${basename(promptFile, '.prompt.txt')}` : undefined);
       const limit = stream.limit();
-      return { launched, failure: limit?.message ?? failure, ...(limit ? { limit } : {}), sleptSeconds, result, data, tokens: stream.tokens(), commands: 0 };
+      return { launched, failure: limit?.message ?? failure, ...(limit ? { limit } : {}), sleptSeconds, result, data, sessionId, tokens: stream.tokens(), commands: result ? 1 : 0 };
     },
   };
 }

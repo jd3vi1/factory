@@ -18,7 +18,12 @@ import { recoverRecords } from './record.ts';
 import { bringMainUpToDate, commitTicketEdits } from './sync.ts';
 import { applyHandoff } from './takeover.ts';
 import { setPhase, startStatus } from './status.ts';
-import type { RunOptions, TicketRun } from './types.ts';
+import { reload, type RunOptions, type TicketRun } from './types.ts';
+import { waitingMessage } from '../tickets/human.ts';
+import { withBranchRecords } from '../tickets/records.ts';
+import { NeedsHuman, setAside } from './human.ts';
+import { planTicket } from './planning.ts';
+import { needsPlan } from '../tickets/plan.ts';
 
 export type Session = {
   /** Restarts the process when a pull or rebase changed the runner or its config. */
@@ -85,17 +90,27 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
       try {
         if (run.ticket.status !== vocabulary(ctx.config).status.done) {
           const { version, feedback } = prepareTicket(ctx, run);
+          if (needsPlan(ctx, reload(ctx, run.ticket)!)) await planTicket(ctx, run);
           await buildTicket(ctx, run, { version, feedback, retries, rerun });
           commitTicket(ctx, run);
-        } else commitClosedTicket(ctx, run);
+        } else await commitClosedTicket(ctx, run);
         await publishTicket(ctx, run, session);
       } catch (error) {
-        setPhase(run, 'stopped');
-        // In a queue, set this ticket aside and go on with the others.
-        if (!(error instanceof LimitError) || once || parkBranch(ctx, run.branch).action === 'stop') throw error;
-        ctx.log(error.message);
-        limited.add(error.provider);
-        limitStop = error;
+        if (!(error instanceof NeedsHuman)) {
+          setPhase(run, 'stopped');
+          // In a queue, set this ticket aside and go on with the others.
+          if (!(error instanceof LimitError) || once || parkBranch(ctx, run.branch).action === 'stop') throw error;
+          ctx.log(error.message);
+          limited.add(error.provider);
+          limitStop = error;
+          continue;
+        }
+        setPhase(run, 'waiting for you');
+        const stayed = setAside(ctx, run, session);
+        ctx.log(`\n${waitingMessage(ctx, stayed ? reload(ctx, run.ticket)! : withBranchRecords(ctx, [reload(ctx, run.ticket)!])[0]!)}`);
+        if (stayed) return;
+        current = undefined;
+        claim.release();
         continue;
       }
       setPhase(run, 'finished');

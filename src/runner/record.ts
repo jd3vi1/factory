@@ -96,6 +96,7 @@ export function stopReasonFor(outcome: string, { limit, needsHuman }: { limit?: 
   const reasons: Record<string, StopReason> = {
     'Check passed': 'passed', 'Check failed': 'gate', 'Quick check failed': 'quick-check', 'Incomplete release': 'incomplete',
     'Blocked': needsHuman ? 'needs-human' : 'blocked', 'Did not start': 'launch-failed', 'Timed out': 'timeout', 'Stalled': 'stalled',
+    'Approved': 'passed', 'Planned': 'needs-human', 'Changes requested': 'review',
     [INTERRUPTED]: 'interrupted',
   };
   return reasons[outcome] ?? 'cli-error';

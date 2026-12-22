@@ -49,13 +49,15 @@ Before each attempt the runner estimates its cost from past attempts on the boar
 - **released without human edits**: of those released, the share with no requested changes and no earlier stopped attempt;
 - **median ticket-to-release time**: from a ticket's first attempt to its release.
 
+With `release.when: "after-merge"` a merged ticket is listed as merged and waiting for release, and is not counted as released.
+
 ## Checks on main
 
 ```json
 "afterRelease": [{ "name": "browser", "run": ["npm", "run", "test:browser"] }]
 ```
 
-These are checks too slow for the gate. They run on main, in `.claude/worktrees/verify-main`, after a `factory run` that released something, and by hand with `factory verify-main`. A failure files one bug ticket naming the release and the check; while that ticket is open the same check does not file another. Logs are in `.cache/ticket-runs/verify-main/`.
+These are checks too slow for the gate. They run on main, in `.claude/worktrees/verify-main`, after a `factory run` that changed main, after a `factory release` that released something, and by hand with `factory verify-main`. A failure files one bug ticket naming the release and the check; while that ticket is open the same check does not file another. Logs are in `.cache/ticket-runs/verify-main/`.
 
 ## Scheduling
 

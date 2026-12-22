@@ -32,7 +32,13 @@ In a Node project, call it the way `init` printed (for example `npx factory`). M
 5. Checks that every criterion is ticked, runs your `quickCheck` commands if you set any, then your `gate` commands. On failure the agent gets one more try with the output.
 6. Commits, and releases according to `git.mode`. In `pr` and `local` mode the queue leaves a finished ticket alone until it reaches main.
 
-`--parallel <n>` runs several tickets at once, each in its own worktree ([details](docs/settings.md#running-tickets-side-by-side)).
+`--parallel <n>` runs several tickets at once, each in its own worktree ([details](docs/parallel.md)):
+
+```sh
+factory run --parallel 3                  # the queue, three at a time
+factory run T-004,T-007 --parallel 2      # just these two
+factory release                           # with release.when "after-merge", once they are merged
+```
 
 A run that cannot finish stops, keeps the work on the ticket's branch and says what to do. `--once` stops after one ticket; without it the queue carries on.
 
@@ -57,12 +63,13 @@ In `pr` and `local` mode, release after merging instead (`release.when: "after-m
 | `factory show <id> [--brief]` | One ticket |
 | `factory new` | Create a ticket |
 | `factory draft` | An agent proposes a ticket from one line; `--edit <id>` revises it. The agent works in a throwaway copy of your checkout, and nothing runs a draft |
-| `factory accept` | Make a draft ready |
+| `factory accept` | Make a draft ready, or approve a plan |
 | `factory note` | Add a dated note |
 | `factory move` | Change a ticket's status |
 | `factory recommend` | Set the agent and model for a ticket |
 | `factory usage [--suggest]` | Runs, time, tokens and cost, and what they suggest changing |
 | `factory review` | What the owner must check |
+| `factory answer <id> "<text>"` | Answer the question a ticket waits on |
 | `factory approve` | Tick the owner-approval criteria |
 | `factory changes` | Ask for changes; the next run passes them on |
 | `factory handoff` | Pass a ticket branch to another agent |

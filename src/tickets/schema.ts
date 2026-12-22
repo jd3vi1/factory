@@ -8,12 +8,12 @@ export type Status = string;
 
 /** Everything about ticket ids and statuses that the config decides. */
 export function vocabulary(config: Config) {
-  const { inProgress, ready, backlog, done, wontfix } = config.tickets.statuses;
-  const order = [inProgress, ready, backlog, done, wontfix];
+  const { needsHuman, inProgress, ready, backlog, done, wontfix } = config.tickets.statuses;
+  const order = [needsHuman, inProgress, ready, backlog, done, wontfix];
   const prefix = `${config.project.ticketPrefix}-`;
   const stem = `${prefix}\\d{${config.project.ticketDigits},}`;
   return {
-    status: { inProgress: inProgress.id, ready: ready.id, backlog: backlog.id, done: done.id, wontfix: wontfix.id },
+    status: { needsHuman: needsHuman.id, inProgress: inProgress.id, ready: ready.id, backlog: backlog.id, done: done.id, wontfix: wontfix.id },
     statuses: order.map(({ id }) => id),
     statusNames: Object.fromEntries(order.map(({ id, label }) => [id, label])) as Record<string, string>,
     types: config.tickets.types,
@@ -65,9 +65,16 @@ function buildSchema(ctx: Context) {
     recommended: recommended.optional(),
     /** Tickets that must be closed before this one can run; the queue skips it until then. */
     dependsOn: z.array(id).optional(),
+    /** Protected paths (globs) this ticket may change. A person writes it, on main. */
+    allows: z.array(text).optional(),
     notes: z.array(z.strictObject({ date: z.iso.date(), text })).optional(),
     /** Files the owner must look at before approving. */
     review: z.array(z.strictObject({ path: text, what: text })).optional(),
+    /** What an agent asked a person, and their answer until a run has used it. */
+    question: text.optional(),
+    answer: text.optional(),
+    /** The plan a run wrote for approval before building (plan.approval). */
+    plan: z.strictObject({ text, approved: z.boolean() }).optional(),
     /** Changes the owner asked for after reviewing, read by the next run. */
     changes: text.optional(),
     agentUsage: z.array(attemptSchema).optional(),

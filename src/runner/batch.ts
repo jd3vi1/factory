@@ -15,7 +15,9 @@ import { LOCKS_ENV, lockTicket } from '../lock/runner.ts';
 import { painter, useColor } from '../style.ts';
 import { draftMessage } from '../tickets/accept.ts';
 import { isClosed, nextTicket } from '../tickets/queue.ts';
+import { waitingMessage } from '../tickets/human.ts';
 import { loadTickets, readTicket } from '../tickets/store.ts';
+import { vocabulary } from '../tickets/schema.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { ensureIgnored } from './ignore.ts';
 import { LIMIT_REPORT_ENV, leftOut, noteLimit, setAside, takeReport, type Limited } from './limited.ts';
@@ -83,6 +85,8 @@ function batchTickets(ctx: Context, ids: string[], dir: string, ports: Record<st
   for (const [index, id] of ids.entries()) {
     const ticket = readTicket(ctx, id);
     if (isClosed(ctx, ticket)) { ctx.log(p.dim(`${ticket.id} is ${ticket.status}; skipped.`)); continue; }
+    const [record] = withBranchRecords(ctx, [ticket]);
+    if (record!.status === vocabulary(ctx.config).status.needsHuman) { ctx.log(p.dim(waitingMessage(ctx, record!))); continue; }
     if (ticket.draft) { ctx.log(p.dim(draftMessage(ctx, ticket.id))); continue; }
     const waiting = pendingReleases(ctx, [ticket]).get(ticket.id);
     if (waiting) { ctx.log(p.dim(pendingMessage(ctx, ticket.id, waiting))); continue; }
@@ -105,8 +109,8 @@ function batchTickets(ctx: Context, ids: string[], dir: string, ports: Record<st
       execFileSync(process.execPath, args, {
         cwd: dir, stdio: 'inherit', env: { ...ctx.env, ...ports, [WORKTREE_ENV]: '1', [LOCKS_ENV]: `${lock.name}:${lock.token}`, [LIMIT_REPORT_ENV]: report },
       });
-      // Only a merged branch can go; in pr and local mode it is the release.
-      if (ctx.config.git.mode === 'merge') dropBranch(inside, branch);
+      // Only a merged branch can go; in pr and local mode, or when it waits for a person, it is the release.
+      if (inside('rev-list', '--count', `${mainRef(ctx)}..refs/heads/${branch}`) === '0') dropBranch(inside, branch);
       else inside('switch', '--quiet', '--detach');
     } catch (error) {
       const hit = takeReport(report);

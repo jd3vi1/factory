@@ -5,6 +5,8 @@ import { performHandoff, parseHandoff, recordHandoff } from '../runner/handoff.t
 import { painter, useColor } from '../style.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { renderTicketList } from '../tickets/list.ts';
+import { answerTicket, waitingMessage } from '../tickets/human.ts';
+import { withBranchRecords, writeRecord } from '../tickets/records.ts';
 import { isClosed, matchesEpic, nextTicket } from '../tickets/queue.ts';
 import { acceptTicket } from '../tickets/accept.ts';
 import { ticketWarnings } from '../tickets/quality.ts';
@@ -38,11 +40,20 @@ function printJson(ctx: Context, ticket: Ticket | undefined, field: string | und
 
 /** The recorded runs as the suggestions read them. One that never started says nothing about the agent. */
 function attemptRecords(ctx: Context, tickets: Ticket[]): AttemptRecord[] {
-  return tickets.flatMap((ticket) => (ticket.agentUsage ?? []).filter(({ outcome, stopReason }) =>
-    outcome !== 'Did not start' && outcome !== 'Running' && stopReason !== 'interrupted' && stopReason !== 'usage-limit').map((run) => ({
-    ticket: ticket.id, epic: ticket.epic, type: ticket.type, agent: run.provider, model: run.model, effort: run.effort, startedAt: run.startedAt,
-    passed: run.outcome === 'Check passed', seconds: run.seconds, cost: run.cost, gateFailure: run.gateFailure,
-  })));
+  return tickets.flatMap((ticket) => {
+    const records: AttemptRecord[] = [];
+    for (const run of ticket.agentUsage ?? []) {
+      // A review's notes say what the run before it got wrong; its own numbers are not the builder's.
+      const built = records.at(-1);
+      if (built && run.reviewNotes) built.reviewNotes = [...built.reviewNotes ?? [], ...run.reviewNotes];
+      if (run.role || run.outcome === 'Did not start' || run.outcome === 'Running' || run.stopReason === 'interrupted' || run.stopReason === 'usage-limit') continue;
+      records.push({
+        ticket: ticket.id, epic: ticket.epic, type: ticket.type, agent: run.provider, model: run.model, effort: run.effort, startedAt: run.startedAt,
+        passed: run.outcome === 'Check passed', seconds: run.seconds, cost: run.cost, gateFailure: run.gateFailure,
+      });
+    }
+    return records;
+  });
 }
 
 /** A warning, never a failure; closed tickets are history. */
@@ -62,7 +73,7 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
   if (command === 'list' || command === 'all') {
     if (status !== undefined && !statuses.includes(status)) throw new Error(`--status must be one of ${statuses.join(', ')}.`);
     const tickets = loadTickets(ctx);
-    ctx.log(renderTicketList(ctx, tickets, { epic, status, columns: process.stdout.columns, styled: color }));
+    ctx.log(renderTicketList(ctx, withBranchRecords(ctx, tickets), { epic, status, columns: process.stdout.columns, styled: color }));
     writeBoard(ctx, tickets);
     return;
   }
@@ -76,10 +87,13 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
     ctx.log(renderUsageReport(ctx, loadTickets(ctx), { epic, columns: process.stdout.columns, styled: color }));
   } else if (command === 'next') {
     const tickets = loadTickets(ctx);
-    const t = nextTicket(ctx, tickets, epic, { held: pendingReleases(ctx, tickets) });
+    const current = withBranchRecords(ctx, tickets);
+    const t = nextTicket(ctx, current, epic, { held: pendingReleases(ctx, tickets) });
     if (json) printJson(ctx, t, field);
     else if (!t) console.log(p.dim(`Nothing in progress or ready${epic ? ` in an epic matching "${epic}"` : ''}.`));
     else show(ctx, full ? renderTicket(t) : brief(ctx, t));
+    const waiting = current.filter((other) => other.status === vocabulary(ctx.config).status.needsHuman && matchesEpic(other, epic));
+    if (!json) for (const other of waiting) console.log(p.warn(`\n${waitingMessage(ctx, other)}`));
   } else if (command === 'note' && args.length >= 2) {
     const t = readTicket(ctx, args[0]);
     addNote(ctx, t, args.slice(1).join(' '));
@@ -97,6 +111,12 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
         if (failed.length) console.log(p.fail(`Could not open: ${failed.join(', ')}`));
       }
     }
+  } else if (command === 'answer' && args.length >= 2) {
+    const t = readTicket(ctx, args[0]);
+    answerTicket(ctx, t, args.slice(1).join(' '));
+    writeBoard(ctx);
+    console.log(p.ok(`Recorded the answer for ${p.bold(t.id)}; it is ready.`));
+    console.log(p.dim(`Resume with ${p.command(`${ctx.commands.run} --once`)}.`));
   } else if (command === 'changes' && args.length >= 1) {
     const t = readTicket(ctx, args[0]);
     requestChanges(ctx, t, args.slice(1).join(' '));
@@ -126,7 +146,7 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
       console.log(p.ok(`${p.bold(t.id)}: ${plan.from} is now ${plan.to}.`) + `\n  Continue with: ${p.command(`${ctx.commands.run} --handoff ${args[1]}`)}`);
     }
   } else if (command === 'show') {
-    const t = readTicket(ctx, args[0]);
+    const t = withBranchRecords(ctx, [readTicket(ctx, args[0])])[0]!;
     if (json) printJson(ctx, t, field);
     else if (short) show(ctx, brief(ctx, t));
     else show(ctx, renderTicket(t));
@@ -148,7 +168,10 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
     const t = readTicket(ctx, args[0]);
     const status = args[1]!;
     if (!statuses.includes(status)) throw new Error(`status must be one of ${statuses.join(', ')}`);
-    moveTicket(ctx, t, status, args[2]);
+    // A ticket that waits on a person is recorded on its branch; move it there, and drop the question.
+    if (withBranchRecords(ctx, [t])[0]!.status === vocabulary(ctx.config).status.needsHuman) {
+      writeRecord(ctx, t, (data) => ({ status, version: args[2] ?? data.version, question: undefined, answer: undefined }));
+    } else moveTicket(ctx, t, status, args[2]);
     writeBoard(ctx);
     console.log(p.ok(`${p.bold(t.id)} is ${status}.`));
   }

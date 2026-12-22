@@ -8,6 +8,7 @@ import type { Context } from '../context.ts';
 import { mainRef, readTicketBranches, type TicketBranch } from '../git/branches.ts';
 import { getProvider, resolveEffort, type Providers } from '../providers/index.ts';
 import type { Ticket } from '../tickets/schema.ts';
+import { builderRuns } from '../usage/usage.ts';
 import { addNote } from '../tickets/store.ts';
 
 export type Handoff = { provider: string; model?: string; effort?: string };
@@ -70,7 +71,7 @@ export function recordHandoff(ctx: Context, ticket: Ticket, from: string, to: Ha
 
 /** What the incoming agent is told: it is continuing someone else's work, not starting. */
 export function takeoverPrompt(ctx: Context, ticket: Ticket, from: string, branch: string): string {
-  const last = [...(ticket.agentUsage ?? [])].reverse().find(({ provider }) => provider === from);
+  const last = [...builderRuns(ticket.agentUsage)].reverse().find(({ provider }) => provider === from);
   return [
     `You are taking over ${ticket.id} from ${from}, which stopped before the ticket was finished (usage limit, or the owner's choice).`,
     `The branch ${branch} holds its commits and its uncommitted work. Start with \`git status\` and \`git diff ${ctx.config.git.main}\`, read the ticket notes, and build on what is there; don't start over.`,

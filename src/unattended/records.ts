@@ -32,7 +32,7 @@ export function latestTickets(ctx: Context): Ticket[] {
     if (!place || isClosed(ctx, ticket)) return ticket;
     try {
       const copy = parseTicket(ctx, ticket.file, readFileSync(join(place.dir, ctx.config.paths.tickets, ticket.file), 'utf8'));
-      return { ...ticket, status: copy.status, version: copy.version, agentUsage: copy.agentUsage, changes: copy.changes, criteria: copy.criteria, review: copy.review, notes: copy.notes };
+      return { ...ticket, status: copy.status, version: copy.version, agentUsage: copy.agentUsage, changes: copy.changes, criteria: copy.criteria, review: copy.review, notes: copy.notes, question: copy.question, answer: copy.answer, plan: copy.plan };
     } catch {
       return ticket;
     }

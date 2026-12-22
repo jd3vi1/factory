@@ -13,6 +13,7 @@ import { createProviders } from '../providers/index.ts';
 import { resolveCommand } from '../providers/process.ts';
 import { painter, useColor } from '../style.ts';
 import { renderBoard, writeBoard } from '../tickets/board.ts';
+import { withHumanStatus } from '../tickets/records.ts';
 import { loadTickets } from '../tickets/store.ts';
 import type { Config } from '../config/schema.ts';
 import type { Ticket } from '../tickets/schema.ts';
@@ -90,7 +91,7 @@ function doctorDeps(env: NodeJS.ProcessEnv): DoctorDeps<Config, Ticket> {
       return loadConfig(root);
     },
     loadTickets: (root, config) => loadTickets(createContext(root, config, env)),
-    renderBoard: (tickets, config) => renderBoard(createContext(resolve('.'), config, env), tickets),
+    renderBoard: (tickets, config) => { const ctx = createContext(resolve('.'), config, env); return renderBoard(ctx, withHumanStatus(ctx, tickets)); },
     provider: (id) => {
       if (!Object.hasOwn(providers, id)) return undefined;
       // The stub is a script Node runs; the others are found the way a run finds them.

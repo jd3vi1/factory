@@ -13,6 +13,11 @@
 | `src/gate/` | steps and `reporters/` |
 | `src/release/` | `versionSources.ts`, `log.ts`, `modes.ts` (merge, pr, local), `after-merge.ts` (`factory release`) |
 | `src/lock/` | lock files under the Git common directory; `parallel.ts` in `src/runner/` runs tickets side by side |
+| `src/runner/aside.ts` | `runAside`: one read-only session (review, plan) in a snapshot worktree, with the limit hold, budget and attempt record of a build |
+| `src/runner/review.ts`, `approval.ts` | The review station, and `diffPrint`: the hash of the ticket's own diff that an approval covers |
+| `src/runner/planning.ts`, `src/tickets/plan.ts` | The planning run, and what a plan means for a ticket (`needsPlan`, `acceptPlan`) |
+| `src/runner/human.ts`, `src/tickets/human.ts`, `records.ts` | `needs-human`: asking, setting the branch aside, answering, and reading tickets as their branches have them |
+| `src/runner/protected.ts` | Paths a run may not release by itself, read from main; `allows` |
 | `src/providers/` | one adapter per agent CLI, plus `stub` for tests |
 | `src/init/`, `src/doctor/` | detection, scaffolding, managed blocks; invariants |
 | `src/draft/` | `factory draft`: the prompt and the answer's shape; the agent works in a throwaway copy of the checkout |
@@ -31,6 +36,10 @@
 | `src/runner/tree.ts` | Whether files changed since the quick check, so the gate can skip what it just ran |
 
 A provider may add `fromTrace` (what a stopped run spent, from its saved stream), `readLimits`, and `limit` in its output.
+
+## Stations
+
+The build stage (`build.ts`) is: agent, quick check, gate, then review. A failed check or a review's changes go back to the same session where the provider can resume it (`resumes`, `RunRequest.resume`). Retries, quick-check retries and review rounds each have their own limit. A station that needs a person calls `askHuman`, which throws `NeedsHuman`; `run.ts` sets the branch aside and goes on. `publishTicket` releases only what `approvalStands` for, and reviews again outside the release lock otherwise. A role other than the builder is on the attempt record (`role`), and first-pass figures read `builderRuns` only.
 
 ## Shared contracts
 

@@ -39,7 +39,7 @@ function runSpec(ctx: Context) {
       { name: 'handoff', arg: 'agent[/model[/effort]]', desc: 'Continue the ticket branch you are on (or the named ticket\'s branch) with another agent, keeping its commits and uncommitted work. The branch is renamed to the new agent.', values: providerIds },
       { name: 'unattended', desc: 'Never ask anything: each ticket runs in a worktree, one that needs a person is left with its question, and a summary is written. Exit 0 clean, 1 error, 2 tickets wait for a person, 3 budget reached.' },
       { name: 'budget', arg: 'amount', desc: 'Stop before a ticket the rest of this amount is not likely to cover. In budget.unit, usd unless configured.' },
-      { name: 'retries', arg: 'n', desc: 'Agent reruns after a failed gate or an incomplete release, with the failure in the prompt. 0 stops at once.', default: '1', values: ['0', '1', '2', '3'] },
+      { name: 'retries', arg: 'n', desc: 'Agent reruns after a failed gate or an incomplete release, with the failure in the prompt; 0 stops at once. A failed quick check has its own allowance (quickCheckRetries).', default: '1', values: ['0', '1', '2', '3'] },
     ],
     notes: [
       ...list.map((p) =>
@@ -89,6 +89,11 @@ export function factoryCli(ctx: Context): Cli {
       options: [{ name: 'open', desc: 'Open the files with the OS default app.' }],
       examples: [`${t} review ${prefix}141 --open`, `${t} review ${prefix}141 add docs/x.md "Check the tone"`],
     },
+    {
+      name: 'answer', summary: 'Answer the question a ticket waits on; the next run reads it.',
+      positionals: [id, { name: 'text', desc: 'Your answer.', rest: true }],
+      examples: [`${t} answer ${prefix}141 "Use the first option"`],
+    },
     { name: 'approve', summary: 'Owner approves: ticks the ticket’s owner-approval criteria.', positionals: [id] },
     {
       name: 'changes', summary: 'Owner asks for changes: the next run gives them to the agent.',
@@ -124,7 +129,7 @@ export function factoryCli(ctx: Context): Cli {
       ],
       examples: [`${t} draft "Export the report as CSV"`, `${t} draft --edit ${prefix}141 "Leave the totals out"`],
     },
-    { name: 'accept', summary: 'Accept a draft, which makes it ready to run.', positionals: [id] },
+    { name: 'accept', summary: 'Accept a draft, or approve a ticket\'s plan; either makes it ready to run.', positionals: [id] },
     {
       name: 'move', summary: 'Change a ticket’s status.',
       positionals: [id, { name: 'status', values: statuses }, { name: 'version', desc: 'The release that finished it, when the status is done.', optional: true }],

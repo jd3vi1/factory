@@ -21,6 +21,7 @@ const MARGIN_MS = 1000;
 
 export class LimitError extends Error {
   readonly provider: string;
+  /** In epoch seconds, null when unknown. */
   readonly resetsAt: number | null;
   /** As for any run that leaves a ticket unfinished for reasons outside the code. */
   readonly exitCode = 2;
