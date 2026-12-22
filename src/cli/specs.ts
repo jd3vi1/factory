@@ -29,6 +29,7 @@ function runSpec(ctx: Context) {
       { name: 'once', desc: 'Stop after one ticket.' },
       { name: 'worktree', desc: 'Run the batch in one git worktree, ticket after ticket, merging each into main. A stopped ticket resumes in its saved checkout. Your checkout is never switched. Needs tickets (141,142) or --epic.' },
       { name: 'rerun', desc: 'Run the agent again on a ticket whose last run stopped blocked, without asking. Otherwise a terminal asks first and a script stops.' },
+      { name: 'wait', desc: 'When an agent is out of usage, wait for its limit to reset instead of stopping (agents.limits.wait).' },
       { name: 'epic', arg: 'text', desc: 'Only tickets whose epic contains this text, e.g. design, or any of several, e.g. design,search. Parks a checked-out ticket outside that epic. Ignored when you name a ticket.' },
       { name: 'provider', arg: 'name', desc: 'The agent CLI to run.', values: providerIds },
       { name: 'agent', arg: 'name', desc: 'Alias of --provider.', values: providerIds },

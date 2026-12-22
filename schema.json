@@ -47,26 +47,29 @@
     "agents": {
       "$ref": "#/$defs/__schema22"
     },
-    "release": {
+    "runner": {
       "$ref": "#/$defs/__schema24"
     },
-    "protected": {
+    "release": {
       "$ref": "#/$defs/__schema25"
     },
-    "review": {
+    "protected": {
       "$ref": "#/$defs/__schema26"
     },
-    "plan": {
+    "review": {
       "$ref": "#/$defs/__schema27"
     },
-    "budget": {
+    "plan": {
       "$ref": "#/$defs/__schema28"
     },
-    "afterRelease": {
+    "budget": {
       "$ref": "#/$defs/__schema29"
     },
-    "prompt": {
+    "afterRelease": {
       "$ref": "#/$defs/__schema30"
+    },
+    "prompt": {
+      "$ref": "#/$defs/__schema31"
     }
   },
   "required": [
@@ -531,6 +534,45 @@
         "idleMinutes": {
           "default": 10,
           "$ref": "#/$defs/__schema23"
+        },
+        "claude": {
+          "type": "object",
+          "properties": {
+            "promptCacheTtl": {
+              "type": "string",
+              "enum": [
+                "5m",
+                "1h"
+              ]
+            },
+            "autoCompactTokens": {
+              "type": "integer",
+              "minimum": 100000,
+              "maximum": 9007199254740991
+            }
+          },
+          "additionalProperties": false
+        },
+        "limits": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "stopAt": {
+              "default": 95,
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "warnAt": {
+              "default": 60,
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "wait": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -541,6 +583,17 @@
       "maximum": 9007199254740991
     },
     "__schema24": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "keepAwake": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema25": {
       "default": {},
       "type": "object",
       "properties": {
@@ -559,7 +612,7 @@
       },
       "additionalProperties": false
     },
-    "__schema25": {
+    "__schema26": {
       "default": [
         "factory.config.json"
       ],
@@ -568,7 +621,7 @@
         "$ref": "#/$defs/__schema1"
       }
     },
-    "__schema26": {
+    "__schema27": {
       "default": {},
       "type": "object",
       "properties": {
@@ -582,7 +635,7 @@
       },
       "additionalProperties": false
     },
-    "__schema27": {
+    "__schema28": {
       "default": {},
       "type": "object",
       "properties": {
@@ -593,7 +646,7 @@
       },
       "additionalProperties": false
     },
-    "__schema28": {
+    "__schema29": {
       "type": "object",
       "properties": {
         "perRun": {
@@ -619,7 +672,7 @@
       },
       "additionalProperties": false
     },
-    "__schema29": {
+    "__schema30": {
       "default": [],
       "type": "array",
       "items": {
@@ -639,7 +692,7 @@
         "additionalProperties": false
       }
     },
-    "__schema30": {
+    "__schema31": {
       "default": {},
       "type": "object",
       "properties": {
