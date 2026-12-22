@@ -27,7 +27,7 @@
 | `protected` | the runner's config, CI workflows, test, lint and typecheck settings | Globs a run may not change and release by itself; `[]` turns it off |
 | `prompt.rules` | built in | Paragraphs that open every prompt. `{ticketId}`, `{guide}`, `{version}`, `{logPath}`, `{reservedPorts}`, `{tickets}`, `{run}`, `{verify}` and `{port:<name>}` are filled in |
 
-Not available yet: `release.when: "after-merge"` and `plan.approval` stop a run with a message. `ports.perRun` is ignored with a warning.
+Not available yet: `release.when: "after-merge"` stops a run with a message. `ports.perRun` is ignored with a warning.
 
 Test reports: `vitest-json` adds its own flags; `junit` adds a flag to pytest and otherwise reads `reportFile`; `plain` (the default) uses the exit status. `rerunTimeouts` runs the files that only timed out once more.
 
@@ -50,3 +50,7 @@ After a failed quick check, gate or incomplete release, the runner continues the
 ## Review
 
 `review: { "enabled": true, "agent": "claude/opus", "maxRounds": 1 }`, off by default. After the gate passes, a fresh session of that agent reads the ticket, the diff against main, the gate's result and the list of changed images, never the builder's handoff, and approves or asks for changes. It works in a temporary copy of the checkout, so nothing it changes is kept; what it tried to change is reported. Changes go back to the builder and pass the quick check and gate again; after `maxRounds` the ticket goes to `needs-human` with the notes. A review that does not run stops the release. Reviews are recorded with role `review`, so `usage` shows their cost apart and first-pass figures leave them out.
+
+## Plan approval
+
+`plan: { "approval": true }`, off by default. A ticket's first run writes a short plan (files, checks, deliverable) into its notes without changing code, and the ticket waits in `needs-human`. `factory accept <id>`, or `factory answer <id> "<text>"` with what to change, lets the next run build from the plan.

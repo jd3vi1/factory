@@ -3,6 +3,7 @@
  * acceptor; add to the list to make `accept` handle another (a plan, say).
  */
 import type { Context } from '../context.ts';
+import { acceptPlan, planWaiting } from './plan.ts';
 import { vocabulary, type Ticket } from './schema.ts';
 import { today, updateTicket } from './store.ts';
 
@@ -25,7 +26,12 @@ const draft: Acceptor = {
   },
 };
 
-export const acceptors: Acceptor[] = [draft];
+const plan: Acceptor = {
+  applies: (ctx, ticket) => planWaiting(ctx, ticket),
+  accept: (ctx, ticket) => acceptPlan(ctx, ticket),
+};
+
+export const acceptors: Acceptor[] = [draft, plan];
 
 export function acceptTicket(ctx: Context, ticket: Ticket): string {
   const { done, wontfix } = vocabulary(ctx.config).status;

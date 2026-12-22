@@ -127,7 +127,7 @@ export function factoryCli(ctx: Context): Cli {
       ],
       examples: [`${t} draft "Export the report as CSV"`, `${t} draft --edit ${prefix}141 "Leave the totals out"`],
     },
-    { name: 'accept', summary: 'Accept a draft, which makes it ready to run.', positionals: [id] },
+    { name: 'accept', summary: 'Accept a draft, or approve a ticket\'s plan; either makes it ready to run.', positionals: [id] },
     {
       name: 'move', summary: 'Change a ticket’s status.',
       positionals: [id, { name: 'status', values: statuses }, { name: 'version', desc: 'The release that finished it, when the status is done.', optional: true }],

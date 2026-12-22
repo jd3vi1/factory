@@ -15,6 +15,8 @@ import { reload, type RunOptions } from './types.ts';
 import { waitingMessage } from '../tickets/human.ts';
 import { withBranchRecords } from '../tickets/records.ts';
 import { NeedsHuman, setAside } from './human.ts';
+import { planTicket } from './planning.ts';
+import { needsPlan } from '../tickets/plan.ts';
 
 export type Session = {
   /** Restarts the process when a pull or rebase changed the runner or its config. */
@@ -52,6 +54,7 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
     try {
       if (run.ticket.status !== vocabulary(ctx.config).status.done) {
         const { version, feedback } = prepareTicket(ctx, run);
+        if (needsPlan(ctx, reload(ctx, run.ticket)!)) await planTicket(ctx, run);
         await buildTicket(ctx, run, { version, feedback, retries, rerun });
         commitTicket(ctx, run);
       } else await commitClosedTicket(ctx, run);

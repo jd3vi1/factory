@@ -4,9 +4,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname } from 'node:path';
 
 const prompt = readFileSync(process.env.FACTORY_STUB_PROMPT, 'utf8');
-// A review takes its steps from "<ticket>:review".
-const [, verb, id] = /You are (still working on|working on|reviewing) ticket ([A-Z]+-\d+)/.exec(prompt);
-const ticket = verb === 'reviewing' ? `${id}:review` : id;
+// A review takes its steps from "<ticket>:review", a plan from "<ticket>:plan".
+const [, verb, id] = /You are (still working on|working on|reviewing|planning) ticket ([A-Z]+-\d+)/.exec(prompt);
+const ticket = verb === 'reviewing' ? `${id}:review` : verb === 'planning' ? `${id}:plan` : id;
 const planFile = process.env.FACTORY_STUB_PLAN;
 const steps = JSON.parse(readFileSync(planFile, 'utf8'))[ticket] ?? [];
 const counter = `${planFile}.${ticket}`;
@@ -37,13 +37,14 @@ if (step.hang) await new Promise((resolve) => setTimeout(resolve, 60_000));
 if (step.exit !== undefined) process.exit(step.exit);
 
 const status = step.status ?? (verb === 'reviewing' ? 'approve' : 'ready');
-if (status === 'ready' && !step.noTick) {
+const building = verb !== 'reviewing' && verb !== 'planning';
+if (building && status === 'ready' && !step.noTick) {
   const file = step.ticketFile ?? `docs/tickets/${id}-sample.json`;
   const data = JSON.parse(readFileSync(file, 'utf8'));
   data.criteria = data.criteria.map((c) => ({ ...c, checked: true }));
   writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
 }
-if (existsSync('LOG.md') && status === 'ready') {
+if (building && existsSync('LOG.md') && status === 'ready') {
   writeFileSync('LOG.md', readFileSync('LOG.md', 'utf8').replace('- Built: TODO', '- Built: the sample.').replace('- Checked: TODO', '- Checked: the gate.'));
 }
 console.log(JSON.stringify({ status, handoff: step.handoff ?? `stub ${status}`, question: step.question }));
