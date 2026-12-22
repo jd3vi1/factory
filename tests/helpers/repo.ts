@@ -108,7 +108,7 @@ export function tempRepo({ config = {}, remote = true, files = {} }: RepoOptions
   };
   const git = (...args: string[]) => sh(dir, ...args);
   /** The tests' global Git settings already name an author, in clones too. */
-  const identify = (_cwd: string) => {};
+  const identify: (cwd: string) => void = () => {};
   const write = (file: string, text: string, at = dir) => {
     mkdirSync(dirname(join(at, file)), { recursive: true });
     writeFileSync(join(at, file), text);
