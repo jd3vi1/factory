@@ -1,0 +1,8 @@
+{
+  "name": "factory",
+  "description": "Work from a repo's ticket board: a skill, /ticket, /next and the next ticket at session start",
+  "author": { "name": "jd3vi1" },
+  "homepage": "https://github.com/jd3vi1/factory",
+  "repository": "https://github.com/jd3vi1/factory",
+  "keywords": ["tickets", "agents", "queue"]
+}
