@@ -35,4 +35,4 @@ With releases made during the run, each gets the next version as it lands. With 
 - **Ctrl-C:** every child stops and keeps its work. The exit status is 130.
 - **Resuming:** run the ticket again with `--parallel`. `factory doctor` lists worktrees left this way.
 
-The summary at the end says where each ticket is. One that asked a question is shown as `needs you`, and what depends on it waits: answer it (`factory answer <id> "<text>"`) and run the command again. The exit status is 0 only when every ticket was finished (or had nothing to do), and 2 when the only thing missing is a person's answer.
+The summary at the end says where each ticket is. One that asked a question is shown as `needs you`, and what depends on it waits: answer it (`factory answer <id> "<text>"`) and run the command again. The exit status is 0 only when every ticket was finished (or had nothing to do), 2 when the only thing missing is a person's answer or an agent's usage, 3 when the budget stopped a ticket, and 1 otherwise.

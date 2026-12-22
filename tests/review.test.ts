@@ -91,7 +91,7 @@ describe.concurrent('review', () => {
     const id = r.ticket(1);
     r.plan({ [id]: [{ write: { 'feature.txt': 'x' } }], [`${id}:review`]: [{ limit: { resetsInSeconds: 3600 } }] });
     const run = await r.cli(['run', '--once']);
-    expect(run.status, run.out).toBe(1);
+    expect(run.status, run.out).toBe(2);
     expect(run.out).toContain('is out of usage');
     expect(r.readTicket(id).agentUsage?.map(({ outcome, stopReason }) => [outcome, stopReason])).toEqual([['Check passed', 'passed'], ['Review failed', 'usage-limit']]);
     const again = await r.cli(['run', '--once']);

@@ -11,6 +11,9 @@ import { runParallel } from '../runner/parallel.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
 import { assertRunnable } from '../runner/preflight.ts';
 import { createReloader } from '../runner/reload.ts';
+import { releasesInRun } from '../release/when.ts';
+import { assertNoneLeft, leftOut, noteLimit, reportLimit, type Limited } from '../runner/limited.ts';
+import { LimitError } from '../runner/limits.ts';
 import { keepAwake } from '../runner/sleep.ts';
 import { runQueue } from '../runner/run.ts';
 import { painter, useColor } from '../style.ts';
@@ -68,6 +71,10 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
   if (awake) ctx.log(p.dim('Keeping the computer awake while this runs. Closing the lid still puts it to sleep.'));
   try {
     return await runChosen(ctx, { list, ids, epic, rerun, retries, handoff, choice, budget, unattended: values.unattended, once: values.once ?? false, worktree: values.worktree, inWorktree, limit });
+  } catch (error) {
+    // A run inside the batch worktree tells the outer one which agent is out.
+    reportLimit(ctx.env, error);
+    throw error;
   } finally {
     awake?.release();
   }
@@ -96,7 +103,8 @@ async function runChosen(ctx: Context, { list, ids, epic, rerun, retries, handof
   }
 
   // The `afterRelease` checks run once, after everything, and only in the run a person started.
-  const before = ctx.config.afterRelease.length && !inWorktree && !outer ? ctx.git('rev-parse', mainRef(ctx)) : undefined;
+  // With `release.when: after-merge` a run releases nothing: `factory release` runs them.
+  const before = ctx.config.afterRelease.length && releasesInRun(ctx.config) && !inWorktree && !outer ? ctx.git('rev-parse', mainRef(ctx)) : undefined;
   const checkReleases = () => {
     if (before === undefined || ctx.git('rev-parse', mainRef(ctx)) === before) return 0;
     return verifyMain(ctx).some(({ ok }) => !ok) ? 1 : 0;
@@ -115,18 +123,23 @@ async function runChosen(ctx: Context, { list, ids, epic, rerun, retries, handof
   if (worktree) {
     const batch = list === undefined ? batchForEpic(ctx, epic!) : ids.map((id) => readTicket(ctx, id).id);
     if (!batch.length) ctx.log('No matching tickets in progress, ready, or in the backlog.');
-    const problem = await runInWorktree(ctx, batch, { choice, retries, rerun });
+    const limited: Limited = new Map();
+    const problem = await runInWorktree(ctx, batch, { choice, retries, rerun, limited });
     const failed = checkReleases();
     if (problem) throw new Error(problem);
+    assertNoneLeft(ctx, limited);
     return failed;
   }
 
   const session = { restartOnNewCode: createReloader(ctx), inWorktree };
   const stopped: string[] = [];
+  const limited: Limited = new Map();
   for (const [index, ticketId] of ids.entries()) {
     if (ticketId !== undefined && ids.length > 1) {
       const ticket = readTicket(ctx, ticketId);
       if (isClosed(ctx, ticket)) { ctx.log(p.dim(`${ticket.id} is ${ticket.status}; skipped.`)); continue; }
+      const left = leftOut(ctx, limited, ticket, choice);
+      if (left) { ctx.log(p.dim(left)); continue; }
       ctx.log(p.dim(`Ticket ${ticket.id} (${index + 1} of ${ids.length}).`));
     }
     try {
@@ -136,10 +149,12 @@ async function runChosen(ctx: Context, { list, ids, epic, rerun, retries, handof
       if (error instanceof NothingToRun && ids.length > 1) { ctx.log(p.dim(error.message.replace('; there is nothing to run.', '; skipped.'))); continue; }
       if (ids.length < 2 || error instanceof LaunchError || ticketId === undefined) throw error;
       console.error(p.fail((error as Error).message));
-      stopped.push(ticketId);
+      if (error instanceof LimitError) noteLimit(limited, error, ticketId);
+      else stopped.push(ticketId);
     }
   }
   const failed = checkReleases();
   if (stopped.length) throw new Error(`Stopped on ${stopped.join(', ')}; the other tickets in the list ran. Rerun the stopped ones after resolving their blockers.`);
+  assertNoneLeft(ctx, limited);
   return failed;
 }

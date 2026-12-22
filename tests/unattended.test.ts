@@ -8,7 +8,7 @@ import { estimateAttempt } from '../src/budget/estimate.ts';
 import { entries, record, spent } from '../src/budget/ledger.ts';
 import { SESSION_ENV, startSession } from '../src/budget/session.ts';
 import type { Ticket } from '../src/tickets/schema.ts';
-import type { Summary } from '../src/unattended/summary.ts';
+import { latestSummary, type Summary } from '../src/unattended/summary.ts';
 import { tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
 
 const repos: Repo[] = [];
@@ -19,7 +19,8 @@ const make = (options?: RepoOptions) => {
 };
 afterAll(() => { for (const repo of repos.splice(0)) repo.done(); });
 
-const summaryOf = async (r: Repo) => JSON.parse((await r.cli(['summary', '--json'])).stdout) as Summary;
+/** Read directly; the first test covers the `summary` command. */
+const summaryOf = (r: Repo): Summary => latestSummary(r.context());
 const sessions = (r: Repo) => join(r.dir, '.cache/ticket-runs/sessions');
 const step = (name: string) => [{ write: { [name]: name } }];
 
@@ -34,7 +35,7 @@ describe.concurrent('factory run --unattended', { timeout: 90_000 }, () => {
     expect(r.git('show', 'main:one.txt')).toBe('one.txt');
     expect(r.git('show', 'main:three.txt')).toBe('three.txt');
     expect(r.git('branch', '--show-current')).toBe('main');
-    const summary = await summaryOf(r);
+    const summary = summaryOf(r);
     expect(summary.tickets.map(({ id, outcome }) => [id, outcome])).toEqual([[one, 'released'], [two, 'needs-person'], [three, 'released']]);
     expect(summary.tickets[1]).toMatchObject({ question: 'Which format?', where: expect.stringContaining('stub/T-002') as string });
     expect(summary).toMatchObject({ exitCode: 2, firstPassRate: 2 / 3, untouchedRate: 1 });
@@ -45,7 +46,7 @@ describe.concurrent('factory run --unattended', { timeout: 90_000 }, () => {
     const again = await r.cli(['run', '--unattended']);
     expect(again.status, again.out).toBe(2);
     expect(again.out).toContain('Leaving T-002: Which format?');
-    expect((await summaryOf(r)).tickets).toMatchObject([{ id: two, attempts: 0 }]);
+    expect((summaryOf(r)).tickets).toMatchObject([{ id: two, attempts: 0 }]);
   });
 
   it('stops at the budget, counting attempts with no recorded cost by estimate', async () => {
@@ -57,7 +58,7 @@ describe.concurrent('factory run --unattended', { timeout: 90_000 }, () => {
     expect(run.out).toContain('counting the estimate, ≈$2.00');
     expect(run.out).toContain('The budget of $5.00 does not cover it: $4.00 is spent');
     expect(r.readTicket(ids[2]!).agentUsage).toBeUndefined();
-    const summary = await summaryOf(r);
+    const summary = summaryOf(r);
     expect(summary.tickets.map(({ outcome }) => outcome)).toEqual(['released', 'released', 'skipped']);
     const [session] = readdirSync(sessions(r));
     expect(entries(join(sessions(r), session!))).toMatchObject([{ amount: 2, state: 'spent', estimated: true }, { amount: 2 }]);
@@ -70,7 +71,7 @@ describe.concurrent('factory run --unattended', { timeout: 90_000 }, () => {
     r.git('tag', 'v1.0.1');
     const run = await r.cli(['run', '--unattended']);
     expect(run.status, run.out).toBe(1);
-    const summary = await summaryOf(r);
+    const summary = summaryOf(r);
     expect(summary.stopped).toBe('Two tickets in a row could not be started.');
     expect(summary.tickets.map(({ id, outcome, attempts }) => [id, outcome, attempts])).toEqual([[ids[0], 'failed', 0], [ids[1], 'failed', 0]]);
   });
@@ -84,13 +85,13 @@ describe.concurrent('factory run --unattended', { timeout: 90_000 }, () => {
     expect(run.status, run.out).toBe(0);
     expect(r.git('rev-parse', 'main')).toBe(base);
     expect(r.git('show', 'stub/T-001:one.txt')).toBe('one.txt');
-    expect((await summaryOf(r)).tickets).toMatchObject([
+    expect((summaryOf(r)).tickets).toMatchObject([
       { id: one, outcome: 'waiting-merge', where: 'stub/T-001', attempts: 1, firstPass: true },
       { id: two, outcome: 'waiting-merge', where: 'stub/T-002', attempts: 1 },
     ]);
     const again = await r.cli(['run', '--unattended']);
     expect(again.status, again.out).toBe(0);
-    expect((await summaryOf(r)).tickets).toMatchObject([{ outcome: 'waiting-merge', attempts: 0 }, { outcome: 'waiting-merge', attempts: 0 }]);
+    expect((summaryOf(r)).tickets).toMatchObject([{ outcome: 'waiting-merge', attempts: 0 }, { outcome: 'waiting-merge', attempts: 0 }]);
   });
 
   it('refuses to overlap another unattended run, and has no summary before the first', async () => {
@@ -214,6 +215,15 @@ describe.concurrent('afterRelease checks', () => {
     expect(again.out).toContain('is already open for browser; not filed again');
     expect(bugs(r)).toHaveLength(1);
     expect(r.git('worktree', 'list')).not.toContain('verify-main');
+  });
+
+  it('leaves them to `factory release` when runs release nothing', async () => {
+    const r = make({ config: { ...config, release: { when: 'after-merge' } }, files: { 'slow.mjs': slow } });
+    const id = r.ticket(1);
+    r.plan({ [id]: [{ write: { 'slow-bad.txt': 'x' } }] });
+    const run = await r.cli(['run', id]);
+    expect(run.status, run.out).toBe(0);
+    expect(run.out).not.toContain('browser');
   });
 
   it('passes quietly, and does nothing when there are none', async () => {

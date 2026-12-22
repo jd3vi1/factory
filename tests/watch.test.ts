@@ -3,13 +3,14 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { descendants, hasActiveChild, parseCpuTime, parsePs, watchProcess } from '../src/providers/watch.ts';
 
 let dir: string;
 const children: ChildProcess[] = [];
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'watch-')); });
-afterEach(() => {
+// Most tests only wait on timers, so they run side by side and are cleaned up together.
+beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'watch-')); });
+afterAll(() => {
   for (const child of children.splice(0)) {
     try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* gone */ }
   }
@@ -46,14 +47,14 @@ describe('watchProcess', () => {
     expect(alive(child.pid!)).toBe(false);
   });
 
-  it('counts output on either stream as life, until the maximum', async () => {
+  it.concurrent('counts output on either stream as life, until the maximum', async () => {
     const child = node("let n = 0; setInterval(() => (n++ % 2 ? process.stdout : process.stderr).write('.'), 50);");
     const result = await watchProcess(child, { idleMs: 600, maxMs: 1500 });
     expect(result.reason).toBe('max');
     expect(result.lastOutputAt).toBeGreaterThan(Date.now() - 1000);
   });
 
-  it('waits while busy, then stops when the work ends', async () => {
+  it.concurrent('waits while busy, then stops when the work ends', async () => {
     let asked = 0;
     const started = Date.now();
     const result = await watchProcess(node(HANG), { idleMs: 100, isBusy: async () => ++asked < 4 });
@@ -62,12 +63,12 @@ describe('watchProcess', () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(400);
   });
 
-  it('does not let a busy or failing check outlast the limits', async () => {
+  it.concurrent('does not let a busy or failing check outlast the limits', async () => {
     expect((await watchProcess(node(HANG), { idleMs: 100, maxMs: 500, isBusy: () => true })).reason).toBe('max');
     expect((await watchProcess(node(HANG), { idleMs: 100, isBusy: () => { throw new Error('no ps'); } })).reason).toBe('idle');
   });
 
-  it('kills a grandchild that ignores SIGTERM', async () => {
+  it.concurrent('kills a grandchild that ignores SIGTERM', async () => {
     const child = node(PARENT_OF_STUBBORN());
     const line = firstLine(child);
     const watching = watchProcess(child, { idleMs: 500, killGraceMs: 300 });
@@ -77,13 +78,13 @@ describe('watchProcess', () => {
     expect(alive(grandchild)).toBe(false);
   });
 
-  it('sends SIGKILL to a process that ignores SIGTERM', async () => {
+  it.concurrent('sends SIGKILL to a process that ignores SIGTERM', async () => {
     const child = node(`${IGNORE_TERM} console.log('ready'); ${HANG}`);
     const result = await watchProcess(child, { idleMs: 400, killGraceMs: 200 });
     expect(result).toMatchObject({ reason: 'idle', signal: 'SIGKILL' });
   });
 
-  it('stops what is left holding the output after a normal exit', async () => {
+  it.concurrent('stops what is left holding the output after a normal exit', async () => {
     const child = node(`
       const { spawn } = require('node:child_process');
       const left = spawn(process.execPath, ['-e', ${JSON.stringify(HANG)}], { stdio: ['ignore', 'inherit', 'inherit'] });
@@ -95,7 +96,7 @@ describe('watchProcess', () => {
     expect(alive(Number(await line))).toBe(false);
   });
 
-  it('lets a reader finish when a process outside the group keeps the pipe', async () => {
+  it.concurrent('lets a reader finish when a process outside the group keeps the pipe', async () => {
     const pidFile = join(dir, 'pid');
     const child = node(`
       const { spawn } = require('node:child_process');
@@ -112,7 +113,7 @@ describe('watchProcess', () => {
     expect(lines).toEqual(['started']);
   });
 
-  it('sends heartbeats', async () => {
+  it.concurrent('sends heartbeats', async () => {
     const beats: number[] = [];
     await watchProcess(node('setTimeout(() => {}, 500);'), { heartbeatMs: 100, onHeartbeat: ({ lastOutputAt }) => beats.push(lastOutputAt) });
     expect(beats.length).toBeGreaterThanOrEqual(2);
@@ -125,7 +126,7 @@ describe('watchProcess', () => {
     expect((result.error as NodeJS.ErrnoException).code).toBe('ENOENT');
   });
 
-  it('handles a child that ended before it was watched, and one that is not a group leader', async () => {
+  it.concurrent('handles a child that ended before it was watched, and one that is not a group leader', async () => {
     const done = node('');
     await new Promise((resolve) => done.once('close', resolve));
     expect((await watchProcess(done)).code).toBe(0);
@@ -170,7 +171,7 @@ describe('hasActiveChild', () => {
     expect(await hasActiveChild(child.pid!, { sampleMs: 500 })).toBe(true);
   });
 
-  it('does not count a sleeping descendant, or none', async () => {
+  it.concurrent('does not count a sleeping descendant, or none', async () => {
     const child = parent(HANG);
     await firstLine(child);
     await new Promise((resolve) => setTimeout(resolve, 500));

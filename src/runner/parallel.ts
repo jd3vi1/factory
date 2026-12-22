@@ -42,7 +42,7 @@ const STOP_GRACE_MS = 15_000;
 
 export type ParallelOptions = { limit: number; ids?: string[]; epic?: string; choice: AgentChoice; retries: number; rerun: boolean };
 
-type Outcome = { state: 'released' | 'merged' | 'finished' | 'needs you' | 'waiting' | 'stopped' | 'taken' | 'interrupted' | 'not run' | 'skipped'; detail: string };
+type Outcome = { state: 'released' | 'merged' | 'finished' | 'needs you' | 'waiting' | 'stopped' | 'taken' | 'interrupted' | 'not run' | 'skipped'; detail: string; code?: number | null };
 
 /** A state that leaves nothing for a person to do about the run itself. */
 const FINE = new Set<Outcome['state']>(['released', 'merged', 'finished', 'skipped']);
@@ -206,7 +206,7 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
       const kept = `; ${dir} is kept on ${branch}`;
       if (interrupted) return { state: 'interrupted', detail: `stopped${kept}` };
       if (code === 4) return { state: 'taken', detail: why };
-      if (code !== 0) return { state: 'stopped', detail: `${why || `the runner ended with ${code ?? 'a signal'}`}${kept}` };
+      if (code !== 0) return { state: 'stopped', code, detail: `${why || `the runner ended with ${code ?? 'a signal'}`}${kept}` };
       return settle(ticket, dir, branch);
     } catch (error) {
       if (error instanceof Taken) return { state: 'taken', detail: error.message };
@@ -278,9 +278,12 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
   if (interrupted) throw new Interrupted(`Interrupted. Rerun the same command to resume ${unfinished.join(', ')}.`);
   if (unfinished.length) {
     const error = new Error(`Not finished: ${unfinished.join(', ')}. The summary above says why.`);
-    // As unattended runs do: 2 when nothing failed and a person is what is missing.
-    const states = [...outcomes.values()].map(({ state }) => state);
-    const asked = states.includes('needs you') && states.every((state) => FINE.has(state) || state === 'needs you' || state === 'not run');
-    throw asked ? Object.assign(error, { exitCode: 2 }) : error;
+    // The exit codes of the other runs: 3 when the budget stopped one, 2 when nothing failed and what is missing
+    // is a person or an agent's usage.
+    const all = [...outcomes.values()];
+    const outside = ({ state, code }: Outcome) => state === 'needs you' || code === 2;
+    const exitCode = all.some(({ code }) => code === 3) ? 3
+      : all.some(outside) && all.every((one) => outside(one) || FINE.has(one.state) || one.state === 'not run') ? 2 : undefined;
+    throw exitCode ? Object.assign(error, { exitCode }) : error;
   }
 }

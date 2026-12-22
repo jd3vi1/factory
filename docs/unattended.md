@@ -25,6 +25,7 @@ A ticket is left, with the reason in the summary, when it is a draft, waits on a
 |---|---|---|
 | The queue is empty | Summary, then done | 0, or 2 if anything needs you |
 | A ticket needs a person, or fails | It is left and the next one runs | 2 |
+| An agent is out of usage | Its tickets are left, with the reset time in the summary; other agents' tickets go on. With `--wait` the run waits instead | 2 |
 | An `afterRelease` check fails | A bug ticket is filed | 2 |
 | The budget will not cover the next ticket | No further ticket starts | 3 |
 | The agent CLI does not start, or two tickets in a row cannot be started | The run ends | 1 |
@@ -56,7 +57,7 @@ With `release.when: "after-merge"` a merged ticket is listed as merged and waiti
 "afterRelease": [{ "name": "browser", "run": ["npm", "run", "test:browser"] }]
 ```
 
-These are checks too slow for the gate. They run on main, in `.claude/worktrees/verify-main`, after a `factory run` that changed main, after a `factory release` that released something, and by hand with `factory verify-main`. A failure files one bug ticket naming the release and the check; while that ticket is open the same check does not file another. Logs are in `.cache/ticket-runs/verify-main/`.
+These are checks too slow for the gate. They run on main, in `.claude/worktrees/verify-main`, after a `factory run` that changed main, after a `factory release` that released something, and by hand with `factory verify-main`. With `release.when: after-merge` a run releases nothing, so they run after `factory release` instead. A failure files one bug ticket naming the release and the check; while that ticket is open the same check does not file another. Logs are in `.cache/ticket-runs/verify-main/`.
 
 ## Scheduling
 

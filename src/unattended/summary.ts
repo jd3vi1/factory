@@ -5,7 +5,7 @@ import type { Context } from '../context.ts';
 import { sessionsDir } from '../budget/session.ts';
 import { formatCost, formatSeconds, type CostUnit } from '../usage/usage.ts';
 
-export type Outcome = 'released' | 'waiting-release' | 'waiting-merge' | 'needs-person' | 'failed' | 'skipped';
+export type Outcome = 'released' | 'waiting-release' | 'waiting-merge' | 'needs-person' | 'failed' | 'skipped' | 'out-of-usage';
 
 export type SummaryTicket = {
   id: string;
@@ -74,7 +74,7 @@ export function renderSummary(summary: Summary): string {
   const waiting = summary.tickets.filter((t) => t.question);
   return [
     `# Run of ${summary.startedAt.slice(0, 16).replace('T', ' ')} UTC`,
-    `${count('released')} released, ${count('waiting-release') ? `${count('waiting-release')} merged and waiting for release, ` : ''}${count('waiting-merge')} waiting for a merge, ${count('needs-person')} waiting for a person, ${count('failed')} failed, ${count('skipped')} skipped. Exit ${summary.exitCode}.`,
+    `${count('released')} released, ${count('waiting-release') ? `${count('waiting-release')} merged and waiting for release, ` : ''}${count('waiting-merge')} waiting for a merge, ${count('needs-person')} waiting for a person, ${count('failed')} failed, ${count('skipped')} skipped${count('out-of-usage') ? `, ${count('out-of-usage')} left for a usage limit` : ''}. Exit ${summary.exitCode}.`,
     summary.stopped ? `Stopped early: ${summary.stopped}` : '',
     `First-pass rate ${percent(summary.firstPassRate)} · released without human edits ${percent(summary.untouchedRate)} · median ticket-to-release ${summary.medianReleaseSeconds === null ? 'n/a' : formatSeconds(summary.medianReleaseSeconds)}`,
     summary.tickets.length ? `## Tickets\n\n${summary.tickets.map(line).join('\n')}` : 'No tickets to run.',

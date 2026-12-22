@@ -32,6 +32,7 @@
 | `src/runner/record.ts` | The attempt record: written as `Running` at launch, settled on every way out (result, Ctrl-C, exit, or the next start after a crash). `stopReason` says why; a missing field in an old record means unknown |
 | `src/runner/sleep.ts` | The wake lock, and the meter that keeps time slept out of the gate's seconds (`providers/watch.ts` does the same for the agent's limits). Both read an injectable clock |
 | `src/runner/limits.ts` | Holding back on a full usage window, waiting for a reset, `LimitError`. The last reading is kept in Git's folder (`factory-limits-<agent>.json`), shared by all worktrees |
+| `src/runner/limited.ts` | Leaving a limited agent's tickets in a list, batch or unattended run. A run in the batch worktree reports its limit in the file named by `FACTORY_LIMIT_REPORT` |
 | `src/runner/tree.ts` | Whether files changed since the quick check, so the gate can skip what it just ran |
 
 A provider may add `fromTrace` (what a stopped run spent, from its saved stream), `readLimits`, and `limit` in its output.

@@ -21,11 +21,12 @@ const MARGIN_MS = 1000;
 
 export class LimitError extends Error {
   readonly provider: string;
-
   /** In epoch seconds, null when unknown. */
   readonly resetsAt: number | null;
+  /** As for any run that leaves a ticket unfinished for reasons outside the code. */
+  readonly exitCode = 2;
 
-  constructor(provider: string, message: string, resetsAt: number | null) {
+  constructor(provider: string, message: string, resetsAt: number | null = null) {
     super(message);
     this.provider = provider;
     this.resetsAt = resetsAt;

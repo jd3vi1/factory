@@ -177,7 +177,7 @@ async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, re
     if (attempt.limit) {
       addNote(ctx, run.ticket, `The run stopped on a ${run.agent.provider.id} usage limit; the work so far is kept on ${run.branch}.`);
       reopen(ctx, run);
-      recordUsage(ctx, run, run.ticket, 'CLI failed', attempt);
+      recordUsage(ctx, run, run.ticket, 'Usage limit', attempt);
       waits = await afterLimit(ctx, run, attempt.limit, waits);
       feedback = [feedback, `Your previous run on ${id} stopped on a usage limit. Your edits are still in the working tree: start from \`git status\` and \`git diff\`.`].filter(Boolean).join('\n\n');
       // A limit is not the agent's failure, so no retry is counted.
