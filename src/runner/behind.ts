@@ -10,6 +10,7 @@ import { writeBoard } from '../tickets/board.ts';
 import { vocabulary } from '../tickets/schema.ts';
 import { addNote, moveTicket } from '../tickets/store.ts';
 import { readBase } from './branch.ts';
+import { criteriaChanges } from './gaps.ts';
 import { gateSummary, gateTicket } from './gate.ts';
 import { currentVersion } from './prepare.ts';
 import { keepBaseBoard } from './publish.ts';
@@ -23,16 +24,29 @@ function commit(ctx: Context, run: TicketRun, args: string[]): void {
   if (ctx.git('diff', '--cached', '--name-only')) ctx.git('commit', '--quiet', ...args);
 }
 
-function sendBack(ctx: Context, run: TicketRun, why: string): never {
+/** Put the ticket back in progress and commit that on its branch, so a rerun builds instead of releasing. */
+export function reopenOnBranch(ctx: Context, run: TicketRun, why: string): void {
   const { status } = vocabulary(ctx.config);
   const ticket = reload(ctx, run.ticket)!;
   addNote(ctx, ticket, why.split('\n').join(' ').slice(0, 700));
   moveTicket(ctx, ticket, status.inProgress);
   writeBoard(ctx);
-  // Not with keepBaseBoard: the branch still sits on the older main.
+  // Not with keepBaseBoard: the branch may still sit on the older main.
   ctx.git('add', '-A');
   ctx.git('commit', '--quiet', '-m', `${ticket.id}: back to ${status.inProgress}, not released`);
-  throw new Error(`${ticket.id} was not released: ${why}\nIt is back in progress on ${run.branch}. Fix it there, then run ${ctx.commands.run} from that branch.`);
+}
+
+export function sendBack(ctx: Context, run: TicketRun, why: string): never {
+  reopenOnBranch(ctx, run, why);
+  const { id } = run.ticket;
+  throw new Error(`${id} was not released: ${why}\nIt is back in progress on ${run.branch}. Fix it there, then run ${ctx.commands.run} from that branch.`);
+}
+
+/** Commit what a step after the ticket's commit changed, folded into that commit where there is one. */
+export function amendTicket(ctx: Context, run: TicketRun): void {
+  const subject = `${currentVersion(ctx) ?? run.ticket.id}: ${reload(ctx, run.ticket)!.title}`;
+  // Folded into the ticket's own commit when the rebase left one on top of main.
+  commit(ctx, run, ctx.git('rev-parse', 'HEAD') === run.base.sha ? ['-m', subject] : ['--amend', '-m', subject]);
 }
 
 export function catchUpWithMain(ctx: Context, run: TicketRun): void {
@@ -54,7 +68,8 @@ export function catchUpWithMain(ctx: Context, run: TicketRun): void {
     commit(ctx, run, ['-m', `${ticket.id}: gate failed on the newer ${mainBranch}`]);
     throw new Error(`${ticket.id} failed the gate on the newer ${mainBranch} (${gateSummary(outcome)}) and was not released. Run ${ctx.commands.run} from ${run.branch} to fix it.\n${outcome.excerpt}`);
   }
-  const subject = `${version ?? ticket.id}: ${ticket.title}`;
-  // Folded into the ticket's own commit when the rebase left one on top of main.
-  commit(ctx, run, git('rev-parse', 'HEAD') === run.base.sha ? ['-m', subject] : ['--amend', '-m', subject]);
+  // The newer main may have other criteria for this ticket than the ones it was built against.
+  const changed = criteriaChanges(ctx, reload(ctx, run.ticket)!, run.base.sha);
+  if (changed) sendBack(ctx, run, changed);
+  amendTicket(ctx, run);
 }

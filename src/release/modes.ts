@@ -28,6 +28,8 @@ export type PublishOptions = {
   /** Pull request body parts. */
   gateSummary?: string;
   logText?: string;
+  /** Something the person merging must know, such as protected paths that changed. */
+  notice?: string;
 };
 
 export type PublishResult = {
@@ -104,9 +106,10 @@ async function merge(options: PublishOptions): Promise<PublishResult> {
 /** GitHub limits a body to 65536 characters. */
 const BODY_LIMIT = 60_000;
 
-export function pullRequestBody({ ticket, gateSummary, logText }: Pick<PublishOptions, 'ticket' | 'gateSummary' | 'logText'>): string {
+export function pullRequestBody({ ticket, gateSummary, logText, notice }: Pick<PublishOptions, 'ticket' | 'gateSummary' | 'logText' | 'notice'>): string {
   const sections = [
     `Ticket ${ticket.id}: ${ticket.title}`,
+    notice ? `## Needs a person\n\n${notice}` : '',
     ticket.criteria.length ? `## Criteria\n\n${ticket.criteria.map(({ text, checked }) => `- [${checked ? 'x' : ' '}] ${text}`).join('\n')}` : '',
     gateSummary ? `## Gate\n\n${gateSummary.trim()}` : '',
     logText ? `## Log\n\n${logText.trim()}` : '',

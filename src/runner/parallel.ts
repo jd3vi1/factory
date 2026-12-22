@@ -42,10 +42,14 @@ const STOP_GRACE_MS = 15_000;
 
 export type ParallelOptions = { limit: number; ids?: string[]; epic?: string; choice: AgentChoice; retries: number; rerun: boolean };
 
-type Outcome = { state: 'released' | 'merged' | 'finished' | 'waiting' | 'stopped' | 'taken' | 'interrupted' | 'not run' | 'skipped'; detail: string };
+type Outcome = { state: 'released' | 'merged' | 'finished' | 'needs you' | 'waiting' | 'stopped' | 'taken' | 'interrupted' | 'not run' | 'skipped'; detail: string };
 
 /** A state that leaves nothing for a person to do about the run itself. */
 const FINE = new Set<Outcome['state']>(['released', 'merged', 'finished', 'skipped']);
+
+/** What a ticket in needs-human waits for. */
+const asks = (ctx: Context, ticket: Ticket) =>
+  `${ticket.question ?? 'waiting for you'} (${ctx.commands.tickets} answer ${ticket.id} "<text>")`;
 
 /** The tickets this run will try, in queue order. Named ones are taken as given. */
 function candidates(ctx: Context, { ids, epic, rerun }: ParallelOptions, outcomes: Map<string, Outcome>): Ticket[] {
@@ -55,6 +59,10 @@ function candidates(ctx: Context, { ids, epic, rerun }: ParallelOptions, outcome
   if (ids) {
     return [...new Set(ids.map((id) => readTicket(ctx, id).id))].flatMap((id) => {
       const ticket = all.find((other) => other.id === id)!;
+      if (ticket.status === status.needsHuman) {
+        outcomes.set(id, { state: 'needs you', detail: asks(ctx, ticket) });
+        return [];
+      }
       const why = isClosed(ctx, ticket) ? `already ${ticket.status}` : held.has(id) ? `finished on ${held.get(id)}, waiting to be merged` : undefined;
       if (why) outcomes.set(id, { state: 'skipped', detail: why });
       return why ? [] : [ticket];
@@ -213,6 +221,8 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
   /** After a child that ended well: say where the work is and drop the worktree when nothing is left in it. */
   function settle(ticket: Ticket, dir: string, branch: string): Outcome {
     const merged = isBasedOn(git, git('rev-parse', `refs/heads/${branch}`), git('rev-parse', mainRef(ctx)));
+    const onBranch = ticketAt(ctx, `refs/heads/${branch}`, ticket);
+    if (onBranch?.status === vocabulary(ctx.config).status.needsHuman) return { state: 'needs you', detail: `${asks(ctx, onBranch)}; ${dir} is kept on ${branch}` };
     const after = ticketAt(ctx, mode === 'merge' ? mainRef(ctx) : `refs/heads/${branch}`, ticket);
     const done = after !== undefined && isClosed(ctx, after) && (mode !== 'merge' || merged);
     if (!done) return { state: 'waiting', detail: `not finished (it waits for a person); ${dir} is kept on ${branch}` };
@@ -266,5 +276,11 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
   }
   const unfinished = [...outcomes].filter(([, { state }]) => !FINE.has(state)).map(([id]) => id);
   if (interrupted) throw new Interrupted(`Interrupted. Rerun the same command to resume ${unfinished.join(', ')}.`);
-  if (unfinished.length) throw new Error(`Not finished: ${unfinished.join(', ')}. The summary above says why.`);
+  if (unfinished.length) {
+    const error = new Error(`Not finished: ${unfinished.join(', ')}. The summary above says why.`);
+    // As unattended runs do: 2 when nothing failed and a person is what is missing.
+    const states = [...outcomes.values()].map(({ state }) => state);
+    const asked = states.includes('needs you') && states.every((state) => FINE.has(state) || state === 'needs you' || state === 'not run');
+    throw asked ? Object.assign(error, { exitCode: 2 }) : error;
+  }
 }

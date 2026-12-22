@@ -1,6 +1,6 @@
 import type { Cost, CostUnit, LimitSnapshot, Limits, Tokens } from '../usage/usage.ts';
 
-export type AgentResult = { status: 'ready' | 'blocked'; handoff: string };
+export type AgentResult = { status: 'ready' | 'blocked' | 'approve' | 'changes'; handoff: string; question?: string };
 
 /** Per-million-token rates used to estimate cost when the CLI does not report one. */
 export type Rates = {
@@ -44,6 +44,10 @@ export type RunRequest = {
   /** The environment the CLI gets. */
   env?: NodeJS.ProcessEnv;
   onHeartbeat?: (beat: { lastOutputAt: number; sleptMs?: number }) => void;
+  /** Continue this earlier session instead of starting one. Only for providers that `resume`. */
+  resume?: string;
+  /** Keep the session on disk, because the runner may resume it. */
+  keepSession?: boolean;
   /** Claude Code's built-in tools; undefined keeps the adapter's lean set. */
   claudeTools?: readonly string[];
   /** `agents.claude` in the config. */
@@ -56,6 +60,8 @@ export type RunOutput = {
   launched: boolean;
   failure?: string;
   result?: AgentResult;
+  /** The CLI's id for this session, to resume it by. */
+  sessionId?: string;
   /** Time the computer slept while the CLI ran. */
   sleptSeconds?: number;
   /** The final message's JSON, whatever its shape: how a caller with its own schema reads the answer. */
@@ -82,7 +88,20 @@ export type RunOutput = {
 /** The JSON Schema of the final message every agent returns. */
 export const RESULT_SCHEMA = {
   type: 'object',
-  properties: { status: { type: 'string', enum: ['ready', 'blocked'] }, handoff: { type: 'string' } },
+  properties: {
+    status: { type: 'string', enum: ['ready', 'blocked'] },
+    handoff: { type: 'string' },
+    question: { type: 'string', description: 'Empty, unless status is blocked and only a person can decide: the one question to ask them.' },
+  },
+  // Codex refuses a schema with optional properties; "" means no question.
+  required: ['status', 'handoff', 'question'],
+  additionalProperties: false,
+};
+
+/** A reviewer's answer: the handoff holds what must change. */
+export const REVIEW_SCHEMA = {
+  type: 'object',
+  properties: { status: { type: 'string', enum: ['approve', 'changes'] }, handoff: { type: 'string' } },
   required: ['status', 'handoff'],
   additionalProperties: false,
 };
@@ -97,6 +116,8 @@ export interface Provider {
   defaultModel: string;
   defaultEffort: string;
   efforts: readonly string[];
+  /** Whether a session can be continued with `RunRequest.resume`. */
+  resumes?: boolean;
   run(request: RunRequest): Promise<RunOutput>;
   /** What a saved event stream says was spent, for a run that never reported. */
   fromTrace?(trace: string, model: ModelSpec): Partial<RunOutput>;
@@ -141,8 +162,8 @@ export function parseResult(value: unknown): AgentResult | undefined {
     }
   }
   const parsed = value as Partial<AgentResult> | null;
-  if ((parsed?.status === 'ready' || parsed?.status === 'blocked') && typeof parsed.handoff === 'string') {
-    return { status: parsed.status, handoff: parsed.handoff };
+  if (parsed?.status && ['ready', 'blocked', 'approve', 'changes'].includes(parsed.status) && typeof parsed.handoff === 'string') {
+    return { status: parsed.status, handoff: parsed.handoff, ...typeof parsed.question === 'string' && parsed.question.trim() && { question: parsed.question.trim() } };
   }
 }
 

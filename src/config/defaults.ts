@@ -4,6 +4,7 @@ export const CONFIG_FILE = 'factory.config.json';
 export const DEFAULT_COMMANDS = { tickets: 'factory', run: 'factory run', verify: 'factory verify' };
 
 export const DEFAULT_STATUSES = {
+  needsHuman: { id: 'needs-human', label: 'Needs you' },
   inProgress: { id: 'in-progress', label: 'In progress' },
   ready: { id: 'ready', label: 'Ready' },
   backlog: { id: 'backlog', label: 'Backlog' },
@@ -13,7 +14,17 @@ export const DEFAULT_STATUSES = {
 
 export const DEFAULT_TYPES = ['feature', 'bug', 'chore'];
 export const DEFAULT_PRIORITIES = ['P1', 'P2', 'P3'];
-export const DEFAULT_PROTECTED = [CONFIG_FILE];
+/** What a run may not change and release by itself. A file that mixes settings with dependencies is left out. */
+export const DEFAULT_PROTECTED = [
+  CONFIG_FILE,
+  '.github/workflows/**',
+  '**/{vitest,jest,playwright}.config.*',
+  '**/vitest.workspace.*',
+  '**/pytest.ini',
+  '**/{eslint.config.*,.eslintrc*}',
+  '**/{ruff,.ruff}.toml',
+  '**/tsconfig*.json',
+];
 export const DEFAULT_IDLE_MINUTES = 10;
 /** Cap on one agent run: long enough for a passing run, short enough to notice one that never ends. */
 export const DEFAULT_MAX_MINUTES = 45;

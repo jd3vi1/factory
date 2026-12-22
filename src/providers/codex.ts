@@ -100,6 +100,7 @@ export function readCodexLimits(cwd: string, name = 'factory_runner', env: NodeJ
 
 type CodexEvent = {
   type?: string;
+  thread_id?: string;
   item?: { type?: string; text?: string };
   usage?: unknown;
   error?: { message?: string };
@@ -116,6 +117,7 @@ export const codex: Provider = {
   defaultModel: 'sol',
   defaultEffort: 'medium',
   efforts: ['low', 'medium', 'high', 'xhigh'],
+  resumes: true,
   readLimits: ({ cwd, env, codexClientName }) => readCodexLimits(cwd, codexClientName, env),
   fromTrace(trace) {
     let commands = 0;
@@ -126,7 +128,8 @@ export const codex: Provider = {
     }
     return { tokens, commands, shellCommands: commands };
   },
-  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, codexClientName }) {
+  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, codexClientName, resume, keepSession }) {
+    let sessionId: string | undefined;
     let commands = 0;
     const before = await readCodexLimits(cwd, codexClientName, env);
     let tokens: Tokens | null = null;
@@ -135,12 +138,14 @@ export const codex: Provider = {
     let outOfUsage: string | undefined;
     const version = cliVersion('codex', cwd, env);
     const { launched, failure, sleptSeconds } = await runJsonLines('codex', [
-      'exec', '--approve-for-me', '--ephemeral', '--json',
+      // `--approve-for-me` belongs to `exec`, so it goes before the `resume` subcommand.
+      'exec', '--approve-for-me', ...resume ? ['resume'] : [], ...keepSession || resume ? [] : ['--ephemeral'], '--json',
       '--model', model.id, '-c', `model_reasoning_effort="${effort}"`,
       '-c', 'service_tier="default"',
-      '--output-schema', schemaPath, prompt,
+      '--output-schema', schemaPath, ...resume ? [resume] : [], prompt,
     ], cwd, (raw) => {
       const event = raw as CodexEvent;
+      if (event.type === 'thread.started') sessionId = event.thread_id;
       if (event.type === 'turn.completed') tokens = readCodexTokens(event.usage);
       if (event.type === 'error' || event.type === 'turn.failed') {
         const message = event.message ?? event.error?.message ?? event.type;
@@ -162,6 +167,6 @@ export const codex: Provider = {
     // The message names no time the runner can rely on; a window that reads full does.
     const resets = after?.windows.filter(({ usedPercent }) => usedPercent >= 100).map(({ resetsAt }) => resetsAt ?? 0) ?? [];
     const limit = !result && outOfUsage ? { resetsAt: Math.max(0, ...resets) || null, message: outOfUsage } : undefined;
-    return { launched, failure: limit?.message ?? failure, ...(limit ? { limit } : {}), sleptSeconds, result, data, tokens, commands, shellCommands: commands, cliVersion: version, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
+    return { launched, failure: limit?.message ?? failure, ...(limit ? { limit } : {}), sleptSeconds, result, data, sessionId, tokens, commands, shellCommands: commands, cliVersion: version, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
   },
 };

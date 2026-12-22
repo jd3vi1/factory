@@ -105,6 +105,7 @@ export function claudeEnv({ promptCacheTtl, autoCompactTokens }: NonNullable<Run
 function collect(modelId: string) {
   let commands = 0;
   let cliVersion: string | undefined;
+  let sessionId: string | undefined;
   let first: LimitSnapshot | undefined;
   let last: LimitSnapshot | undefined;
   let outcome: ReturnType<typeof readClaudeResult> | undefined;
@@ -117,6 +118,7 @@ function collect(modelId: string) {
     observe(event: Record<string, unknown>, say: (line: string) => void = () => {}) {
       stats.observe(event);
       spend.observe(event);
+      if (typeof event.session_id === 'string') sessionId = event.session_id;
       if (event.type === 'system' && event.subtype === 'init' && typeof event.claude_code_version === 'string') {
         cliVersion = event.claude_code_version;
       } else if (event.type === 'rate_limit_event') {
@@ -149,6 +151,7 @@ function collect(modelId: string) {
         failure: limit?.message ?? outcome?.failure,
         ...(limit ? { limit } : {}),
         result: outcome?.result,
+        sessionId,
         data: outcome?.data,
         tokens: outcome?.tokens ?? seen?.tokens ?? null,
         cost: outcome?.cost ?? seen?.cost,
@@ -176,18 +179,19 @@ export const claude: Provider = {
   defaultModel: 'sonnet',
   defaultEffort: 'medium',
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  resumes: true,
   fromTrace(trace, model) {
     const stream = collect(model.id);
     for (const event of traceEvents(trace)) stream.observe(event);
     return stream.output();
   },
-  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, claudeTools, claudeOptions }) {
+  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, claudeTools, claudeOptions, resume, keepSession }) {
     const lean = leanFlags(claudeTools ?? DEFAULT_TOOLS);
     const stream = collect(model.id);
     const { launched, failure, sleptSeconds } = await runJsonLines('claude', [
       '-p', prompt, '--output-format', 'stream-json', '--verbose',
       '--model', model.id, '--effort', effort,
-      '--permission-mode', 'auto', '--no-session-persistence',
+      '--permission-mode', 'auto', ...keepSession || resume ? [] : ['--no-session-persistence'], ...resume ? ['--resume', resume] : [],
       '--json-schema', readFileSync(schemaPath, 'utf8'), ...lean,
     ], cwd, (event) => stream.observe(event, (line) => console.log(line)), { trace: tracePath, maxMs: timeoutMs, idleMs, env: { ...(env ?? process.env), ...claudeEnv(claudeOptions) }, onHeartbeat });
     const output = stream.output();

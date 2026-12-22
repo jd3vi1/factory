@@ -24,6 +24,10 @@ export type AgentRun = RunOutput & {
   criteria: number;
 };
 
+/** A resumed session already holds the ticket and the rules: it needs only the failure. */
+export const resumePrompt = (ticket: Ticket, feedback: string) =>
+  `You are still working on ticket ${ticket.id}, in the same checkout. The runner's checks did not pass. Fix this, tick only what you verified, and return your result again.\n\n${feedback}`;
+
 export type GateRecord = {
   gateSeconds?: number; gateFailure?: string; flakyTests?: string[];
   gateSteps?: { name: string; seconds: number }[];
@@ -32,7 +36,7 @@ export type GateRecord = {
   sleptSeconds?: number;
 };
 
-function toRecord(run: TicketRun, attempt: AgentRun, outcome: string, gate: GateRecord = {}): AgentAttempt {
+function toRecord(run: Pick<TicketRun, 'agent'>, attempt: AgentRun, outcome: string, gate: GateRecord = {}): AgentAttempt {
   const { provider, model, effort } = run.agent;
   const slept = (attempt.sleptSeconds ?? 0) + (gate.sleptSeconds ?? 0);
   return {
@@ -52,13 +56,18 @@ function toRecord(run: TicketRun, attempt: AgentRun, outcome: string, gate: Gate
     promptBytes: attempt.promptBytes,
     criteria: attempt.criteria,
     trace: attempt.trace,
+    ...attempt.sessionId ? { session: attempt.sessionId } : {},
     ...(attempt.partial ? { partial: true } : {}),
     ...usageFields(attempt, model),
   };
 }
 
 export async function runAttempt(
-  ctx: Context, run: TicketRun, { version, feedback, takeover, round, retries }: { version?: string; feedback: string; takeover: string; round: number; retries: number },
+  ctx: Context, run: TicketRun, { version, feedback, takeover, round, retries, resume, keepSession }: {
+    version?: string; feedback: string; takeover: string; round: number; retries: number;
+    /** The session to continue, told only what failed. */
+    resume?: string; keepSession?: boolean;
+  },
 ): Promise<AgentRun> {
   const p = painter(useColor());
   const { provider, model, effort, source } = run.agent;
@@ -67,7 +76,7 @@ export async function runAttempt(
   ctx.log(`\n${p.bold(`Running ${ticket.id}`)} ${p.dim('—')} ${ticket.title} ${p.dim(`(${provider.name}, ${model.id}, ${effort} effort, ${source}${round ? `, retry ${round} of ${retries}` : ''})`)}`);
   const log = logSettings(ctx.config);
   const progress = log ? readFileSync(join(ctx.root, log.path), 'utf8') : '';
-  const prompt = buildPrompt(ctx, ticket, { progress, version, gateFailure: feedback, takeover });
+  const prompt = resume ? resumePrompt(ticket, feedback) : buildPrompt(ctx, ticket, { progress, version, gateFailure: feedback, takeover });
   const tracePath = join(run.files.logDir, `attempt-${number}.jsonl`);
   const started = Date.now();
   const { maxMinutes, idleMinutes, claudeTools, codexClientName, claude: claudeOptions } = ctx.config.agents;
@@ -88,7 +97,7 @@ export async function runAttempt(
   let output: RunOutput;
   try {
     output = await provider.run({
-      cwd: ctx.root, prompt, model, effort, schemaPath: run.files.schema, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools, claudeOptions, codexClientName,
+      cwd: ctx.root, prompt, model, effort, schemaPath: run.files.schema, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools, claudeOptions, codexClientName, resume, keepSession,
       // Tells hooks and tools inside the agent that the runner owns this session.
       // A `factory run` the agent starts itself (a project's own tests, say) is not part of this session.
       env: { ...ctx.env, FACTORY_RUN: '1', [SESSION_ENV]: undefined, FACTORY_UNATTENDED: undefined },
@@ -109,10 +118,19 @@ export async function runAttempt(
   return attempt;
 }
 
-export function recordUsage(ctx: Context, run: TicketRun, ticket: Ticket, outcome: string, attempt: AgentRun, gate: GateRecord = {}): void {
+export function recordUsage(
+  ctx: Context, run: TicketRun, ticket: Ticket, outcome: string, attempt: AgentRun, gate: GateRecord = {},
+  /** For a station that is not the builder. */
+  { agent = run.agent, role, reviewNotes, diff }: { agent?: TicketRun['agent']; role?: 'review' | 'plan'; reviewNotes?: string[]; diff?: string } = {},
+): void {
   const stopReason = stopReasonFor(outcome, {
-    limit: Boolean(attempt.limit), needsHuman: outcome === 'Blocked' && (waitingOnOwner(ticket) || Boolean(ticket.review?.length)),
+    limit: Boolean(attempt.limit), needsHuman: outcome === 'Blocked' && (Boolean(attempt.result?.question) || waitingOnOwner(ticket) || Boolean(ticket.review?.length)),
   });
-  writeRecord(ctx, ticket.file, { ...toRecord(run, attempt, outcome, gate), stopReason });
-  run.open = undefined;
+  writeRecord(ctx, ticket.file, {
+    ...toRecord({ agent }, attempt, outcome, gate), stopReason,
+    ...role ? { role } : {},
+    ...diff ? { diff } : {},
+    ...reviewNotes?.length ? { reviewNotes: reviewNotes.map((note) => note.slice(0, 300)) } : {},
+  });
+  if (run.open === attempt) run.open = undefined;
 }

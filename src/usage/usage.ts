@@ -57,7 +57,7 @@ export type Stats = z.infer<typeof statsSchema>;
 
 /** Why an attempt ended. */
 export const STOP_REASONS = [
-  'passed', 'quick-check', 'gate', 'incomplete', 'blocked', 'needs-human', 'usage-limit', 'timeout', 'stalled',
+  'passed', 'quick-check', 'gate', 'review', 'incomplete', 'blocked', 'needs-human', 'usage-limit', 'timeout', 'stalled',
   'launch-failed', 'cli-error', 'interrupted',
 ] as const;
 export type StopReason = (typeof STOP_REASONS)[number];
@@ -70,6 +70,12 @@ export const attemptSchema = z.strictObject({
   model: text,
   effort: text,
   outcome: text,
+  /** A station's run that is not the builder's: its cost is counted apart. */
+  role: z.enum(['draft', 'review', 'plan']).optional(),
+  /** What a review asked to change, one point each. */
+  reviewNotes: z.array(text).optional(),
+  /** A print of the diff an approving review read. */
+  diff: text.optional(),
   stopReason: z.enum(STOP_REASONS).optional(),
   /** Awake seconds the agent ran; time slept, agent and checks together, is apart. */
   seconds: count,
@@ -96,6 +102,8 @@ export const attemptSchema = z.strictObject({
   commands: count.optional(),
   /** The CLI's saved event stream, relative to the repository. */
   trace: text.optional(),
+  /** The CLI's session id, so a retry can continue it. */
+  session: text.optional(),
   /** How the agent CLI was launched when that changes what it loads (`lean` or `full`). */
   profile: text.optional(),
   stats: statsSchema.optional(),
@@ -104,6 +112,9 @@ export const attemptSchema = z.strictObject({
   limits: limitsSchema.optional(),
 });
 export type AgentAttempt = z.infer<typeof attemptSchema>;
+
+/** The builder's own runs: what passed or blocked a ticket, without reviews and plans. */
+export const builderRuns = (attempts: readonly AgentAttempt[] = []) => attempts.filter(({ role }) => !role);
 
 /** Well-known window lengths get short names, so Codex and Claude readings line up. */
 export function windowName(minutes: number | null, fallback: string): string {
@@ -189,7 +200,7 @@ export function formatStats(summary: ReturnType<typeof summarizeStats>): string 
 export type UsageSummary = ReturnType<typeof summarizeAgentUsage>;
 
 /** `provider model (effort)` labels, one per distinct configuration, in first-seen order. */
-export const agentLabel = ({ provider, model, effort }: AgentAttempt) => `${provider} ${model} (${effort})`;
+export const agentLabel = ({ provider, model, effort, role }: AgentAttempt) => `${provider} ${model} (${effort})${role ? ` ${role}` : ''}`;
 export const agentLabels = (attempts: readonly AgentAttempt[]) => [...new Set(attempts.map(agentLabel))];
 
 // --- Formatting -------------------------------------------------------------

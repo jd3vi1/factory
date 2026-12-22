@@ -63,12 +63,13 @@ In `pr` and `local` mode, release after merging instead (`release.when: "after-m
 | `factory show <id> [--brief]` | One ticket |
 | `factory new` | Create a ticket |
 | `factory draft` | An agent proposes a ticket from one line; `--edit <id>` revises it. The agent works in a throwaway copy of your checkout, and nothing runs a draft |
-| `factory accept` | Make a draft ready |
+| `factory accept` | Make a draft ready, or approve a plan |
 | `factory note` | Add a dated note |
 | `factory move` | Change a ticket's status |
 | `factory recommend` | Set the agent and model for a ticket |
 | `factory usage [--suggest]` | Runs, time, tokens and cost, and what they suggest changing |
 | `factory review` | What the owner must check |
+| `factory answer <id> "<text>"` | Answer the question a ticket waits on |
 | `factory approve` | Tick the owner-approval criteria |
 | `factory changes` | Ask for changes; the next run passes them on |
 | `factory handoff` | Pass a ticket branch to another agent |

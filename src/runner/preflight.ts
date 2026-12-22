@@ -1,19 +1,23 @@
 /** Stop before any agent time when the config asks for something this version cannot do. */
 import { realpathSync } from 'node:fs';
 import type { Context } from '../context.ts';
-import { DEFAULT_PROTECTED } from '../config/defaults.ts';
 import { hasRemote, mainRef } from '../git/branches.ts';
 import { versionSourceFor } from '../release/versionSources.ts';
+import { reviewerFor } from './review.ts';
 
 /** Settings whose value would change what a run does, which it cannot honour yet. */
 export function unavailable(ctx: Context): string[] {
-  const { gate, git, protected: globs, review, plan, version } = ctx.config;
+  const { gate, git, review, version } = ctx.config;
   const problems: string[] = [];
   if (!gate.length) problems.push('"gate" is empty, so nothing would check the work. Add at least one step, e.g. { "name": "test", "run": ["npm", "test"] }.');
   if (git.mode === 'pr' && !hasRemote(ctx)) problems.push(`git.mode is "pr" but there is no "${git.remote}" remote. Add one, or set git.mode to "local".`);
-  if (globs.join('\n') !== DEFAULT_PROTECTED.join('\n')) problems.push('"protected" paths are not enforced yet. Remove "protected" to run.');
-  if (review.enabled) problems.push('"review" is not available yet. Set review.enabled to false.');
-  if (plan.approval) problems.push('"plan.approval" is not available yet. Set it to false.');
+  if (review.enabled) {
+    try {
+      reviewerFor(ctx);
+    } catch (error) {
+      problems.push(`review.agent: ${(error as Error).message}`);
+    }
+  }
   if (version.source !== 'none') {
     try {
       versionSourceFor(version.source);
