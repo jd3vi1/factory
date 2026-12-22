@@ -19,6 +19,8 @@ export type Step = {
   status?: 'ready' | 'blocked';
   handoff?: string;
   question?: string;
+  /** Fail at once when asked to resume, once. */
+  noResume?: boolean;
   /** Leave the criteria unticked. */
   noTick?: boolean;
   /** Never finish. */

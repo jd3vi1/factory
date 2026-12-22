@@ -44,6 +44,10 @@ export type RunRequest = {
   /** The environment the CLI gets. */
   env?: NodeJS.ProcessEnv;
   onHeartbeat?: (beat: { lastOutputAt: number }) => void;
+  /** Continue this earlier session instead of starting one. Only for providers that `resume`. */
+  resume?: string;
+  /** Keep the session on disk, because the runner may resume it. */
+  keepSession?: boolean;
   /** Claude Code's built-in tools; undefined keeps the adapter's lean set. */
   claudeTools?: readonly string[];
   /** The name the Codex adapter gives Codex's app server. */
@@ -54,6 +58,8 @@ export type RunOutput = {
   launched: boolean;
   failure?: string;
   result?: AgentResult;
+  /** The CLI's id for this session, to resume it by. */
+  sessionId?: string;
   tokens: Tokens | null;
   /** Cost the CLI reported itself. Left out when the runner should estimate from rates. */
   cost?: Cost;
@@ -88,6 +94,8 @@ export interface Provider {
   defaultModel: string;
   defaultEffort: string;
   efforts: readonly string[];
+  /** Whether a session can be continued with `RunRequest.resume`. */
+  resumes?: boolean;
   run(request: RunRequest): Promise<RunOutput>;
 }
 

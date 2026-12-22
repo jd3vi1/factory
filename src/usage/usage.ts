@@ -73,6 +73,8 @@ export const attemptSchema = z.strictObject({
   commands: count.optional(),
   /** The CLI's saved event stream, relative to the repository. */
   trace: text.optional(),
+  /** The CLI's session id, so a retry can continue it. */
+  session: text.optional(),
   /** How the agent CLI was launched when that changes what it loads (`lean` or `full`). */
   profile: text.optional(),
   stats: statsSchema.optional(),

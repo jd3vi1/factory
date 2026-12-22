@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname } from 'node:path';
 
 const prompt = readFileSync(process.env.FACTORY_STUB_PROMPT, 'utf8');
-const [, ticket] = /You are working on ticket ([A-Z]+-\d+)/.exec(prompt);
+const [, ticket] = /You are (?:still )?working on ticket ([A-Z]+-\d+)/.exec(prompt);
 const planFile = process.env.FACTORY_STUB_PLAN;
 const steps = JSON.parse(readFileSync(planFile, 'utf8'))[ticket] ?? [];
 const counter = `${planFile}.${ticket}`;
@@ -14,6 +14,15 @@ const step = steps[at];
 if (!step) {
   console.error(`stub: no step ${at + 1} for ${ticket}`);
   process.exit(3);
+}
+
+// A session that cannot be resumed: the CLI exits before doing anything, once.
+if (process.env.FACTORY_STUB_RESUME && step.noResume) {
+  const plan = JSON.parse(readFileSync(planFile, 'utf8'));
+  plan[ticket][at] = { ...step, noResume: false };
+  writeFileSync(planFile, JSON.stringify(plan));
+  writeFileSync(counter, String(at));
+  process.exit(1);
 }
 
 for (const [path, text] of Object.entries(step.write ?? {})) {

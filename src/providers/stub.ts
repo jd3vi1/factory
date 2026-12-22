@@ -5,7 +5,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { runJsonLines } from './process.ts';
 import { parseResult, type AgentResult, type Provider } from './types.ts';
 
@@ -17,7 +17,8 @@ export function stubProvider(script: string, env: NodeJS.ProcessEnv): Provider {
     defaultModel: 'echo',
     defaultEffort: 'medium',
     efforts: ['low', 'medium', 'high'],
-    async run({ cwd, prompt, tracePath, timeoutMs, idleMs, env: given = env, onHeartbeat }) {
+    resumes: true,
+    async run({ cwd, prompt, tracePath, timeoutMs, idleMs, env: given = env, onHeartbeat, resume, keepSession }) {
       const promptFile = tracePath ? tracePath.replace(/\.jsonl$/, '.prompt.txt') : join(tmpdir(), `factory-stub-${process.pid}.txt`);
       writeFileSync(promptFile, prompt);
       let result: AgentResult | undefined;
@@ -27,9 +28,11 @@ export function stubProvider(script: string, env: NodeJS.ProcessEnv): Provider {
         trace: tracePath, onHeartbeat,
         maxMs: env.FACTORY_STUB_TIMEOUT_MS ? Number(env.FACTORY_STUB_TIMEOUT_MS) : timeoutMs,
         idleMs: env.FACTORY_STUB_IDLE_MS ? Number(env.FACTORY_STUB_IDLE_MS) : idleMs,
-        env: { ...given, FACTORY_STUB_PROMPT: promptFile },
+        env: { ...given, FACTORY_STUB_PROMPT: promptFile, FACTORY_STUB_RESUME: resume ?? '' },
       });
-      return { launched, failure, result, tokens: null, commands: 0 };
+      // A session id survives a resume, like the real CLIs'.
+      const sessionId = resume ?? (keepSession ? `stub-${basename(promptFile, '.prompt.txt')}` : undefined);
+      return { launched, failure, result, sessionId, tokens: null, commands: result ? 1 : 0 };
     },
   };
 }

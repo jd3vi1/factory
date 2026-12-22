@@ -8,7 +8,7 @@ import { approveTicket, clearChanges, renderReview, waitingOnOwner } from '../ti
 import { vocabulary } from '../tickets/schema.ts';
 import { addNote, moveTicket, updateTicket } from '../tickets/store.ts';
 import { NeedsHuman } from './human.ts';
-import { recordUsage, runAttempt } from './attempt.ts';
+import { recordUsage, runAttempt, type AgentRun } from './attempt.ts';
 import { LaunchError } from './errors.ts';
 import { releaseGaps } from './gaps.ts';
 import { gateSummary, gateTicket, quickCheckTicket } from './gate.ts';
@@ -18,6 +18,10 @@ import { askOwner, confirmRerun } from './owner.ts';
 import { reload, type TicketRun } from './types.ts';
 
 const isCutOff = (failure: string) => /^(timed out after|stalled)/.test(failure);
+
+/** It ended with nothing done: no result, no command and no output. */
+const failedToStart = ({ failure, result, commands, tokens }: AgentRun) =>
+  !!failure && !isCutOff(failure) && !result && !commands && !tokens?.output;
 
 /** The refs the runner relies on must not move while an agent works. */
 export function assertRefs(ctx: Context, run: TicketRun): void {
@@ -123,10 +127,25 @@ export async function buildTicket(
   }
 
   let takeover = run.takeover;
-  for (let round = 0; ; round++) {
-    const retry = round < retries;
-    const attempt = await runAttempt(ctx, run, { version, feedback, takeover, round, retries });
+  const { quickCheck, quickCheckRetries } = ctx.config;
+  const quickBudget = quickCheck.length ? quickCheckRetries : 0;
+  const keepSession = retries > 0 || quickBudget > 0;
+  let retried = 0;
+  let quickRetried = 0;
+  /** The last run's session, continued when the checks on its work fail. */
+  let session: string | undefined;
+  for (;;) {
+    const retry = retried < retries;
+    const attempted = { version, takeover, round: retried + quickRetried, retries: retries + quickBudget, keepSession };
+    const resume = run.agent.provider.resumes ? session : undefined;
+    let attempt = await runAttempt(ctx, run, { ...attempted, feedback, resume });
+    // A session that cannot be picked up again costs nothing: start over with the whole prompt.
+    if (resume && failedToStart(attempt)) {
+      ctx.log(`Could not resume the session (${attempt.failure}); starting a new one.`);
+      attempt = await runAttempt(ctx, run, { ...attempted, feedback });
+    }
     takeover = '';
+    session = undefined;
     assertRefs(ctx, run);
     const { failure, result } = attempt;
     // Stopped mid-work, by the time cap or for going quiet: its edits are still here, so another attempt can carry on.
@@ -136,6 +155,7 @@ export async function buildTicket(
       addNote(ctx, run.ticket, `The runner ${stalled ? 'stopped a stalled run' : 'stopped the run at its time cap'} (${failure}); the work so far is kept on ${run.branch}.`);
       recordUsage(ctx, run, run.ticket, stalled ? 'Stalled' : 'Timed out', attempt);
       if (!retry) throw new Error(`Stopped at ${id} (${failure}). Its work is kept on ${run.branch}; rerun from there with ${ctx.commands.run} to carry on.`);
+      retried++;
       feedback = `Your previous run on ${id} ${why} (${failure}), possibly mid-command. Your edits are still in the working tree. Start from \`git status\` and \`git diff\`, check what the cut-off command completed, and run long checks with less work (focused files) and visible progress.`;
       ctx.log(painter(useColor()).fail(`${id} ${failure}; retrying with the work so far.`));
       continue;
@@ -146,6 +166,8 @@ export async function buildTicket(
       recordUsage(ctx, run, run.ticket, 'Check failed', attempt, { gateSeconds: approval.seconds, gateFailure: gateSummary(approval) });
       if (!retry) throw new Error(`${id} failed the gate (${gateSummary(approval)}). Rerun from ${run.branch} with ${ctx.commands.run} to retry.\n${approval.excerpt}`);
       feedback = approval.excerpt;
+      session = attempt.sessionId;
+      retried++;
       ctx.log(`Retrying ${id} with the gate failure.`);
       continue;
     }
@@ -169,7 +191,7 @@ export async function buildTicket(
     if (gaps.length) {
       recordUsage(ctx, run, finished ?? run.ticket, 'Incomplete release', attempt);
       feedback = `The agent returned ready, but the runner cannot start the gate: ${gaps.join('; ')}.`;
-      if (retry) { ctx.log(feedback); continue; }
+      if (retry) { ctx.log(feedback); session = attempt.sessionId; retried++; continue; }
       throw new Error(`${id}: ${feedback} Fix it on ${run.branch} and rerun with ${ctx.commands.run}.`);
     }
     if (!ctx.git('status', '--porcelain')) throw new Error(`${id} has no changes to commit.`);
@@ -177,8 +199,10 @@ export async function buildTicket(
     const quick = quickCheckTicket(ctx, run);
     if (quick && !quick.ok) {
       recordUsage(ctx, run, finished!, 'Quick check failed', attempt, { gateSeconds: quick.seconds, gateFailure: gateSummary(quick) });
-      if (!retry) throw new Error(`${id} failed the quick check (${gateSummary(quick)}). Rerun from ${run.branch} with ${ctx.commands.run} to retry.\n${quick.excerpt}`);
+      if (quickRetried >= quickBudget) throw new Error(`${id} failed the quick check (${gateSummary(quick)}). Rerun from ${run.branch} with ${ctx.commands.run} to retry.\n${quick.excerpt}`);
       feedback = quick.excerpt;
+      session = attempt.sessionId;
+      quickRetried++;
       ctx.log(`Retrying ${id} with the quick check failure.`);
       continue;
     }
@@ -193,6 +217,8 @@ export async function buildTicket(
     recordUsage(ctx, run, finished!, 'Check failed', attempt, { gateSeconds: outcome.seconds, gateFailure: gateSummary(outcome) });
     if (!retry) throw new Error(`${id} failed the gate (${gateSummary(outcome)}). Rerun from ${run.branch} with ${ctx.commands.run} to retry.\n${outcome.excerpt}`);
     feedback = outcome.excerpt;
+    session = attempt.sessionId;
+    retried++;
     ctx.log(`Retrying ${id} with the gate failure.`);
   }
 }

@@ -99,8 +99,10 @@ export const claude: Provider = {
   defaultModel: 'sonnet',
   defaultEffort: 'medium',
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, claudeTools }) {
+  resumes: true,
+  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, claudeTools, resume, keepSession }) {
     let commands = 0;
+    let sessionId: string | undefined;
     const stats = new ClaudeStats();
     const lean = leanFlags(claudeTools ?? DEFAULT_TOOLS);
     let first: LimitSnapshot | undefined;
@@ -109,10 +111,11 @@ export const claude: Provider = {
     const { launched, failure } = await runJsonLines('claude', [
       '-p', prompt, '--output-format', 'stream-json', '--verbose',
       '--model', model.id, '--effort', effort,
-      '--permission-mode', 'auto', '--no-session-persistence',
+      '--permission-mode', 'auto', ...keepSession || resume ? [] : ['--no-session-persistence'], ...resume ? ['--resume', resume] : [],
       '--json-schema', readFileSync(schemaPath, 'utf8'), ...lean,
     ], cwd, (event) => {
       stats.observe(event);
+      if (typeof event.session_id === 'string') sessionId = event.session_id;
       if (event.type === 'rate_limit_event') {
         const snapshot = parseClaudeLimits(event);
         if (snapshot) { first ??= snapshot; last = snapshot; }
@@ -131,6 +134,7 @@ export const claude: Provider = {
       launched,
       failure: failure ?? outcome?.failure,
       result: outcome?.result,
+      sessionId,
       tokens: outcome?.tokens ?? null,
       cost: outcome?.cost,
       commands,

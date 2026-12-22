@@ -80,6 +80,8 @@ export const configSchema = z.strictObject({
   }).prefault({}),
   gate: z.array(gateStep).default([]),
   quickCheck: z.array(z.strictObject({ name: key, run: command })).default([]),
+  /** Agent reruns after a failed quick check, apart from --retries. */
+  quickCheckRetries: z.number().int().min(0).max(3).default(1),
   verify: z.strictObject({
     logPrefix: key.default('factory-verify-'),
     summaryPattern: pattern.default(DEFAULT_SUMMARY_PATTERN),

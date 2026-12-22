@@ -98,6 +98,7 @@ export function readCodexLimits(cwd: string, name = 'factory_runner'): Promise<L
 
 type CodexEvent = {
   type?: string;
+  thread_id?: string;
   item?: { type?: string; text?: string };
   usage?: unknown;
   error?: { message?: string };
@@ -114,18 +115,22 @@ export const codex: Provider = {
   defaultModel: 'sol',
   defaultEffort: 'medium',
   efforts: ['low', 'medium', 'high', 'xhigh'],
-  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, codexClientName }) {
+  resumes: true,
+  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, codexClientName, resume, keepSession }) {
     let commands = 0;
+    let sessionId: string | undefined;
     const before = await readCodexLimits(cwd, codexClientName);
     let tokens: Tokens | null = null;
     let result;
     const { launched, failure } = await runJsonLines('codex', [
-      'exec', '--approve-for-me', '--ephemeral', '--json',
+      // `--approve-for-me` belongs to `exec`, so it goes before the `resume` subcommand.
+      'exec', '--approve-for-me', ...resume ? ['resume'] : [], ...keepSession || resume ? [] : ['--ephemeral'], '--json',
       '--model', model.id, '-c', `model_reasoning_effort="${effort}"`,
       '-c', 'service_tier="default"',
-      '--output-schema', schemaPath, prompt,
+      '--output-schema', schemaPath, ...resume ? [resume] : [], prompt,
     ], cwd, (raw) => {
       const event = raw as CodexEvent;
+      if (event.type === 'thread.started') sessionId = event.thread_id;
       if (event.type === 'turn.completed') tokens = readCodexTokens(event.usage);
       if (event.type === 'error' || event.type === 'turn.failed') console.error(event.message ?? event.error?.message ?? event.type);
       if (event.type === 'item.started' && event.item?.type === 'command_execution') {
@@ -139,6 +144,6 @@ export const codex: Provider = {
       }
     }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
     const after = launched ? await readCodexLimits(cwd, codexClientName) : undefined;
-    return { launched, failure, result, tokens, commands, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
+    return { launched, failure, result, sessionId, tokens, commands, stats: { calls: commands, ...commands ? { tools: { command_execution: commands } } : {} }, limits: before || after ? { before, after } : undefined };
   },
 };

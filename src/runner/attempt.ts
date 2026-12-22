@@ -18,10 +18,18 @@ export type AgentRun = RunOutput & {
   trace: string;
 };
 
+/** A resumed session already holds the ticket and the rules: it needs only the failure. */
+export const resumePrompt = (ticket: Ticket, feedback: string) =>
+  `You are still working on ticket ${ticket.id}, in the same checkout. The runner's checks did not pass. Fix this, tick only what you verified, and return your result again.\n\n${feedback}`;
+
 export type GateRecord = { gateSeconds?: number; gateFailure?: string; flakyTests?: string[] };
 
 export async function runAttempt(
-  ctx: Context, run: TicketRun, { version, feedback, takeover, round, retries }: { version?: string; feedback: string; takeover: string; round: number; retries: number },
+  ctx: Context, run: TicketRun, { version, feedback, takeover, round, retries, resume, keepSession }: {
+    version?: string; feedback: string; takeover: string; round: number; retries: number;
+    /** The session to continue, told only what failed. */
+    resume?: string; keepSession?: boolean;
+  },
 ): Promise<AgentRun> {
   const p = painter(useColor());
   const { provider, model, effort, source } = run.agent;
@@ -30,13 +38,13 @@ export async function runAttempt(
   ctx.log(`\n${p.bold(`Running ${ticket.id}`)} ${p.dim('—')} ${ticket.title} ${p.dim(`(${provider.name}, ${model.id}, ${effort} effort, ${source}${round ? `, retry ${round} of ${retries}` : ''})`)}`);
   const log = logSettings(ctx.config);
   const progress = log ? readFileSync(join(ctx.root, log.path), 'utf8') : '';
-  const prompt = buildPrompt(ctx, ticket, { progress, version, gateFailure: feedback, takeover });
+  const prompt = resume ? resumePrompt(ticket, feedback) : buildPrompt(ctx, ticket, { progress, version, gateFailure: feedback, takeover });
   const tracePath = join(run.files.logDir, `attempt-${number}.jsonl`);
   const started = Date.now();
   const { maxMinutes, idleMinutes, claudeTools, codexClientName } = ctx.config.agents;
   startStatus(ctx, run, 'agent');
   const output = await provider.run({
-    cwd: ctx.root, prompt, model, effort, schemaPath: run.files.schema, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools, codexClientName,
+    cwd: ctx.root, prompt, model, effort, schemaPath: run.files.schema, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools, codexClientName, resume, keepSession,
     // Tells hooks and tools inside the agent that the runner owns this session.
     env: { ...ctx.env, FACTORY_RUN: '1' },
     onHeartbeat: ({ lastOutputAt }) => heartbeat(run, lastOutputAt),
@@ -63,6 +71,7 @@ export function recordUsage(ctx: Context, run: TicketRun, ticket: Ticket, outcom
     promptBytes: attempt.promptBytes,
     ...attempt.commands === undefined ? {} : { commands: attempt.commands },
     trace: attempt.trace,
+    ...attempt.sessionId ? { session: attempt.sessionId } : {},
     ...attempt.profile ? { profile: attempt.profile } : {},
     ...attempt.stats ? { stats: attempt.stats } : {},
     tokens: attempt.tokens,

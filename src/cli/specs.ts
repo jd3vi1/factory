@@ -35,7 +35,7 @@ function runSpec(ctx: Context) {
       { name: 'model', arg: 'alias|id', desc: 'The model: an alias or a full model id.', values: models },
       { name: 'effort', arg: 'level', desc: 'Reasoning effort, checked against the agent’s levels.', values: efforts },
       { name: 'handoff', arg: 'agent[/model[/effort]]', desc: 'Continue the ticket branch you are on (or the named ticket\'s branch) with another agent, keeping its commits and uncommitted work. The branch is renamed to the new agent.', values: providerIds },
-      { name: 'retries', arg: 'n', desc: 'Agent reruns after a failed gate or an incomplete release, with the failure in the prompt. 0 stops at once.', default: '1', values: ['0', '1', '2', '3'] },
+      { name: 'retries', arg: 'n', desc: 'Agent reruns after a failed gate or an incomplete release, with the failure in the prompt; 0 stops at once. A failed quick check has its own allowance (quickCheckRetries).', default: '1', values: ['0', '1', '2', '3'] },
     ],
     notes: [
       ...list.map((p) =>

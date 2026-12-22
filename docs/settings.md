@@ -15,6 +15,7 @@
 | `commands.tickets`, `run`, `verify` | `factory`, `factory run`, `factory verify` | What messages and prompts tell people to type |
 | `gate` | `[]` | Steps `{ name, run, report?, reportFile?, rerunTimeouts? }`. A run needs at least one |
 | `quickCheck` | `[]` | Steps `{ name, run }` run before the gate |
+| `quickCheckRetries` | `1` | Agent reruns after a failed quick check, apart from `--retries` |
 | `verify.commands`, `logPrefix`, `summaryPattern` | none | The focused checks behind `factory verify <kind>` |
 | `ports.reserved`, `probe` | none | Ports never to touch, and ports `factory ports` checks |
 | `designs` | none | `{ folder, command }`: skip a ticket whose design export is missing |
@@ -39,3 +40,7 @@ A run that adds, removes or rewords a ticket's criteria is sent back to the agen
 ## Waiting for a person
 
 An agent that returns blocked with a `question` moves its ticket to `needs-human`, keeps its work on the branch and lets the queue go on. `factory next` and `list` show the question; `factory answer <id> "<text>"` makes the ticket ready, and the next prompt has the question and the answer. The ticket does not run again until then. A blocked result without a question stops the run as before.
+
+## Retries
+
+After a failed quick check, gate or incomplete release, the runner continues the same agent session (`claude --resume`, `codex exec resume`) with only the failure, and starts a fresh one if that cannot start. Antigravity, and a run that hit its time cap or stalled, start fresh with the whole prompt. Sessions are kept on disk only when a retry is possible.
