@@ -1,4 +1,9 @@
-# factory
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/images/logo-dark.svg">
+    <img src=".github/images/logo-light.svg" alt="factory" width="438">
+  </picture>
+</h1>
 
 A ticket board and queue runner for coding agents. Tickets are JSON files in your repository, and `factory run` gives them one at a time to an agent, checks the result with your own tests and releases it.
 

@@ -582,6 +582,8 @@ describe('ui behind a proxy', () => {
     expect(body).toContain('content="A &#38; &#34;B&#34; &#60;c&#62;">');
     expect(body).toMatch(/<link rel="manifest" href="\/manifest\.webmanifest\?pass=[\w-]+"/);
     expect(body).toMatch(/<link rel="apple-touch-icon" href="\/icon\.png\?color=\d"/);
+    const tab = /<link rel="icon" href="(\/icon-small\.png\?color=\d)"/.exec(body)![1]!;
+    expect(await via(ui, tab)).toMatchObject({ status: 200, headers: { 'content-type': 'image/png' } });
     // It is for the name alone, and is not sent again.
     expect((await via(ui, '/api/state', { cookie })).status).toBe(401);
     expect((await via(ui, '/api/state', { key: ui.key, cookie })).headers['set-cookie']).toBeUndefined();
@@ -668,7 +670,7 @@ describe('ui page', () => {
       expect(text, name).not.toMatch(/https?:\/\/|['"(]\/\/|@import|\sstyle=/);
       expect(text!.match(/\ssrc="(?!\/ui\/\{\{mark\}\}\/)/), name).toBeNull();
     }
-    expect(html.match(/<link[^>]*href="[^"]*"/g)?.map((link) => /href="(.*)"/.exec(link)![1])).toEqual(['{{manifest}}', '{{icon}}', '{{icon}}', '/ui/{{mark}}/app.css', '/ui/{{mark}}/core.js', '/ui/{{mark}}/today.js']);
+    expect(html.match(/<link[^>]*href="[^"]*"/g)?.map((link) => /href="(.*)"/.exec(link)![1])).toEqual(['{{manifest}}', '{{tab}}', '{{icon}}', '/ui/{{mark}}/app.css', '/ui/{{mark}}/core.js', '/ui/{{mark}}/today.js']);
   });
 
   it('is small to begin with, packed, and kept by the browser until it changes', async () => {

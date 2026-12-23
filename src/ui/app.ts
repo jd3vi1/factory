@@ -12,7 +12,8 @@ const COLORS = [[10, 77, 176], [15, 105, 60], [150, 60, 10], [120, 40, 150], [16
 
 const colorOf = (project: string) => createHash('sha256').update(project).digest()[0]! % COLORS.length;
 
-export const iconPath = (project?: string) => `/icon.png${project === undefined ? '' : `?color=${colorOf(project)}`}`;
+/** A browser's tab has room for a simpler picture only. */
+export const iconPath = (project?: string, size: '' | '-small' = '') => `/icon${size}.png${project === undefined ? '' : `?color=${colorOf(project)}`}`;
 
 const manifest = (project?: string) => JSON.stringify({
   id: '/', name: project ?? 'Factory board', short_name: project ?? 'Factory', start_url: '/', scope: '/', display: 'standalone',
@@ -30,8 +31,8 @@ function crc(data: Buffer): number {
 }
 
 /** The picture's palette runs from its background to white, so another colour is another palette. */
-function icon(color: number): Buffer {
-  const png = readFileSync(new URL('../../templates/icon.png', import.meta.url));
+function icon(file: 'icon.png' | 'icon-small.png', color: number): Buffer {
+  const png = readFileSync(new URL(`../../templates/${file}`, import.meta.url));
   const at = png.indexOf('PLTE'), size = png.readUInt32BE(at - 4), shades = size / 3;
   const base = COLORS[color] ?? COLORS[0];
   for (let index = 0; index < size; index++) {
@@ -78,7 +79,7 @@ self.addEventListener('fetch', (event) => {
 /** `project` is undefined for someone who has not shown that they may know it. */
 export function appFile(path: string, color: number, project: string | undefined, assets: { mark: string; files: Map<string, unknown> }): AppFile | undefined {
   if (path === '/manifest.webmanifest') return { type: 'application/manifest+json; charset=utf-8', body: manifest(project) };
-  if (path === '/icon.png') return { type: 'image/png', body: icon(color) };
+  if (path === '/icon.png' || path === '/icon-small.png') return { type: 'image/png', body: icon(path === '/icon.png' ? 'icon.png' : 'icon-small.png', color) };
   // A worker's requests go by its own policy, not the page's.
   if (path === '/worker.js') return { type: 'text/javascript; charset=utf-8', body: worker(assets.mark, [...assets.files.keys()]), policy: "default-src 'none'; connect-src 'self'" };
   return undefined;

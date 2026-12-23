@@ -99,7 +99,7 @@ function page(site: Site, request: IncomingMessage, response: ServerResponse): v
   const project = knowsName(site, request) ? projectName(site.ctx) : undefined;
   const html = fill(site.assets.html, {
     mark: site.assets.mark, app: escaped(project ?? 'Factory'), title: escaped(project === undefined ? 'Board' : `${project} board`),
-    manifest: project === undefined ? '/manifest.webmanifest' : manifestPath(site), icon: iconPath(project),
+    manifest: project === undefined ? '/manifest.webmanifest' : manifestPath(site), icon: iconPath(project), tab: iconPath(project, '-small'),
   });
   const packed = packing(request.headers['accept-encoding']) && 'gzip';
   send(response, 200, 'text/html; charset=utf-8', packed ? gzipSync(html) : html, {
