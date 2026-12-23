@@ -52,7 +52,7 @@ describe('init', () => {
     expect(config.git).toBeUndefined();
     expect(config.release).toEqual({ when: 'after-merge' });
     expect(read(root, 'AGENTS.md')).toContain('`pnpm verify:focused <kind> <files>`');
-    expect(report.next[0]).toBe('pnpm add --save-dev github:jd3vi1/factory');
+    expect(report.next[0]).toBe('pnpm add --save-dev @jd3vi1/factory');
   });
 
   it('suggests the typecheck and lint as the quick check, and keeps them in the gate, however often it runs', () => {

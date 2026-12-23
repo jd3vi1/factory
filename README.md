@@ -7,7 +7,7 @@ A ticket board and queue runner for coding agents. Tickets are JSON files in you
 It needs Node 22, Git and an agent CLI. From inside your project:
 
 ```sh
-npx --yes github:jd3vi1/factory init
+npx --yes @jd3vi1/factory init
 ```
 
 Follow the next steps it prints: install the package, then
@@ -21,7 +21,7 @@ In a Node project, call it the way `init` printed (for example `npx factory`). M
 
 ## Or ask your agent
 
-> Install the factory in this repo: run `npx --yes github:jd3vi1/factory init --yes --json`, follow the `next` steps in its output, fix whatever `factory doctor` reports, then show me `factory next`.
+> Install the factory in this repo: run `npx --yes @jd3vi1/factory init --yes --json`, follow the `next` steps in its output, fix whatever `factory doctor` reports, then show me `factory next`.
 
 ## What a run does
 

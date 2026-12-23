@@ -14,7 +14,7 @@ import { exampleTicket, guideBlock, releaseLog, ticketsReadme } from './template
 
 export const SCHEMA_URL = 'https://raw.githubusercontent.com/jd3vi1/factory/main/schema.json';
 export const IGNORES = ['.cache/ticket-runs/', '.worktrees/'];
-const PACKAGE_SOURCE = 'github:jd3vi1/factory';
+const PACKAGE_SOURCE = '@jd3vi1/factory';
 
 export type InitOptions = DetectOptions & {
   /** Accepted so an unattended caller can say so; init never asks anything either way. */

@@ -1,18 +1,18 @@
 # Installing
 
-The package is not on npm yet, so it installs from GitHub. It needs Node 22 or later and Git. A project does not have to use Node itself.
+It is on npm as `@jd3vi1/factory`. It needs Node 22 or later and Git. A project does not have to use Node itself.
 
 ## Ask an agent
 
 Give a coding agent this sentence, from inside the project:
 
-> Install the factory in this repo: run `npx --yes github:jd3vi1/factory init --yes --json`, follow the `next` steps in its output, fix whatever `factory doctor` reports, then show me `factory next`.
+> Install the factory in this repo: run `npx --yes @jd3vi1/factory init --yes --json`, follow the `next` steps in its output, fix whatever `factory doctor` reports, then show me `factory next`.
 
 ## By hand
 
 ```sh
-npx --yes github:jd3vi1/factory init --dry-run   # see the plan
-npx --yes github:jd3vi1/factory init
+npx --yes @jd3vi1/factory init --dry-run   # see the plan
+npx --yes @jd3vi1/factory init
 ```
 
 Then follow the printed next steps: add the package (a dev dependency in a Node project, a global install elsewhere), run `factory doctor --fix`, review and commit the new files, and run `factory run --once`.

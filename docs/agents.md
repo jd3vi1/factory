@@ -6,7 +6,7 @@ How to install the factory in a repository and work from it. Only Claude Code ha
 
 From inside the project:
 
-1. `npx --yes github:jd3vi1/factory init --yes --json`. It only adds files and never asks a question.
+1. `npx --yes @jd3vi1/factory init --yes --json`. It only adds files and never asks a question.
 2. Follow `next` in its output in order, and tell the person about everything in `warnings`.
 3. Run `factory doctor`, and fix what it reports.
 4. Read `gate` in `factory.config.json`. That list decides whether work is accepted. If it holds only `git diff --check`, say that almost anything will pass.
