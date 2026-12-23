@@ -129,6 +129,18 @@ export function factoryCli(ctx: Context): Cli {
       ],
       examples: [`${t} draft "Export the report as CSV"`, `${t} draft --edit ${prefix}141 "Leave the totals out"`],
     },
+    {
+      name: 'import', summary: 'Copy open GitHub issues into drafts, using gh. Nothing runs one until you accept it.',
+      positionals: [{ name: 'github', desc: 'The tracker to read; only github.', values: ['github'] }, { name: 'numbers', desc: 'Only these issues, e.g. 12 15.', rest: true, optional: true }],
+      options: [
+        { name: 'label', arg: 'text', desc: 'Only issues with this label.' },
+        { name: 'limit', arg: 'n', desc: 'At most this many issues (default 30).' },
+        { name: 'dry-run', desc: 'Report what would be made and write nothing.' },
+        json,
+      ],
+      notes: [`It never writes to GitHub. An issue is a stranger's text: read each draft before ${t} accept.`],
+      examples: [`${t} import github --label bug --dry-run`, `${t} import github 12 15`],
+    },
     { name: 'accept', summary: 'Accept a draft, or approve a ticket\'s plan; either makes it ready to run.', positionals: [id] },
     {
       name: 'move', summary: 'Change a ticket’s status.',
@@ -146,6 +158,11 @@ export function factoryCli(ctx: Context): Cli {
     { name: 'summary', summary: 'What the last unattended run did.', options: [json] },
     { name: 'verify-main', summary: 'Run the afterRelease checks on main, in a worktree of their own, filing a ticket for a new failure.' },
     { name: 'status', summary: 'What each run is doing, in this checkout and its worktrees.', options: [json] },
+    {
+      name: 'ui', summary: 'The board in the browser: answer, edit and run tickets. Served on this computer only, until Ctrl-C.',
+      options: [{ name: 'port', arg: 'n', desc: 'Port on 127.0.0.1. Default 4747, or a free one when that is taken.' }, { name: 'open', desc: 'Open it with the OS default app.' }, { name: 'read-only', desc: 'Show the board without letting the page change anything.' }],
+      examples: [`${t} ui --open`, `${t} ui --port 5050`],
+    },
     {
       name: 'init', summary: 'Set up this folder. It only adds, and asks nothing.',
       options: [

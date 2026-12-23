@@ -14,7 +14,10 @@ export const DEFAULT_STATUSES = {
 
 export const DEFAULT_TYPES = ['feature', 'bug', 'chore'];
 export const DEFAULT_PRIORITIES = ['P1', 'P2', 'P3'];
-/** What a run may not change and release by itself. A file that mixes settings with dependencies is left out. */
+/**
+ * What a run may not change and release by itself. Of package.json, which mixes settings with dependencies, only
+ * the keys that decide what the gate runs: `<glob>#<key-glob>`.
+ */
 export const DEFAULT_PROTECTED = [
   CONFIG_FILE,
   '.github/workflows/**',
@@ -24,6 +27,7 @@ export const DEFAULT_PROTECTED = [
   '**/{eslint.config.*,.eslintrc*}',
   '**/{ruff,.ruff}.toml',
   '**/tsconfig*.json',
+  '**/package.json#{scripts,jest,eslintConfig}',
 ];
 export const DEFAULT_IDLE_MINUTES = 10;
 /** Cap on one agent run: long enough for a passing run, short enough to notice one that never ends. */

@@ -21,6 +21,7 @@
 | `ports.perRun` | none | `{ base, size }`: each worktree of `--parallel` or `--worktree` gets its own range ([parallel.md](parallel.md#ports)) |
 | `designs` | none | `{ folder, command }`: skip a ticket whose design export is missing |
 | `agents.default`, `maxMinutes`, `idleMinutes` | `claude`, `45`, `10` | Which agent, and when to stop one |
+| `agents.models` | unset | `{ "claude": { "opus": "<model id>" }, "codex": {}, "agy": {} }`: aliases added to an agent's own, or pointed at another id, so a new model needs no factory release. An alias given a different id loses its built-in price, so a budget counts its estimate. A ticket's `recommended.model` may also be a full model id (one with a hyphen) without an alias |
 | `agents.claudeTools`, `codexClientName` | a lean tool set, `factory_runner` | |
 | `runner.keepAwake` | `true` | Hold a wake lock while `factory run` works (`caffeinate` on macOS, `systemd-inhibit` on Linux, nothing elsewhere). Closing the lid still sleeps the machine; time slept is left out of the time limits and durations |
 | `agents.claude.promptCacheTtl`, `autoCompactTokens` | unset | Passed to Claude Code as `CLAUDE_CODE_PROMPT_CACHE_TTL` (`5m` or `1h`) and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (100000 or more). Worth a trial, not proven: in the runs looked at, 65% of re-read context was on calls above 100K tokens, and one-hour cache writes were about a third of Opus cost. A shorter cache costs more after a pause longer than it |
@@ -29,7 +30,7 @@
 | `budget` | none | `{ perRun, perTicket, unit, assume }`. `unit` is `usd` (default) or `credits`; costs in different units are never added together. See [unattended.md](unattended.md) |
 | `afterRelease` | `[]` | Steps `{ name, run }`: slow checks on main after a release, never part of the gate. A new failure files a bug ticket |
 | `release.requireCriteria` | `true` | Refuse to release with an unchecked criterion |
-| `protected` | the runner's config, CI workflows, test, lint and typecheck settings | Globs a run may not change and release by itself; `[]` turns it off |
+| `protected` | the runner's config, CI workflows, test, lint and typecheck settings, `package.json` scripts | Globs (or `<glob>#<key-glob>` for keys of a JSON file) a run may not change and release by itself; `[]` turns it off |
 | `release.when` | `in-run` | `after-merge`: a run bumps, logs and tags nothing; `factory release` does, once the work is in main (below) |
 | `release.lockWaitMinutes` | `60` | How long a run or `factory release` waits for another release before giving up |
 | `prompt.rules` | built in | Paragraphs that open every prompt. `{ticketId}`, `{guide}`, `{version}`, `{logPath}`, `{reservedPorts}`, `{tickets}`, `{run}`, `{verify}` and `{port:<name>}` are filled in |
@@ -54,9 +55,15 @@ Separately started runs, in one checkout or in several worktrees of a repository
 
 ## Protected paths
 
-A run whose changes against main (committed or not, renames and deletions included) touch a `protected` path does not release by itself. In `merge` mode the branch is pushed as a pull request when a remote and `gh` exist, and otherwise stays committed for a person to merge; in `pr` and `local` mode the paths are only named, in the message, the ticket note and the pull request. The default is `factory.config.json`, `.github/workflows/**`, and vitest, jest, playwright, pytest.ini, eslint, ruff and tsconfig settings at any depth; mixed files such as `package.json` and `pyproject.toml` are not protected. In a glob `**` crosses folders, `*` does not, and a pattern without a slash matches at the top only. The runner reads `protected` from main, and its own version bump, log and ticket files never count.
+A run whose changes against main (committed or not, renames and deletions included) touch a `protected` path does not release by itself. In `merge` mode the branch is pushed as a pull request when a remote and `gh` exist, and otherwise stays committed for a person to merge; in `pr` and `local` mode the paths are only named, in the message, the ticket note and the pull request. The default is `factory.config.json`, `.github/workflows/**`, vitest, jest, playwright, pytest.ini, eslint, ruff and tsconfig settings at any depth, and `**/package.json#{scripts,jest,eslintConfig}`. In a glob `**` crosses folders, `*` does not, and a pattern without a slash matches at the top only. The runner reads `protected` from main, and its own version bump, log and ticket files never count.
 
-A ticket that must change one lists it in `allows` (globs). Only a person writes it, on main: the runner reads it from there and puts back anything a run changed.
+An entry `<glob>#<key-glob>` guards only the matching top-level keys of a JSON file. It counts when such a key is added, removed or given another value (the order of object keys does not matter), so a dependency-only or version-only change to `package.json` releases as usual. It is named as `package.json#scripts`. A file that is not valid JSON on either side counts, because it cannot be judged, so use this form for plain JSON only (not for TOML, YAML or JSON with comments). A list of your own replaces the default: repeat the entries you want to keep.
+
+This is a guard, not a sandbox. It sees the files listed and nothing they call: scripts the gate runs that live in other files (such as `check.mjs`, a `Makefile` or `pyproject.toml`) need adding to `protected` by you.
+
+A ticket that must change one lists it in `allows`, in either form: `package.json` allows the whole file, `package.json#scripts` only that key. Only a person writes it, on main: the runner reads it from there and puts back anything a run changed.
+
+A run that deletes test files (`*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`, `*_test.go`, or anything under `tests/`, `test/` or `__tests__/`; a move to another test path is not a deletion) releases as it otherwise would, and names them in the message, the ticket note and the pull request.
 
 A run that adds, removes or rewords a ticket's criteria is sent back to the agent until they read as they do on main.
 

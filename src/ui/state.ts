@@ -1,0 +1,190 @@
+/** What the board page shows, and what it may offer. Reads only: nothing here may write, the board file included. */
+import { basename } from 'node:path';
+import { allRuns } from '../cli/status.ts';
+import type { Context } from '../context.ts';
+import { mainRef, readTicketBranches } from '../git/branches.ts';
+import { unavailable } from '../runner/preflight.ts';
+import { pendingReleases } from '../runner/select.ts';
+import { statusData } from '../runner-status/status.ts';
+import { reviewItems, waitingOnOwner } from '../tickets/review.ts';
+import { isClosed, waitsOn } from '../tickets/queue.ts';
+import { vocabulary, type Ticket } from '../tickets/schema.ts';
+import { loadTickets } from '../tickets/store.ts';
+import { latestSummary } from '../unattended/summary.ts';
+import { latestTickets } from '../unattended/records.ts';
+import { ticketWarnings } from '../tickets/quality.ts';
+import { allowed, fingerprint, type Board } from './actions.ts';
+import { withoutRoot, type JobView } from './jobs.ts';
+import { builderRuns, formatCosts, formatSeconds, formatTokens, summarizeAgentUsage, type AgentAttempt } from '../usage/usage.ts';
+
+/** Reading a ticket's branch asks Git the same things again for every ticket; within one request the answers hold. */
+function remembering(ctx: Context): Context {
+  const seen = new Map<string, string>();
+  return {
+    ...ctx,
+    git: (...args) => {
+      const key = args.join('\0');
+      let output = seen.get(key);
+      if (output === undefined) seen.set(key, output = ctx.git(...args));
+      return output;
+    },
+  };
+}
+
+function spend(attempts: readonly AgentAttempt[]) {
+  const { costs, costed, tokens, reported, seconds, runs } = summarizeAgentUsage(attempts);
+  return {
+    runs,
+    // Units stay apart: formatCosts joins them, it never adds them.
+    cost: costed ? formatCosts(costs) : null,
+    tokens: reported ? formatTokens(tokens) : null,
+    time: runs ? formatSeconds(seconds) : null,
+  };
+}
+
+/** What a person has to do for this ticket, if anything, with the commands that do it. */
+function needs(ctx: Context, ticket: Ticket, branch: string | undefined) {
+  const { status } = vocabulary(ctx.config);
+  const { tickets: t } = ctx.commands;
+  if (branch) {
+    const pr = ctx.config.git.mode !== 'local';
+    return { kind: 'merge', question: `Finished on ${branch}. ${pr ? 'Review and merge its pull request' : `Review it, then merge it into ${ctx.config.git.main}`}.`, commands: pr ? [] : [`git merge --no-ff ${branch}`] };
+  }
+  if (ticket.status === status.needsHuman && !ticket.answer) {
+    const plan = ticket.plan && !ticket.plan.approved;
+    return {
+      kind: 'answer',
+      question: ticket.question ?? 'A decision.',
+      commands: [`${t} answer ${ticket.id} "<text>"`, ...plan ? [`${t} accept ${ticket.id}`] : []],
+    };
+  }
+  if (ticket.status === status.inProgress && waitingOnOwner(ticket)) {
+    return { kind: 'approve', question: 'Waits for your approval.', commands: [`${t} review ${ticket.id}`, `${t} approve ${ticket.id}`] };
+  }
+  return null;
+}
+
+function headline(ctx: Context) {
+  try {
+    const { startedAt, exitCode, tickets, stopped } = latestSummary(ctx);
+    const count = (outcome: string) => tickets.filter((t) => t.outcome === outcome).length;
+    return `Last unattended run ${startedAt.slice(0, 10)}: ${count('released')} released, ${count('needs-person')} waiting for a person, ${count('failed')} failed, exit ${exitCode}${stopped ? ', stopped early' : ''}.`;
+  } catch {
+    return null; // None yet.
+  }
+}
+
+/** The board as it is now: the newest record of each ticket, what runs, and what is finished but not merged. */
+function survey(ctx: Context, jobs: readonly JobView[]) {
+  const tickets = latestTickets(ctx);
+  const pending = pendingReleases(ctx, tickets);
+  const closed = new Set(tickets.filter((ticket) => isClosed(ctx, ticket)).map(({ id }) => id));
+  // A run that died on a ticket since finished is history.
+  const runs = statusData(allRuns(ctx)).filter(({ state, ticket }) => state === 'running' || (state === 'dead' && !closed.has(ticket) && !pending.has(ticket)));
+  // A run just started has no status yet, but its ticket is taken.
+  const taken = new Set([
+    ...runs.filter(({ state }) => state === 'running').map(({ ticket }) => ticket),
+    ...jobs.filter(({ state }) => state === 'running' || state === 'stopping').flatMap(({ ids }) => ids),
+  ]);
+  const standing = (id: string) => ({ live: taken.has(id), pending: pending.has(id) });
+  return { tickets, pending, runs, standing };
+}
+
+/** For checking an action against the present. */
+export function uiBoard(ctx: Context, jobs: readonly JobView[]): Board {
+  return survey(remembering(ctx), jobs);
+}
+
+export function uiState(context: Context, jobs: readonly JobView[] = [], readOnly = false) {
+  const ctx = remembering(context);
+  const words = vocabulary(ctx.config);
+  const { tickets: t } = ctx.commands;
+  const { tickets, pending, runs: working, standing } = survey(ctx, jobs);
+  const mains = new Map(loadTickets(ctx).map((ticket) => [ticket.id, fingerprint(ticket)]));
+  // Times are sent as instants, so an unchanged project gives an unchanged answer.
+  const runs = working.map(({ ticket, provider, model, phase, state, branch, startedAt, lastOutputAt }) => ({ ticket, provider, model, phase, state, branch, startedAt, lastOutputAt }));
+  const { mode, main, push } = ctx.config.git;
+  return {
+    project: ctx.config.project.name ?? basename(ctx.root),
+    readOnly,
+    git: { mode, main, push },
+    budgetUnit: ctx.config.budget?.unit ?? 'usd',
+    problem: unavailable(ctx).join('\n') || null,
+    labels: { ready: words.statusNames[words.status.ready]!, backlog: words.statusNames[words.status.backlog]! },
+    types: words.types,
+    priorities: words.priorities,
+    agents: Object.values(ctx.providers).map(({ id, models, efforts }) => ({ id, models: Object.keys(models), efforts })),
+    statuses: words.statuses.map((id) => ({ id, label: words.statusNames[id]!, closed: id === words.status.done || id === words.status.wontfix, asks: id === words.status.needsHuman })),
+    commands: {
+      ui: `${t} ui`,
+      run: ctx.commands.run,
+      status: `${t} status`,
+      create: `${t} new ${words.types[0]} ${words.priorities[1] ?? words.priorities[0]} "<epic>" "<title>"`,
+    },
+    tickets: tickets.map((ticket) => {
+      const live = runs.find((run) => run.ticket === ticket.id && run.state === 'running');
+      const attempts = builderRuns(ticket.agentUsage);
+      const last = attempts.at(-1);
+      const agent = live ?? (last && { provider: last.provider, model: last.model }) ?? (ticket.recommended && { provider: ticket.recommended.agent, model: ticket.recommended.model });
+      const { id, title, type, priority, epic, status, what, criteria } = ticket;
+      const closed = isClosed(ctx, ticket);
+      return {
+        id, title, type, priority, epic, status, what, criteria,
+        // The newest state of a running ticket is on its branch or worktree: show it as being worked on.
+        column: standing(id).live ? words.status.inProgress : status,
+        live: live?.phase ?? (standing(id).live ? 'starting' : null),
+        agent: agent ? `${agent.provider} ${agent.model}` : null,
+        dependsOn: ticket.dependsOn ?? [],
+        waitingOn: closed ? [] : waitsOn(ctx, ticket, tickets),
+        recommended: ticket.recommended ?? null,
+        needs: closed ? null : needs(ctx, ticket, pending.get(id)),
+        can: readOnly ? [] : allowed(ctx, ticket, tickets, standing(id)),
+        fingerprint: mains.get(id) ?? null,
+        plan: ticket.plan && !ticket.plan.approved ? ticket.plan.text : null,
+        review: reviewItems(ticket).map(({ path, what }) => ({ path: withoutRoot(ctx, path), what })),
+        warnings: closed || pending.has(id) ? [] : ticketWarnings(ticket),
+        source: ticket.source?.url ?? null,
+        notes: (ticket.notes ?? []).slice(-5),
+        version: ticket.version ?? null,
+        draft: ticket.draft === true,
+        spend: spend(ticket.agentUsage ?? []),
+        attempts: attempts.length,
+        lastOutcome: last?.outcome ?? null,
+      };
+    }),
+    runs,
+    jobs,
+    totals: spend(tickets.flatMap((ticket) => ticket.agentUsage ?? [])),
+    unattended: headline(ctx),
+  };
+}
+
+/** What each of the ticket's branches changes against main, commits only. Undefined for an unknown id. */
+export function uiChanges(ctx: Context, id: string) {
+  // Only an id of a ticket on the board reaches Git.
+  const ticket = loadTickets(ctx).find((candidate) => candidate.id === id);
+  if (!ticket) return undefined;
+  const main = mainRef(ctx);
+  const branches = readTicketBranches(ctx.git, Object.keys(ctx.providers), ticket.id, main).filter(({ ahead }) => ahead > 0);
+  return {
+    branches: branches.map(({ name }) => ({
+      name,
+      files: ctx.gitRaw('diff', '--numstat', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', `${main}...refs/heads/${name}`, '--')
+        .split('\0').filter(Boolean).map((record) => {
+          const [added, deleted, ...path] = record.split('\t');
+          // Git prints "-" for a binary file.
+          return { path: path.join('\t'), added: added === '-' ? null : Number(added), deleted: deleted === '-' ? null : Number(deleted) };
+        }),
+    })),
+  };
+}
+
+const DIFF_LIMIT = 200_000;
+
+/** One changed file's diff. Undefined unless `uiChanges` lists that branch and path. */
+export function uiDiff(ctx: Context, id: string, branch: string, path: string): { diff: string; cut: boolean } | undefined {
+  const listed = uiChanges(ctx, id)?.branches.find(({ name }) => name === branch)?.files.some((file) => file.path === path);
+  if (!listed) return undefined;
+  const diff = ctx.gitRaw('diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', `${mainRef(ctx)}...refs/heads/${branch}`, '--', `:(top,literal)${path}`);
+  return { diff: diff.slice(0, DIFF_LIMIT), cut: diff.length > DIFF_LIMIT };
+}

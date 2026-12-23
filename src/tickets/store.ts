@@ -75,14 +75,15 @@ export function slug(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50);
 }
 
-export function createTicket(ctx: Context, type: string, priority: string, epic: string, title: string): Ticket {
+/** `fields` go into the first write, for what must never be on disk without them (an imported ticket's `draft`). */
+export function createTicket(ctx: Context, type: string, priority: string, epic: string, title: string, fields: Partial<TicketData> = {}): Ticket {
   const words = vocabulary(ctx.config);
   const next = highestTicketNumber(ctx) + 1;
   const id = words.prefix + String(next).padStart(words.digits, '0');
   const file = id + '-' + (slug(title) || 'ticket') + '.json';
   const data = validateTicket(ctx, file, {
     id, title, type, status: words.status.backlog, priority, epic, created: today(),
-    what: '', startHere: [], criteria: [], verify: [],
+    what: '', startHere: [], criteria: [], verify: [], ...fields,
   });
   mkdirSync(ticketsDir(ctx), { recursive: true });
   writeFileSync(join(ticketsDir(ctx), file), JSON.stringify(data, null, 2) + '\n', { flag: 'wx' });

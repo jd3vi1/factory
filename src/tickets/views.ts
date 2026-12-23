@@ -125,6 +125,7 @@ export function renderTicket(ticket: Ticket): string {
     block('## Verify', list(ticket.verify ?? [])),
     block('## Scope', ticket.scope ?? ''),
     block('## Recommended', ticket.recommended ? formatRecommended(ticket.recommended) : ''),
+    block('## Source', ticket.source?.url ?? ''),
     block('## Notes', (ticket.notes ?? []).map(formatNote).join('\n')),
     block('## Agent usage', renderUsage(ticket.agentUsage ?? [])),
     block('## Drafting', ticket.draftUsage?.length ? usageHeadline(ticket.draftUsage).replace(/, \d+ passed the check/, '') : ''),

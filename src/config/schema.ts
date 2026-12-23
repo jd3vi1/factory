@@ -15,6 +15,8 @@ const key = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/);
 const path = z.string().regex(/^(?![A-Za-z]:|\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[^\\\r\n/]+(?:\/[^\\\r\n/]+)*$/);
 const port = z.number().int().min(1).max(65535);
 const minutes = z.number().int().positive();
+/** Model aliases added to an agent's own, or pointed elsewhere. */
+const aliases = z.record(key, line);
 /** An argument array: the executable first. */
 const command = z.tuple([text], z.string());
 const status = z.strictObject({ id: key, label: line });
@@ -96,6 +98,8 @@ export const configSchema = z.strictObject({
   agents: z.strictObject({
     default: z.enum(['codex', 'claude', 'agy']).default('claude'),
     codexClientName: text.default('factory_runner'),
+    /** Alias to model id, by agent: adds to the built-in aliases or replaces them. */
+    models: z.strictObject({ claude: aliases.optional(), codex: aliases.optional(), agy: aliases.optional() }).optional(),
     /** Claude Code's built-in tools for a ticket run. An empty list keeps every default tool, skill and MCP server. */
     claudeTools: z.array(key).optional(),
     /** Stop an agent CLI that runs longer than this. */

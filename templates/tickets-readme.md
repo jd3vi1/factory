@@ -30,8 +30,9 @@ Every feature, bug and chore is one JSON file in this folder, named `{{prefix}}-
 | `verify` | Focused commands or manual checks |
 | `scope` | Limits: what not to touch |
 | `dependsOn` | Ids of tickets that must close first. The queue skips this one until then |
-| `recommended` | The agent, model and effort to run it with, and why. Every open ticket has one |
+| `recommended` | The agent, model and effort to run it with, and why. The model is an alias or a full model id. Every open ticket has one |
 | `notes` | Dated decisions and handoffs |
+| `source` | Where an imported ticket came from: `{ "kind": "github", "url": "…" }`. Written by `{{tickets}} import github`, which skips that issue afterwards |
 
 `type` is `feature`, `bug` or `chore`. `priority` is `P1` to `P3`. `status` is `backlog`, `ready`, `in-progress`, `done` or `wontfix`.
 
@@ -50,6 +51,7 @@ A good ticket can be read cold: one outcome, criteria someone could check, and e
 | `{{tickets}} show <id> --brief` | One ticket, short form |
 | `{{tickets}} new <type> <priority> "<epic>" "<title>"` | Create a ticket |
 | `{{tickets}} draft "<one line>"` | An agent proposes a ticket; nothing runs it until you accept |
+| `{{tickets}} import github` | Copy open issues into drafts |
 | `{{tickets}} accept <id>` | Make a draft ready |
 | `{{tickets}} recommend <id> <agent>/<model>[/<effort>] "<why>"` | Set who should run it |
 | `{{tickets}} note <id> "<text>"` | Add a dated note |

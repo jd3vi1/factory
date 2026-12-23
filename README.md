@@ -63,6 +63,7 @@ In `pr` and `local` mode, release after merging instead (`release.when: "after-m
 | `factory show <id> [--brief]` | One ticket |
 | `factory new` | Create a ticket |
 | `factory draft` | An agent proposes a ticket from one line; `--edit <id>` revises it. The agent works in a throwaway copy of your checkout, and nothing runs a draft |
+| `factory import github` | Copy open GitHub issues into drafts, using `gh`; nothing runs one until you accept it ([details](docs/import.md)) |
 | `factory accept` | Make a draft ready, or approve a plan |
 | `factory note` | Add a dated note |
 | `factory move` | Change a ticket's status |
@@ -81,6 +82,7 @@ In `pr` and `local` mode, release after merging instead (`release.when: "after-m
 | `factory gate` | Run the gate alone |
 | `factory release` | Release finished tickets that have reached main |
 | `factory status` | What each run is doing |
+| `factory ui [--open]` | The [board in the browser](docs/ui.md): answer, edit and run tickets, on this computer only |
 | `factory init` | Set up a repository |
 | `factory upgrade` | Refresh the managed guide blocks |
 | `factory doctor` | Check the setup |
@@ -104,7 +106,14 @@ Claude Code plugin:
 
 - [Installing and undoing](docs/install.md)
 - [For agents](docs/agents.md)
+- [Importing GitHub issues](docs/import.md)
+- [The board in a browser](docs/ui.md)
+- [Demo: five tickets in a throwaway project](docs/demo.md)
 - [Settings](docs/settings.md)
 - [Unattended runs, budgets and checks on main](docs/unattended.md)
 - [Ticket format](templates/tickets-readme.md)
 - [Architecture](docs/architecture.md)
+
+## License
+
+[MIT](LICENSE)

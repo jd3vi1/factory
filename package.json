@@ -2,6 +2,19 @@
   "name": "@jd3vi1/factory",
   "version": "0.1.1",
   "description": "A ticket board and queue runner for coding agents",
+  "license": "MIT",
+  "keywords": [
+    "coding-agents",
+    "claude-code",
+    "codex",
+    "tickets",
+    "queue",
+    "git",
+    "worktree",
+    "cli"
+  ],
+  "homepage": "https://github.com/jd3vi1/factory#readme",
+  "bugs": "https://github.com/jd3vi1/factory/issues",
   "type": "module",
   "bin": {
     "factory": "dist/cli.js"
@@ -22,11 +35,15 @@
     "lint": "eslint .",
     "test": "vitest run",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "prepublishOnly": "npm run check"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/jd3vi1/factory.git"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "dependencies": {
     "zod": "^4.6.7"

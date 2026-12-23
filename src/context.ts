@@ -19,7 +19,7 @@ export type Context = {
 };
 
 export function createContext(root: string, config: Config, env: NodeJS.ProcessEnv = process.env): Context {
-  return { root, config, git: gitIn(root), gitRaw: gitRawIn(root), commands: config.commands, log: (line) => console.log(line), providers: createProviders(env), env };
+  return { root, config, git: gitIn(root), gitRaw: gitRawIn(root), commands: config.commands, log: (line) => console.log(line), providers: createProviders(env, config.agents.models), env };
 }
 
 export function openProject(cwd: string, env: NodeJS.ProcessEnv = process.env): Context {

@@ -51,28 +51,28 @@
       "$ref": "#/$defs/__schema23"
     },
     "runner": {
-      "$ref": "#/$defs/__schema25"
-    },
-    "release": {
       "$ref": "#/$defs/__schema26"
     },
-    "protected": {
+    "release": {
       "$ref": "#/$defs/__schema27"
     },
-    "review": {
+    "protected": {
       "$ref": "#/$defs/__schema28"
     },
-    "plan": {
+    "review": {
       "$ref": "#/$defs/__schema29"
     },
-    "budget": {
+    "plan": {
       "$ref": "#/$defs/__schema30"
     },
-    "afterRelease": {
+    "budget": {
       "$ref": "#/$defs/__schema31"
     },
-    "prompt": {
+    "afterRelease": {
       "$ref": "#/$defs/__schema32"
+    },
+    "prompt": {
+      "$ref": "#/$defs/__schema33"
     }
   },
   "required": [
@@ -541,6 +541,21 @@
           "default": "factory_runner",
           "$ref": "#/$defs/__schema1"
         },
+        "models": {
+          "type": "object",
+          "properties": {
+            "claude": {
+              "$ref": "#/$defs/__schema24"
+            },
+            "codex": {
+              "$ref": "#/$defs/__schema24"
+            },
+            "agy": {
+              "$ref": "#/$defs/__schema24"
+            }
+          },
+          "additionalProperties": false
+        },
         "claudeTools": {
           "type": "array",
           "items": {
@@ -549,11 +564,11 @@
         },
         "maxMinutes": {
           "default": 45,
-          "$ref": "#/$defs/__schema24"
+          "$ref": "#/$defs/__schema25"
         },
         "idleMinutes": {
           "default": 10,
-          "$ref": "#/$defs/__schema24"
+          "$ref": "#/$defs/__schema25"
         },
         "claude": {
           "type": "object",
@@ -598,11 +613,20 @@
       "additionalProperties": false
     },
     "__schema24": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/__schema4"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/__schema3"
+      }
+    },
+    "__schema25": {
       "type": "integer",
       "exclusiveMinimum": 0,
       "maximum": 9007199254740991
     },
-    "__schema25": {
+    "__schema26": {
       "default": {},
       "type": "object",
       "properties": {
@@ -613,7 +637,7 @@
       },
       "additionalProperties": false
     },
-    "__schema26": {
+    "__schema27": {
       "default": {},
       "type": "object",
       "properties": {
@@ -631,12 +655,12 @@
         },
         "lockWaitMinutes": {
           "default": 60,
-          "$ref": "#/$defs/__schema24"
+          "$ref": "#/$defs/__schema25"
         }
       },
       "additionalProperties": false
     },
-    "__schema27": {
+    "__schema28": {
       "default": [
         "factory.config.json",
         ".github/workflows/**",
@@ -645,14 +669,15 @@
         "**/pytest.ini",
         "**/{eslint.config.*,.eslintrc*}",
         "**/{ruff,.ruff}.toml",
-        "**/tsconfig*.json"
+        "**/tsconfig*.json",
+        "**/package.json#{scripts,jest,eslintConfig}"
       ],
       "type": "array",
       "items": {
         "$ref": "#/$defs/__schema1"
       }
     },
-    "__schema28": {
+    "__schema29": {
       "default": {},
       "type": "object",
       "properties": {
@@ -672,7 +697,7 @@
       },
       "additionalProperties": false
     },
-    "__schema29": {
+    "__schema30": {
       "default": {},
       "type": "object",
       "properties": {
@@ -683,7 +708,7 @@
       },
       "additionalProperties": false
     },
-    "__schema30": {
+    "__schema31": {
       "type": "object",
       "properties": {
         "perRun": {
@@ -709,7 +734,7 @@
       },
       "additionalProperties": false
     },
-    "__schema31": {
+    "__schema32": {
       "default": [],
       "type": "array",
       "items": {
@@ -729,7 +754,7 @@
         "additionalProperties": false
       }
     },
-    "__schema32": {
+    "__schema33": {
       "default": {},
       "type": "object",
       "properties": {

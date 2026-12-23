@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { Context } from '../context.ts';
-import { agentFor, getProvider } from '../providers/index.ts';
+import { agentFor, getProvider, modelProblem } from '../providers/index.ts';
 import { withSnapshotWorktree } from '../git/snapshot.ts';
 import { estimateCost } from '../providers/types.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
@@ -27,7 +27,8 @@ export type DraftOptions = {
 
 function prompt(ctx: Context, options: DraftOptions, tickets: Ticket[], current: Ticket | undefined): string {
   const { types, priorities } = vocabulary(ctx.config);
-  const open = tickets.filter((ticket) => !isClosed(ctx, ticket) && ticket.id !== current?.id);
+  // An imported draft's title is a stranger's text, which no agent reads before a person accepts it.
+  const open = tickets.filter((ticket) => !isClosed(ctx, ticket) && ticket.id !== current?.id && !(ticket.draft && ticket.source));
   const agents = Object.values(ctx.providers).map((p) => `${p.id}: models ${Object.keys(p.models).join(', ')}; efforts ${p.efforts.join(', ')}`);
   return [
     `You are writing one ticket for this repository. Read ${ctx.config.paths.guide} if it is there, and only as much code as you need to write it well. Change nothing: create, edit and delete no file, and run no command that writes. Answer only with the ticket as JSON in the given shape.`,
@@ -41,10 +42,15 @@ function prompt(ctx: Context, options: DraftOptions, tickets: Ticket[], current:
   ].join('\n\n');
 }
 
-/** A recommendation the ticket schema accepts, or the drafting agent's own setup. */
-function recommendation(ctx: Context, given: Draft['recommended'], fallback: Recommended): { value: Recommended; replaced: boolean } {
+/**
+ * The proposed setup, or the drafting agent's own. Stricter than the ticket schema, since an agent may invent
+ * a full id: only a listed model, or the one the draft already has.
+ */
+function recommendation(ctx: Context, given: Draft['recommended'], fallback: Recommended, current?: Recommended): { value: Recommended; replaced: boolean } {
   const provider = given && ctx.providers[given.agent];
-  if (!given || !provider || !Object.hasOwn(provider.models, given.model)) return { value: fallback, replaced: given !== undefined };
+  const listed = given && provider && (Object.hasOwn(provider.models, given.model) || Object.values(provider.models).some(({ id }) => id === given.model)
+    || (current?.agent === given.agent && current.model === given.model));
+  if (!given || !provider || !listed) return { value: fallback, replaced: given !== undefined };
   const effort = given.effort && provider.efforts.includes(given.effort) ? given.effort : undefined;
   return { value: { agent: given.agent, model: given.model, ...effort && { effort }, why: given.why.trim() || 'Proposed with the draft.' }, replaced: false };
 }
@@ -59,7 +65,8 @@ export async function draftTicket(ctx: Context, options: DraftOptions): Promise<
 
   const [id, modelName, effortName, extra] = (options.agent ?? ctx.config.agents.default).split('/');
   if (!id || extra !== undefined) throw new Error('--agent takes <agent>[/<model>[/<effort>]], e.g. claude/sonnet.');
-  getProvider(ctx.providers, id);
+  const problem = modelName ? modelProblem(ctx.providers, getProvider(ctx.providers, id), modelName) : undefined;
+  if (problem) throw new Error(`${problem}.`);
   const agent = agentFor({ providers: ctx.providers, defaultAgent: ctx.config.agents.default }, undefined, { provider: id, model: modelName, effort: effortName });
 
   const runs = join(ctx.root, ctx.config.paths.runs);
@@ -99,7 +106,7 @@ export async function draftTicket(ctx: Context, options: DraftOptions): Promise<
   const known = new Set(tickets.map((ticket) => ticket.id));
   const unknown = draft.dependsOn.filter((other) => !known.has(other) || other === current?.id);
   const dependsOn = draft.dependsOn.filter((other) => !unknown.includes(other));
-  const recommended = recommendation(ctx, draft.recommended, { agent: agent.provider.id, model: modelName ?? agent.provider.defaultModel, effort: agent.effort, why: 'The agent that drafted it.' });
+  const recommended = recommendation(ctx, draft.recommended, { agent: agent.provider.id, model: modelName ?? agent.provider.defaultModel, effort: agent.effort, why: 'The agent that drafted it.' }, current?.recommended);
 
   const target = current ?? createTicket(ctx, type, priority, epic, draft.title);
   const ticket = updateTicket(ctx, target.file, (data) => ({

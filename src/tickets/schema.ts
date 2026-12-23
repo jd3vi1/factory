@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Context } from '../context.ts';
 import { attemptSchema } from '../usage/usage.ts';
 import type { Config } from '../config/schema.ts';
+import { modelProblem } from '../providers/index.ts';
 
 export type Status = string;
 
@@ -40,9 +41,8 @@ function buildSchema(ctx: Context) {
   }).superRefine(({ agent, model, effort }, issue) => {
     const provider = providers[agent];
     if (!provider) return;
-    if (!Object.hasOwn(provider.models, model)) {
-      issue.addIssue({ code: 'custom', path: ['model'], message: `${agent} models are ${Object.keys(provider.models).join(', ')}` });
-    }
+    const problem = modelProblem(providers, provider, model);
+    if (problem) issue.addIssue({ code: 'custom', path: ['model'], message: problem });
     if (effort !== undefined && !provider.efforts.includes(effort)) {
       issue.addIssue({ code: 'custom', path: ['effort'], message: `${agent} efforts are ${provider.efforts.join(', ')}` });
     }
@@ -65,7 +65,7 @@ function buildSchema(ctx: Context) {
     recommended: recommended.optional(),
     /** Tickets that must be closed before this one can run; the queue skips it until then. */
     dependsOn: z.array(id).optional(),
-    /** Protected paths (globs) this ticket may change. A person writes it, on main. */
+    /** Protected paths (globs, or `<glob>#<key-glob>` for keys of a JSON file) this ticket may change. A person writes it, on main. */
     allows: z.array(text).optional(),
     notes: z.array(z.strictObject({ date: z.iso.date(), text })).optional(),
     /** Files the owner must look at before approving. */
@@ -84,6 +84,8 @@ function buildSchema(ctx: Context) {
     logText: z.strictObject({ built: text, checked: text }).optional(),
     /** Proposed by `factory draft`: nothing runs it until `factory accept`. */
     draft: z.boolean().optional(),
+    /** Where `factory import` got the ticket, so a rerun skips it. */
+    source: z.strictObject({ kind: z.literal('github'), url: z.url() }).optional(),
     /** What drafting cost, apart from the build attempts in agentUsage. */
     draftUsage: z.array(attemptSchema.extend({ role: z.literal('draft') })).optional(),
   });
