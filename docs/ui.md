@@ -15,7 +15,7 @@ The port is 4747, or a free one when that is taken. With `--port`, a taken port 
 The project's name (`project.name` in `factory.config.json`, or else its folder's) and the version of factory are at the top. Below them are four tabs, with a count where something waits or runs; the page opens on **Needs you** when anything does, else on the board.
 
 - **Needs you:** questions, approvals, finished branches to merge, tickets whose last run stopped, with the reason, and drafts to read. Each says what is asked and has a button for the first step; the ticket has the whole question and the box to answer in.
-- **Runs:** what is running in this checkout and its worktrees, what died, and what was started from the page.
+- **Runs:** what is running in this checkout and its worktrees, with what its agent is doing now or how far its checks are, what died, and what was started from the page. **Output** opens **At a glance**: what the agent said and changed, how commands and checks ended, and what needs you. **Full output** has every line: see [what a run prints](architecture.md#what-a-run-prints). Times are in your own time zone.
 - **Agents:** for each installed agent, how full its usage windows are, when they reset, and whether it is ready, filling up (`agents.limits.warnAt`), nearly out (`stopAt`) or out. This is asked of the agents' own CLIs, without a model request, at most every five minutes or on Refresh. When a CLI does not answer, its last run's reading is shown and dated.
 - **The board:** a column per status, by priority, with the newest first in the finished ones, which open on request. A long column shows its first 40 tickets (20 on a phone) and a button for more. A ticket being run sits in the in-progress column with its phase.
 - **Files:** **Review the files** opens everything to look at for a ticket in one place, with the arrow keys to step through: the files recorded for review (`factory review <id> add`), its designs, then each file the branch changes. Approving or asking for changes is at the bottom.
@@ -65,7 +65,7 @@ On a phone the tabs are at the bottom. The board shows one status at a time, cho
 factory ui --allow-host board.example.com
 ```
 
-It still listens on `127.0.0.1` only, so the proxy is the only way in. Open the printed address on the phone once; the browser keeps the key. An app made with Add to Home Screen may have storage of its own: it asks for the key, and you paste the same address there.
+It still listens on `127.0.0.1` only, so the proxy is the only way in. Open the printed address on the phone once; the browser keeps the key.
 
 **Prefer a private network over the open internet.** Whoever has the key can start agents that have a shell on that server. With [Tailscale](https://tailscale.com/kb/1312/serve), only your own devices reach it:
 
@@ -73,6 +73,20 @@ It still listens on `127.0.0.1` only, so the proxy is the only way in. Open the 
 tailscale serve --bg 4747
 factory ui --allow-host <machine>.<tailnet>.ts.net
 ```
+
+A second project on the same machine gets a port of its own, on both sides:
+
+```sh
+tailscale serve --bg --https=8443 4748
+factory ui --port 4748 --allow-host <machine>.<tailnet>.ts.net:8443
+```
+
+**Install it as an app** to open it full screen from an icon, from its HTTPS address. Open the board first, with its key: the app then has the project's name and a colour picked from it, so the boards of several projects can sit side by side, each at an address of its own.
+
+- **iPhone and iPad:** in Safari, Share, then Add to Home Screen.
+- **Android:** in Chrome, the menu, then Add to Home screen or Install app.
+
+The name is `project.name` in the config, or else the folder's. The app may have storage of its own: if it asks for the key, paste the printed address there once. It shows the board live and keeps no copy of it, so it needs the connection to your server; when the board is out of reach, it says what to check.
 
 On a public name, add a sign-in of the proxy's own in front. A proxy must pass on the `Host` it was asked for (Caddy does; nginx needs `proxy_set_header Host $host;`).
 
@@ -88,7 +102,7 @@ Restart=on-failure
 
 With `--allow-host`:
 
-- Everything but the empty page needs the key, looking included, and from this computer too.
+- Everything but the empty page, the app's icon and its description needs the key, looking included, and from this computer too.
 - The key stays the same after a restart. It is in `factory-ui-key` in the Git folder, readable by you only. For a lost phone, delete that file and start the board again: the old address stops working.
 - `--read-only` has a key of its own (`factory-ui-key-read-only`).
 - A taken port is an error, since the proxy points at one.

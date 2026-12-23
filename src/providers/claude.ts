@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { Activity, claudeTool, resultText } from './activity.ts';
 import type { Cost, LimitSnapshot, LimitWindow, Tokens } from '../usage/usage.ts';
 import { windowName } from '../usage/usage.ts';
 import { readClaudeUsage } from './account.ts';
@@ -116,7 +117,7 @@ function collect(modelId: string) {
   const stats = new ClaudeStats();
   const spend = new ClaudeSpend(modelId);
   return {
-    observe(event: Record<string, unknown>, say: (line: string) => void = () => {}) {
+    observe(event: Record<string, unknown>, activity?: Activity) {
       stats.observe(event);
       spend.observe(event);
       if (typeof event.session_id === 'string') sessionId = event.session_id;
@@ -128,15 +129,22 @@ function collect(modelId: string) {
         const snapshot = parseClaudeLimits(event);
         if (snapshot) { first ??= snapshot; last = snapshot; }
       } else if (event.type === 'assistant') {
-        const content = (event.message as { content?: { type?: string; name?: string }[] } | undefined)?.content ?? [];
-        for (const block of content) if (block.type === 'tool_use' && block.name !== 'StructuredOutput') {
+        const content = (event.message as { content?: { type?: string; name?: string; id?: string; input?: Record<string, unknown>; text?: string }[] } | undefined)?.content ?? [];
+        for (const block of content) {
+          if (block.type === 'text' && block.text && !parseResult(block.text)) activity?.note(block.text);
+          if (block.type !== 'tool_use' || block.name === 'StructuredOutput') continue;
           commands++;
-          say(`Claude is using ${block.name ?? 'a tool'}…`);
+          if (activity) claudeTool(activity, block.name ?? 'a tool', block.input ?? {}, block.id);
+        }
+      } else if (event.type === 'user') {
+        const content = (event.message as { content?: unknown } | undefined)?.content;
+        for (const block of Array.isArray(content) ? content as { type?: string; tool_use_id?: string; is_error?: boolean; content?: unknown }[] : []) {
+          if (block?.type === 'tool_result' && block.tool_use_id) activity?.ended(block.tool_use_id, block.is_error === true, resultText(block.content));
         }
       } else if (event.type === 'result') {
         outcome = readClaudeResult(event as ClaudeResult);
         error = outcome.failure ? errorText(event as ClaudeResult) : '';
-        if (!outcome.result && typeof event.result === 'string') say(event.result);
+        if (!outcome.result && typeof event.result === 'string') activity?.note(event.result);
       }
     },
     output() {
@@ -187,15 +195,17 @@ export const claude: Provider = {
     for (const event of traceEvents(trace)) stream.observe(event);
     return stream.output();
   },
-  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, claudeTools, claudeOptions, resume, keepSession }) {
+  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, onActivity, claudeTools, claudeOptions, resume, keepSession }) {
     const lean = leanFlags(claudeTools ?? DEFAULT_TOOLS);
     const stream = collect(model.id);
+    const activity = new Activity({ cwd, onActivity });
     const { launched, failure, sleptSeconds } = await runJsonLines('claude', [
       '-p', prompt, '--output-format', 'stream-json', '--verbose',
       '--model', model.id, '--effort', effort,
       '--permission-mode', 'auto', ...keepSession || resume ? [] : ['--no-session-persistence'], ...resume ? ['--resume', resume] : [],
       '--json-schema', readFileSync(schemaPath, 'utf8'), ...lean,
-    ], cwd, (event) => stream.observe(event, (line) => console.log(line)), { trace: tracePath, maxMs: timeoutMs, idleMs, env: { ...(env ?? process.env), ...claudeEnv(claudeOptions) }, onHeartbeat });
+    ], cwd, (event) => stream.observe(event, activity), { trace: tracePath, maxMs: timeoutMs, idleMs, env: { ...(env ?? process.env), ...claudeEnv(claudeOptions) }, onHeartbeat });
+    activity.finish();
     const output = stream.output();
     return { ...output, launched, sleptSeconds, failure: output.limit?.message ?? failure ?? output.failure, profile: lean.length ? 'lean' : 'full' };
   },

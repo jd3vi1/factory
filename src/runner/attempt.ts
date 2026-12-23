@@ -5,6 +5,7 @@ import type { Context } from '../context.ts';
 import { hold, SESSION_ENV } from '../budget/session.ts';
 import { logSettings } from '../release/log.ts';
 import { estimateCost, type RunOutput } from '../providers/types.ts';
+import { TIMES_ENV } from '../times.ts';
 import { painter, useColor } from '../style.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { waitingOnOwner } from '../tickets/review.ts';
@@ -13,7 +14,7 @@ import { LIMIT_REPORT_ENV } from './limited.ts';
 import { endedOnLimit, rememberLimits } from './limits.ts';
 import { buildPrompt } from './prompt.ts';
 import { fromTrace, guardRecord, INTERRUPTED, RUNNING, stopReasonFor, usageFields, writeRecord } from './record.ts';
-import { heartbeat, startStatus } from './status.ts';
+import { doing, heartbeat, startStatus } from './status.ts';
 import { reload, type TicketRun } from './types.ts';
 
 export type AgentRun = RunOutput & {
@@ -101,8 +102,9 @@ export async function runAttempt(
       cwd: ctx.root, prompt, model, effort, schemaPath: run.files.schema, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools, claudeOptions, codexClientName, resume, keepSession,
       // Tells hooks and tools inside the agent that the runner owns this session.
       // A `factory run` the agent starts itself (a project's own tests, say) is not part of this session.
-      env: { ...ctx.env, FACTORY_RUN: '1', [SESSION_ENV]: undefined, FACTORY_UNATTENDED: undefined, [LIMIT_REPORT_ENV]: undefined },
+      env: { ...ctx.env, FACTORY_RUN: '1', [SESSION_ENV]: undefined, FACTORY_UNATTENDED: undefined, [TIMES_ENV]: undefined, [LIMIT_REPORT_ENV]: undefined },
       onHeartbeat: (beat) => { sleptMs = beat.sleptMs ?? sleptMs; heartbeat(run, beat.lastOutputAt); },
+      onActivity: (activity) => doing(run, activity),
     });
   } catch (error) {
     writeRecord(ctx, ticket.file, { ...open, outcome: INTERRUPTED, stopReason: 'cli-error', seconds: awake(Math.round(sleptMs / 1000)), partial: true });

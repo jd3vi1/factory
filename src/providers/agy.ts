@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { readAgyUsage } from './account.ts';
+import { Activity } from './activity.ts';
 import { cliVersion, runJsonLines } from './process.ts';
 import { OUT_OF_USAGE, parseData, parseResult, type Provider, type RunOutput } from './types.ts';
 
@@ -38,13 +39,14 @@ export const agy: Provider = {
   defaultEffort: 'medium',
   efforts: ['low', 'medium', 'high', 'xhigh'],
   readUsage: ({ env }) => readAgyUsage(env),
-  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat }) {
+  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, onActivity }) {
     let commands = 0;
     let tokens: RunOutput['tokens'] = null;
     let result: RunOutput['result'];
     let data: unknown;
     let reportedFailure: string | undefined;
     const version = cliVersion('agy', cwd, env);
+    const activity = new Activity({ cwd, onActivity });
     const { launched, failure, sleptSeconds } = await runJsonLines('agy', [
       '--no-server', '--sandbox', '--mode', 'auto', '--disable-slash-commands',
       '--model', model.id, '--effort', effort, '--json-schema', schemaPath,
@@ -54,7 +56,8 @@ export const agy: Provider = {
         const step = event.step_update as { state?: string; step_type?: string; tool_name?: string } | undefined;
         if (step?.state === 'DONE' && step.step_type === 'tool' && step.tool_name === 'run_command') {
           commands++;
-          console.log('Antigravity ran a command.');
+          // Its stream names the tool, not the command.
+          activity.other(`Ran a command (${commands} so far)`);
         }
       }
       if (event.event !== 'result') return;

@@ -15,8 +15,8 @@ function worktrees(ctx: Context): string[] {
 export function allRuns(ctx: Context): RunStatus[] {
   const { runs } = ctx.config.paths;
   const folders = [...new Set([ctx.root, ...worktrees(ctx)])].map((root) => join(root, runs));
-  // Two paths to one folder (a symlinked temp dir) would list a run twice.
-  return [...new Map(folders.flatMap(readStatuses).map((run) => [`${run.worktree}:${run.ticket}`, run])).values()]
+  // A parallel run's record is copied here when it ends, and a folder can have two paths: each run is listed once.
+  return [...new Map(folders.flatMap(readStatuses).map((run) => [`${run.ticket}:${run.startedAt}:${run.pid}`, run])).values()]
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
 }
 

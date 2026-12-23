@@ -64,6 +64,13 @@ describe('ui state', () => {
     expect(JSON.stringify(state)).not.toContain(repo.dir);
   });
 
+  it('does not list a run that ended with a question as one that died', () => {
+    project();
+    repo.ticket(1);
+    running('T-001', 'waiting for you');
+    expect(uiState(repo.context()).runs).toEqual([]);
+  });
+
   it('puts a ticket with a live run in progress, with its phase', () => {
     project();
     repo.ticket(1);
@@ -364,6 +371,10 @@ describe('ui actions', () => {
     expect((await post(ui, { action: 'run', ids: ['T-001'], parallel: 1 })).status).toBe(200);
     await ended(2);
     expect(cardOf('T-001')).toMatchObject({ needs: { kind: 'merge' }, stopped: null });
+    // One ticket needs no number on every line, and times are exact, for the browser to convert.
+    const output = ui.jobs.output(ctx, 2)!;
+    expect(output).not.toMatch(/^\[T-001\]/m);
+    expect(output).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ {2}› /m);
   });
 
   it('hand a ticket to another agent only when there is work to take over', async () => {
@@ -527,6 +538,30 @@ describe('ui behind a proxy', () => {
       }).on('error', reject).end(body);
     });
 
+  it('can be installed as an app, under its project\'s name for those who have the key', async () => {
+    project();
+    const ui = await serve({ port: 0, allowHost });
+    const manifest = await via(ui, '/manifest.webmanifest');
+    expect(manifest.headers['content-type']).toContain('application/manifest+json');
+    const app = JSON.parse(manifest.body) as { display: string; start_url: string; icons: { src: string }[] };
+    expect(app).toMatchObject({ name: 'Factory board', display: 'standalone', start_url: '/' });
+    for (const { src } of app.icons) expect(await via(ui, src)).toMatchObject({ status: 200, headers: { 'content-type': 'image/png' } });
+    // The page learns the named one with the key; the address opens nothing else.
+    const { app: own } = JSON.parse((await via(ui, '/api/state', { key: ui.key })).body) as { app: { manifest: string; icon: string } };
+    const named = JSON.parse((await via(ui, own.manifest)).body) as typeof app;
+    expect(named).toMatchObject({ name: 'work', short_name: 'work', icons: [{ src: own.icon }, { src: own.icon }] });
+    expect((await via(ui, own.icon)).status).toBe(200);
+    expect(JSON.parse((await via(ui, '/manifest.webmanifest?pass=wrong')).body)).toMatchObject({ name: 'Factory board' });
+    expect((await via(ui, '/api/state', { key: own.manifest.split('=')[1] })).status).toBe(401);
+    const worker = await via(ui, '/worker.js');
+    expect(worker.headers).toMatchObject({ 'content-type': 'text/javascript; charset=utf-8', 'content-security-policy': "default-src 'none'; connect-src 'self'" });
+    // Nothing of the board is kept on the phone.
+    expect(worker.body).not.toMatch(/caches|\/api\//);
+    expect((await via(ui, '/')).headers['content-security-policy']).toContain("manifest-src 'self'; worker-src 'self'");
+    for (const body of [manifest.body, worker.body]) expect(body).not.toContain(ui.key!);
+    expect((await via(ui, '/manifest.webmanifest', { host: 'evil.test' })).status).toBe(403);
+  });
+
   it('shows nothing without the key, under any name, and takes changes from its own HTTPS page only', async () => {
     project();
     repo.ticket(1);
@@ -595,6 +630,7 @@ describe('ui page', () => {
     project();
     const page = readFileSync(new URL('../templates/ui.html', import.meta.url), 'utf8');
     expect(page).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
-    expect(page).not.toMatch(/https?:|['"(]\/\/|<link|@import|\ssrc=|\sstyle=/);
+    expect(page).not.toMatch(/https?:\/\/|['"(]\/\/|@import|\ssrc=|\sstyle=/);
+    expect(page.match(/<link[^>]*href="[^"]*"/g)?.map((link) => /href="(.*)"/.exec(link)![1])).toEqual(['/manifest.webmanifest', '/icon.png', '/icon.png']);
   });
 });

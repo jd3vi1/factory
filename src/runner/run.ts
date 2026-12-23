@@ -21,6 +21,7 @@ import { setPhase, startStatus } from './status.ts';
 import { reload, type RunOptions, type TicketRun } from './types.ts';
 import { waitingMessage } from '../tickets/human.ts';
 import { withBranchRecords } from '../tickets/records.ts';
+import { WAITING } from '../runner-status/status.ts';
 import { NeedsHuman, setAside } from './human.ts';
 import { planTicket } from './planning.ts';
 import { needsPlan } from '../tickets/plan.ts';
@@ -105,7 +106,7 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
           limitStop = error;
           continue;
         }
-        setPhase(run, 'waiting for you');
+        setPhase(run, WAITING);
         const stayed = setAside(ctx, run, session);
         ctx.log(`\n${waitingMessage(ctx, stayed ? reload(ctx, run.ticket)! : withBranchRecords(ctx, [reload(ctx, run.ticket)!])[0]!)}`);
         if (stayed) return;

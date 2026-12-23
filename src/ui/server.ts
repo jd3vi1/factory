@@ -15,10 +15,11 @@ import { watchLimits } from '../notify/limits.ts';
 import { notifies } from '../notify/send.ts';
 import { perform, Refused } from './actions.ts';
 import { Agents } from './agents.ts';
+import { appFile, iconPath } from './app.ts';
 import { Files } from './files.ts';
 import { keptKey } from './key.ts';
 import { Jobs, withoutRoot } from './jobs.ts';
-import { uiBoard, uiChanges, uiDiff, uiState } from './state.ts';
+import { projectName, uiBoard, uiChanges, uiDiff, uiState } from './state.ts';
 
 const DEFAULT_PORT = 4747;
 
@@ -48,7 +49,9 @@ const json = (response: ServerResponse, status: number, data: unknown) => send(r
 
 /** The page asks every few seconds, often from a phone: an answer it already has is not sent again, and a new one is packed. */
 function state(site: Site, { headers }: IncomingMessage, response: ServerResponse): void {
-  const body = JSON.stringify(uiState(site.ctx, site.jobs.list(site.ctx), site.readOnly));
+  const project = projectName(site.ctx);
+  const app = { manifest: `/manifest.webmanifest${site.allowHost ? `?pass=${appPass(site)}` : ''}`, icon: iconPath(project) };
+  const body = JSON.stringify({ ...uiState(site.ctx, site.jobs.list(site.ctx), site.readOnly), app });
   const mark = createHash('sha256').update(body).digest('base64url').slice(0, 22);
   if (headers['x-factory-have'] === mark) return send(response, 204, 'application/json; charset=utf-8', '');
   const packed = /\bgzip\b/.test(String(headers['accept-encoding'] ?? ''));
@@ -60,7 +63,7 @@ function page(response: ServerResponse): void {
   const nonce = randomBytes(16).toString('base64');
   const html = fill(readFileSync(new URL('../../templates/ui.html', import.meta.url), 'utf8'), { nonce });
   send(response, 200, 'text/html; charset=utf-8', html, {
-    'Content-Security-Policy': `default-src 'none'; connect-src 'self'; img-src 'self'; media-src 'self'; frame-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    'Content-Security-Policy': `default-src 'none'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; media-src 'self'; frame-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   });
 }
 
@@ -118,6 +121,9 @@ const originOf = ({ allowHost }: Site, host: string) => `${host === allowHost ? 
  */
 const filePass = ({ key }: Site, id: string) => createHmac('sha256', key!).update(`files of ${id}`).digest('base64url');
 
+/** Opens the app's description with the project's name, and nothing else. */
+const appPass = ({ key }: Site) => createHmac('sha256', key!).update('app').digest('base64url');
+
 const noKey = (ctx: Context) => new Refused(`This page has no key, or an old one. Open the address that ${ctx.commands.tickets} ui printed.`, 401);
 
 /** Why this request may not change anything, or undefined. */
@@ -147,7 +153,10 @@ async function look(site: Site, path: string, query: URLSearchParams, request: I
   const { ctx, allowHost, jobs, agents, files } = site;
   const id = query.get('id') ?? '';
   const orMissing = (data: unknown, error: string) => (data === undefined ? json(response, 404, { error }) : json(response, 200, data));
+  const named = !allowHost || sameKey(query.get('pass'), appPass(site));
+  const app = appFile(path, Number(query.get('color')), named ? projectName(ctx) : undefined);
   if (path === '/') page(response);
+  else if (app) send(response, 200, app.type, app.body, app.policy ? { 'Content-Security-Policy': app.policy } : {});
   else if (path === '/api/state') state(site, request, response);
   else if (path === '/api/agents') json(response, 200, await agents.read(ctx, query.has('fresh')));
   else if (path === '/api/changes') orMissing(uiChanges(ctx, id), `No such ticket. List them with ${ctx.commands.tickets} list.`);

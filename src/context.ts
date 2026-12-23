@@ -5,6 +5,7 @@ import { CONFIG_FILE } from './config/defaults.ts';
 import { gitIn, gitRawIn, type Git } from './git/git.ts';
 import { createProviders } from './providers/index.ts';
 import type { Provider } from './providers/types.ts';
+import { humanTimes } from './times.ts';
 
 export type Context = {
   root: string;
@@ -19,7 +20,7 @@ export type Context = {
 };
 
 export function createContext(root: string, config: Config, env: NodeJS.ProcessEnv = process.env): Context {
-  return { root, config, git: gitIn(root), gitRaw: gitRawIn(root), commands: config.commands, log: (line) => console.log(line), providers: createProviders(env, config.agents.models), env };
+  return { root, config, git: gitIn(root), gitRaw: gitRawIn(root), commands: config.commands, log: (line) => console.log(humanTimes(line, env)), providers: createProviders(env, config.agents.models), env };
 }
 
 export function openProject(cwd: string, env: NodeJS.ProcessEnv = process.env): Context {

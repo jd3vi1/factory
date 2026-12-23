@@ -27,7 +27,7 @@ export function gateTicket(ctx: Context, run: TicketRun, ticket: Ticket, version
   moveTicket(ctx, ticket, status.done, version);
   writeBoard(ctx);
   setPhase(run, 'gate');
-  const result = runGate(ctx, run.files.log, unchecked(ctx, run));
+  const result = runGate(ctx, run.files.log, unchecked(ctx, run), undefined, undefined, (gate) => setPhase(run, 'gate', { gate }));
   if (result.ok) {
     ctx.log(p.ok(`Gate passed in ${result.seconds}s.`));
     if (result.flaky.length) ctx.log(`Timeouts that passed when rerun alone:\n${describeFailures(result.flaky, 1200)}`);
@@ -62,7 +62,7 @@ export function quickCheckTicket(ctx: Context, run: TicketRun): GateResult | und
   const log = quickLog(run.files.logDir);
   // Taken before the steps run, so a step that rewrites files leaves the gate to check them all again.
   const tree = treeFingerprint(ctx);
-  const result = runGate(ctx, log, ctx.config.quickCheck, 'quick check');
+  const result = runGate(ctx, log, ctx.config.quickCheck, 'quick check', undefined, (gate) => setPhase(run, 'quick check', { gate }));
   if (result.ok) {
     rmSync(log, { force: true });
     if (tree) run.quickPassed = { tree, commands: new Set(ctx.config.quickCheck.map(({ run: command }) => JSON.stringify(command))) };

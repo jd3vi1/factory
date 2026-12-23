@@ -120,6 +120,8 @@ export function uiBoard(ctx: Context, jobs: readonly JobView[]): Board {
   return survey(remembering(ctx), jobs);
 }
 
+export const projectName = (ctx: Context) => ctx.config.project.name ?? basename(ctx.root);
+
 export function uiState(context: Context, jobs: readonly JobView[] = [], readOnly = false) {
   const ctx = remembering(context);
   const words = vocabulary(ctx.config);
@@ -127,11 +129,11 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
   const { tickets, pending, runs: working, standing } = survey(ctx, jobs);
   const mains = new Map(loadTickets(ctx).map((ticket) => [ticket.id, fingerprint(ticket)]));
   // Times are sent as instants, so an unchanged project gives an unchanged answer.
-  const runs = working.map(({ ticket, provider, model, phase, state, branch, startedAt, lastOutputAt }) => ({ ticket, provider, model, phase, state, branch, startedAt, lastOutputAt }));
+  const runs = working.map(({ ticket, provider, model, phase, activity, gate, state, branch, startedAt, lastOutputAt }) => ({ ticket, provider, model, phase, activity: activity ?? null, gate: gate ?? null, state, branch, startedAt, lastOutputAt }));
   const { mode, main, push } = ctx.config.git;
   const asking = new Set(tickets.filter((ticket) => !isClosed(ctx, ticket) && needs(ctx, ticket, pending.get(ticket.id))).map(({ id }) => id));
   return {
-    project: ctx.config.project.name ?? basename(ctx.root),
+    project: projectName(ctx),
     factory: factoryVersion(),
     readOnly,
     git: { mode, main, push },

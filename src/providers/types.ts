@@ -44,6 +44,8 @@ export type RunRequest = {
   /** The environment the CLI gets. */
   env?: NodeJS.ProcessEnv;
   onHeartbeat?: (beat: { lastOutputAt: number; sleptMs?: number }) => void;
+  /** Told what the agent is doing, in a few words, as it goes. */
+  onActivity?: (doing: string) => void;
   /** Continue this earlier session instead of starting one. Only for providers that `resume`. */
   resume?: string;
   /** Keep the session on disk, because the runner may resume it. */

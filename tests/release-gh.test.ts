@@ -153,7 +153,7 @@ describe.concurrent('a parallel run that runs short', { timeout: 120_000 }, () =
     const run = await r.cli(['run', '--parallel', '1']);
     expect(run.status, run.out).toBe(1);
     expect(run.out).toContain('T-001  stopped: Stopped at T-001');
-    expect(run.out).toMatch(/T-002 {2}not run: stub is out of usage until \d{4}-/);
+    expect(run.out).toMatch(/T-002 {2}not run: stub is out of usage until (\d+ \w+ )?\d\d:\d\d/);
     expect(run.out).toContain('T-003  stopped:');
   });
 

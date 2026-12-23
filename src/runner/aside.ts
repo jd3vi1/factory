@@ -12,10 +12,11 @@ import type { Agent } from '../providers/index.ts';
 import { movedByRunner } from '../release/moves.ts';
 import { estimateCost, type RunOutput } from '../providers/types.ts';
 import type { AgentAttempt } from '../usage/usage.ts';
+import { TIMES_ENV } from '../times.ts';
 import { recordUsage, type AgentRun } from './attempt.ts';
 import { afterLimit, holdForLimit, rememberLimits } from './limits.ts';
 import { guardRecord, INTERRUPTED, RUNNING, writeRecord } from './record.ts';
-import { heartbeat, startStatus } from './status.ts';
+import { doing, heartbeat, startStatus } from './status.ts';
 import { reload, type TicketRun } from './types.ts';
 
 export type Station = { role: 'review' | 'plan'; prompt: string; schema: object };
@@ -66,8 +67,9 @@ async function session(ctx: Context, run: TicketRun, agent: Agent, cwd: string, 
     output = await provider.run({
       cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000,
       claudeTools: ['Bash', 'Read'], claudeOptions, codexClientName,
-      env: { ...ctx.env, FACTORY_RUN: '1', [SESSION_ENV]: undefined, FACTORY_UNATTENDED: undefined },
+      env: { ...ctx.env, FACTORY_RUN: '1', [SESSION_ENV]: undefined, FACTORY_UNATTENDED: undefined, [TIMES_ENV]: undefined },
       onHeartbeat: (beat) => { sleptMs = beat.sleptMs ?? sleptMs; heartbeat(run, beat.lastOutputAt); },
+      onActivity: (activity) => doing(run, activity),
     });
   } catch (error) {
     stopped('cli-error');

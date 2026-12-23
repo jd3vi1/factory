@@ -7,12 +7,13 @@
 | `src/config/` | `schema.ts` (zod), `load.ts` (`findRoot(cwd)`, `loadConfig(root)`), `defaults.ts`. Nothing reads config at import time |
 | `src/context.ts` | `Context`: `{ root, config, git, gitRaw, commands, log, providers, env }`, made once by the CLI and passed down |
 | `src/git/` | branches and main sync, parking and rebasing, the batch worktree, `withSnapshotWorktree` for read-only agents |
+| `src/times.ts` | Times for people: local in the terminal, converted by the browser on the board |
 | `src/runner-status/` | `status.json` and the `factory status` view |
 | `src/ui/` | `factory ui`: `server.ts` (local; changes need the printed key, and behind a proxy everything does), `state.ts` (what the page shows, read only), `actions.ts` (what it may change, through the commands' own code), `jobs.ts` (runs it started), `agents.ts` (usage limits, kept for five minutes), `files.ts` (review files and designs: which may be served, and from where), `key.ts` (the key kept for a proxied board); the page is `templates/ui.html` |
 | `src/notify/` | `send.ts` (ntfy and `notify.run`), `limits.ts` (what changed in the agents' limits, watched by `factory ui`; what was told is kept in `factory-notified.json` in Git's folder) |
 | `src/tickets/` | store, schema, queue selection, board, views |
 | `src/runner/` | the stages `checkout`, `select`, `branch`, `prepare`, `build` (with `attempt`, `gate` and `gaps`), `publish`, and `run.ts` which only calls them; `batch`, `handoff`, `reload` |
-| `src/gate/` | steps and `reporters/` |
+| `src/gate/` | steps, `progress.ts` (how far they are) and `reporters/` |
 | `src/release/` | `versionSources.ts`, `log.ts`, `modes.ts` (merge, pr, local), `after-merge.ts` (`factory release`), `pulls.ts` (where a finished branch is reviewed, kept in `factory-pulls.json` in Git's folder) |
 | `src/lock/` | lock files under the Git common directory; `parallel.ts` in `src/runner/` runs tickets side by side |
 | `src/runner/aside.ts` | `runAside`: one read-only session (review, plan) in a snapshot worktree, with the limit hold, budget and attempt record of a build |
@@ -28,6 +29,28 @@
 | `src/budget/`, `src/unattended/`, `src/verify-main/` | cost estimates and the session ledger; the unattended run and its summary; `afterRelease` checks |
 | `src/usage/`, `src/verify/`, `src/cli/` | usage maths and views; focused checks and port probe; command specs, help, completion |
 | `tests/helpers/` | `tempRepo()` (Git repo plus bare remote) and the stub provider |
+
+## What a run prints
+
+While an agent works, each line has the time and one thing it did: what it says itself, the files it changed, the commands it ran, and how a command ended when it failed, took over 15 seconds or counted something, such as tests. Reading and searching are gathered into one line. `src/providers/activity.ts` makes these lines from the events each CLI prints, and `src/providers/shell.ts` reads shell commands for it.
+
+```
+16:04  Looked at src/basket.js, src/total.js and test/basket.test.js; searched for “addItem”
+16:05  The basket is there already; only the total is missing.
+16:05  Changed src/total.js
+16:05  Running npm test
+16:06    ✖ Failed after 1m 12s: Tests 1 failed | 11 passed
+```
+
+What looks like a password or token in a command is left out. The complete events are in the attempt's `.jsonl` file in the runs folder, as before. Antigravity's stream does not say which command it ran, so its runs show only a count. `factory status` shows what each agent is doing now.
+
+Checks say which step they are at:
+
+```
+16:07  › 2 of 4: lint… (usually 1m, about 25% done)
+```
+
+The usual time is the median of the last five runs in which the step passed, from the tickets' own records. The share is an estimate from those times, whatever the tool, and is left out until every step has one.
 
 ## Interrupted runs, sleep and limits
 

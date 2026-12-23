@@ -52,6 +52,9 @@ describe('how a run ended', () => {
     expect(view('finished', false).resume).toBeUndefined();
     expect(view('stopped', false)).toMatchObject({ state: 'stopped', resume: 'cd /w && factory run T-1' });
     expect(view('gate', false)).toMatchObject({ state: 'dead', resume: 'cd /w && factory run T-1' });
+    // The run is over, even while its queue goes on with other tickets.
+    expect(view('waiting for you', true)).toMatchObject({ state: 'stopped', resume: 'cd /w && factory run T-1' });
+    expect(renderStatus([{ ...base, phase: 'waiting for you' }], { alive: () => false })).toContain('T-1  waiting for you · stub m');
     expect(view('gate', true).state).toBe('running');
     const text = renderStatus([{ ...base, phase: 'finished' }], { alive: () => false });
     expect(text).toContain('T-1  finished · stub m');

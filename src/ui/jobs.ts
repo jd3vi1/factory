@@ -10,6 +10,7 @@ import type { Context } from '../context.ts';
 import { NTFY_TOKEN_ENV, NTFY_URL_ENV } from '../notify/send.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
 import { CLI_PATH } from '../runner/reload.ts';
+import { TIMES_ENV } from '../times.ts';
 
 type Job = { id: number; ids: string[]; epic?: string; command: string; startedAt: string; log: string; child: ChildProcess; stopping: boolean; exitCode?: number | null; error?: string };
 export type JobView = { id: number; ids: string[]; epic?: string; command: string; startedAt: string; state: 'running' | 'stopping' | 'finished' | 'needs you' | 'budget reached' | 'stopped' | 'failed'; last: string | null };
@@ -45,7 +46,7 @@ export class Jobs {
     const log = join(runs, 'ui', `${startedAt.replace(/[:.]/g, '-')}-${id}.log`);
     const fd = openSync(log, 'w');
     // Its output goes to a file, not a pipe that would break when this server ends.
-    const env: NodeJS.ProcessEnv = { ...ctx.env, NO_COLOR: '1' };
+    const env: NodeJS.ProcessEnv = { ...ctx.env, NO_COLOR: '1', [TIMES_ENV]: 'iso' };
     delete env.FORCE_COLOR; // It would win over NO_COLOR.
     // The agents of a run have no use for the topic.
     delete env[NTFY_URL_ENV];
@@ -83,7 +84,9 @@ export class Jobs {
   output(ctx: Context, id: number): string | undefined {
     const job = this.jobs.find((one) => one.id === id);
     if (!job) return undefined;
-    return withoutRoot(ctx, stripVTControlCharacters(readFileSync(job.log, 'utf8'))).slice(-100_000) + (job.error ?? '');
+    const text = withoutRoot(ctx, stripVTControlCharacters(readFileSync(job.log, 'utf8'))).slice(-100_000);
+    // With one ticket, its number in front of every line says nothing.
+    return (job.ids.length === 1 ? text.split('\n').map((line) => (line.startsWith(`[${job.ids[0]}] `) ? line.slice(job.ids[0]!.length + 3) : line)).join('\n') : text) + (job.error ?? '');
   }
 
   list(ctx: Context): JobView[] {

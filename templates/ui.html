@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#252a33" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="Factory">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
 <title>Board</title>
 <style nonce="{{nonce}}">
 :root { color-scheme: light dark; --bg: #f1f3f6; --panel: #fff; --sunk: #e1e5eb; --text: #0f1217; --dim: #434a55; --line: #b4bbc6; --accent: #0a4db0; --on-accent: #fff; --warn: #7a3f00; --bad: #9c0618; --good: #0f5a30; }
@@ -92,7 +96,24 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 #panel h3 { font-size: 16px; }
 #panel h2 { font-size: 20px; margin: 0; flex: 1; }
 #form, #output { width: min(560px, calc(100% - 24px)); max-height: calc(100% - 24px); border: 1px solid var(--line); border-radius: 12px; padding: 24px; overflow-y: auto; }
-#output { width: min(860px, calc(100% - 24px)); }
+#output { width: min(1000px, calc(100% - 24px)); }
+#output > * + * { margin-top: 16px; }
+#output h2 { margin: 0; }
+.choice { gap: 0; }
+.choice button { border-radius: 6px 0 0 6px; }
+.choice button + button { border-radius: 0 6px 6px 0; border-left: 0; }
+.choice button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.now { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; display: grid; gap: 12px; }
+.lines { max-height: 60vh; overflow-y: auto; background: var(--sunk); border-radius: 8px; padding: 8px 16px; }
+.lines pre { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; max-height: none; margin: 0; padding: 8px 0; }
+.line { display: grid; grid-template-columns: minmax(42px, auto) 16px 1fr; gap: 0 10px; align-items: baseline; padding: 7px 0; }
+.line + .line { border-top: 1px solid var(--line); }
+.line .mark { text-align: center; }
+.line.good .mark { color: var(--good); }
+.line.bad .mark, .line.bad p { color: var(--bad); }
+.line.warn .mark { color: var(--warn); }
+.line.note p { font-weight: 600; }
+.line.head p { font-weight: 600; color: var(--dim); }
 #form form { display: grid; gap: 20px; }
 #form h2 { margin: 0; }
 #form form > div:not(.pair, .bar) > * + * { margin-top: 8px; }
@@ -210,7 +231,10 @@ body:not([data-view=board]) #picked, body:not([data-view=runs]) #runs, body:not(
   summary { font-weight: 600; }
   #form, #output { width: 100%; max-width: 100%; max-height: 100%; margin: auto 0 0; border-width: 1px 0 0; border-radius: 16px 16px 0 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); }
   #form .end > * { flex: 1; }
-  #output pre { max-height: 65vh; max-height: 65dvh; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #output .lines { max-height: 55vh; max-height: 55dvh; padding: 4px 12px; }
+  #output pre { font-size: 12px; }
+  .choice button { flex: 1; }
+  .line { grid-template-columns: auto 14px 1fr; gap: 0 8px; }
   #viewer { width: 100%; height: 100%; border: 0; border-radius: 0; }
   #viewer .head { padding: calc(8px + env(safe-area-inset-top)) 12px 8px; }
   #viewer h2 { flex: 1 1 100%; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -568,6 +592,12 @@ const runButton = (t, where, props) => can(t, 'run') && button(t.attempts ? 'Con
 function header() {
   const { totals } = state;
   document.title = state.project + ' board';
+  // Installed from here, the app carries this project's name and colour.
+  document.querySelector('meta[name=apple-mobile-web-app-title]').content = state.project;
+  for (const link of document.querySelectorAll('link')) {
+    const address = link.rel === 'manifest' ? state.app.manifest : state.app.icon;
+    if (link.getAttribute('href') !== address) link.setAttribute('href', address);
+  }
   $('project').textContent = state.project;
   $('version').textContent = 'factory ' + state.factory;
   $('spend').textContent = [totals.cost, totals.time && totals.time + ' agent time'].filter(Boolean).join(' · ');
@@ -650,6 +680,25 @@ function needs() {
   ...(elsewhere ? [el('p', { className: 'dim small' }, count(elsewhere, 'ticket') + ' in other epics ' + (elsewhere === 1 ? 'needs' : 'need') + ' you too. ', button('Show every epic', () => setEpic(''), { className: 'link' }))] : []));
 }
 
+/** How far the checks are. The share is an estimate, from the time each took in earlier runs. */
+function checksAt({ step, index, of, usual, startedAt }) {
+  const spent = (Date.now() - new Date(startedAt)) / 1000;
+  const done = usual ? Math.min(99, Math.round(100 * (usual.before + Math.min(spent, usual.step * 0.95)) / usual.all)) : Math.round(100 * (index - 1) / of);
+  return { done, text: 'Check ' + index + ' of ' + of + ': ' + step, note: !usual ? '' : spent > usual.step * 1.5 + 5 ? 'longer than usual' : 'about ' + done + '%' };
+}
+function checks(gate) {
+  const node = el('div', { className: 'meter' }, el('span', null), el('span', { className: 'dim' }), (gate.usual || gate.of > 1) && el('progress', { max: 100, aria: 'Checks done' }));
+  node.dataset.gate = JSON.stringify(gate);
+  moveChecks(node);
+  return node;
+}
+function moveChecks(node) {
+  const { done, text, note } = checksAt(JSON.parse(node.dataset.gate)), [title, about, line] = node.children;
+  title.textContent = text;
+  about.textContent = note;
+  if (line) line.value = done;
+}
+
 const runTone = { running: 'good', stopping: 'warn', stopped: 'dim', finished: 'good', 'needs you': 'warn', 'budget reached': 'warn', failed: 'bad', dead: 'bad' };
 function runs() {
   const jobOf = (run) => run.state === 'running' && state.jobs.find((job) => ['running', 'stopping'].includes(job.state) && (job.ids.includes(run.ticket)));
@@ -664,7 +713,7 @@ function runs() {
   $('runs').hidden = !state.runs.length && !jobs.length;
   const row = (tone, label, id, title, meta, buttons, last) => el('div', { className: 'row' },
     el('div', { className: 'head' }, el('span', { className: 'tag ' + tone }, label[0].toUpperCase() + label.slice(1)), id && el('span', { className: 'dim small' }, id)),
-    title, el('p', { className: 'dim small' }, meta), last && el('p', { className: 'text small clamp' }, last), buttons && buttons.flat().some(Boolean) && bar(buttons));
+    title, el('p', { className: 'dim small' }, meta), last && (last instanceof Node ? last : el('p', { className: 'text small clamp' }, last)), buttons && buttons.flat().some(Boolean) && bar(buttons));
   const name = (t, id) => t ? button(t.title, () => open(t.id), { className: 'link title', key: 'run:' + id }) : el('strong', null, id);
   $('runs').replaceChildren(el('h2', null, 'Runs'), el('div', { className: 'cards' },
     jobs.map((job) => row(runTone[job.state], job.state, job.ids.length === 1 && job.ids[0],
@@ -673,8 +722,8 @@ function runs() {
     state.runs.map((run) => {
       const job = jobOf(run), t = ticket(run.ticket), dead = run.state === 'dead';
       return row(dead ? 'bad' : 'good', dead ? 'Died during: ' + run.phase : job && job.state === 'stopping' ? 'stopping' : run.phase, run.ticket, name(t, run.ticket),
-        [run.provider + ' ' + run.model, el('br'), 'For ', el('span', { since: run.startedAt }), !dead && [', last output ', el('span', { since: run.lastOutputAt }), ' ago']],
-        [job && joined.has(job.id) && controls(job), dead && t && runButton(t, 'runs')]);
+        [run.provider + ' ' + run.model, el('br'), 'For ', el('span', { since: run.startedAt }), !dead && !run.gate && [', last output ', el('span', { since: run.lastOutputAt }), ' ago']],
+        [job && joined.has(job.id) && controls(job), dead && t && runButton(t, 'runs')], !dead && (run.gate ? checks(run.gate) : run.activity));
     })));
 }
 
@@ -951,17 +1000,76 @@ function viewerFoot() {
 }
 
 let shownJob;
+/** Runs write their times for any reader: shown here in the time zone of this browser. */
+const readable = (text) => {
+  const time = (iso) => { const at = new Date(iso); return at.toLocaleString(undefined, { ...(at.toDateString() !== new Date().toDateString() && { day: 'numeric', month: 'short' }), hour: '2-digit', minute: '2-digit' }); };
+  return text.replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ(?=  )/g, time).replace(/\b(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC\b/g, (all, day, at) => time(day + 'T' + at + 'Z'));
+};
+/**
+ * The lines of a run that say how it goes: what the agent said and changed, how commands and checks ended, and what
+ * factory decided. Looking around, and commands that said nothing, are left to the full output.
+ */
+function glance(text) {
+  const rows = [], commands = {};
+  let open;
+  for (const raw of text.split('\n')) {
+    const [, id = '', line] = /^(?:\[([\w-]+)\] )?(.*)$/.exec(raw);
+    const [, at, said] = /^(\d{4}-\d\d-\d\dT[\d:]+Z)  (.*)$/.exec(line) || [];
+    const add = (tone, words, mark) => { open = { id, at, tone, words, mark }; rows.push(open); };
+    if (!at) {
+      const [, mark, words] = /^([\u2714\u2716!]) +(.*)$/.exec(line) || [];
+      if (mark && / {2}needs you: /.test(words)) add('warn', words, '!');
+      else if (mark) add(mark === '\u2714' ? 'good' : mark === '!' ? 'warn' : 'bad', words, mark);
+      else if (/^(Running \S+ \u2014 |Retrying |Merged |Released |Pushed |Handing |\S+ is out of usage)/.test(line)) add('head', line, '');
+      else if (open && open.tone === 'note' && /^ {7}\S/.test(line)) open.words += '\n' + line.trim();
+      else open = undefined;
+      continue;
+    }
+    const [, sign, how, took, which, counted] = /^ {2}([\u2716\u2192]) (Failed|Finished) after ((?:\d+[hms] ?)+)(?: \((.*?)\))?(?:: (.*))?$/.exec(said) || [];
+    if (sign) add(sign === '\u2716' ? 'bad' : 'good', (which || commands[id] || 'A command') + (counted ? ': ' + counted : sign === '\u2716' ? ' failed' : ' finished') + ' (' + took.trim() + ')', sign === '\u2716' ? '\u2716' : '\u2714');
+    else if (said.startsWith('Running ')) { commands[id] = said.slice(8); open = undefined; }
+    else if (said.startsWith('Changed ')) {
+      const last = rows.at(-1), files = said.slice(8);
+      if (last && last.files && last.id === id) { if (!last.files.includes(files)) last.files.push(files); last.words = 'Changed ' + last.files.join(', '); }
+      else { add('file', said, '\u270e'); open.files = [files]; }
+    } else if (/^\u203a /.test(said)) add('check', 'Check ' + said.slice(2).replace(/\u2026.*$/, ''), '\u203a');
+    else if (/^ +(passed|failed) after /.test(said) && rows.length) { const last = rows.findLast((row) => row.tone === 'check' && row.id === id); if (last) last.words += ', ' + said.trim(); }
+    else if (!/^(Looked at |Searched for |In all: | +and \d+ more)/.test(said)) add('note', said, '\u201c');
+  }
+  return rows;
+}
+let wholeOutput = false;
 async function showOutput(job) {
   shownJob = job.id;
-  const text = el('pre', { tabIndex: 0 }, 'Loading');
-  $('output').replaceChildren(bar(el('h2', { id: 'output-title', className: 'grow' }, job.ids.length ? 'Run of ' + job.ids.join(', ') : job.epic ? 'The queue, ' + job.epic : 'The queue'), button('Close', () => $('output').close())), el('p', { className: 'dim small' }, job.command), text);
+  const title = job.ids.length ? 'Run of ' + job.ids.join(', ') : job.epic ? 'The queue, ' + job.epic : 'The queue';
+  const now = el('div', { className: 'now' }), body = el('div', { className: 'lines', tabIndex: 0 }, el('p', { className: 'dim' }, 'Loading'));
+  let shown, latest = '';
+  const show = () => {
+    const mark = wholeOutput + latest;
+    if (mark === shown) return;
+    const first = shown === undefined || !shown.startsWith(String(wholeOutput));
+    shown = mark;
+    const atEnd = first || body.scrollHeight - body.scrollTop - body.clientHeight < 60;
+    const rows = wholeOutput ? [] : glance(latest);
+    body.classList.toggle('raw', wholeOutput);
+    body.replaceChildren(...(wholeOutput ? [el('pre', null, readable(latest))] : rows.length ? rows.map((row) => el('div', { className: 'line ' + row.tone },
+      el('span', { className: 'dim small' }, row.at ? readable(row.at + '  ').trim() : ''), el('span', { className: 'mark', ariaHidden: 'true' }, row.mark),
+      el('p', { className: 'text' }, job.ids.length !== 1 && row.id && el('strong', null, row.id + '  '), readable(row.words)))) : [el('p', { className: 'dim' }, 'Nothing to tell yet. The full output has every line.')]));
+    if (atEnd) body.scrollTop = body.scrollHeight;
+  };
+  const choice = (label, whole) => button(label, () => { wholeOutput = whole; for (const one of tabs.children) one.ariaPressed = String((one.textContent === 'Full output') === whole); show(); }, { ariaPressed: String(wholeOutput === whole) });
+  const tabs = el('div', { className: 'bar choice', role: 'group', aria: 'How much to show' }, choice('At a glance', false), choice('Full output', true));
+  $('output').replaceChildren(el('div', { className: 'head' }, el('h2', { id: 'output-title' }, title), button('Close', () => $('output').close())), tabs, now, body, el('p', { className: 'dim small' }, job.command));
   modal('output');
   while ($('output').open && shownJob === job.id) {
+    const live = state.runs.filter((run) => run.state === 'running' && (!job.ids.length || job.ids.includes(run.ticket)));
+    const going = (state.jobs.find((one) => one.id === job.id) || {}).state === 'running';
+    now.replaceChildren(...(going ? live : []).map((run) => el('div', null, live.length > 1 && el('strong', { className: 'small' }, run.ticket), run.gate ? checks(run.gate) : el('p', null, el('strong', null, 'Now: '), run.activity || run.phase))));
+    now.hidden = !now.children.length;
     try {
       const answer = await (await get('/api/output?id=' + job.id)).json();
-      const next = answer.text || answer.error || 'Nothing printed yet.';
-      const atEnd = text.scrollHeight - text.scrollTop - text.clientHeight < 40;
-      if (text.textContent !== next) { text.textContent = next; if (atEnd) text.scrollTop = text.scrollHeight; }
+      latest = answer.text || answer.error || '';
+      show();
     } catch { /* The notice says the server is gone. */ }
     await new Promise((resolve) => setTimeout(resolve, 1500));
   }
@@ -1062,6 +1170,7 @@ async function poll() {
 
 setInterval(() => {
   for (const node of document.querySelectorAll('[data-since]')) node.textContent = ago(node.dataset.since);
+  for (const node of document.querySelectorAll('[data-gate]')) moveChecks(node);
   if (updatedAt) $('updated').textContent = 'updated ' + ago(updatedAt) + ' ago';
 }, 1000);
 $('filter').addEventListener('input', update);
@@ -1094,6 +1203,8 @@ document.addEventListener('keydown', (event) => {
   if (section !== 'board') { section = 'board'; update(); }
   $('filter').focus();
 });
+// Only for a board that is served to other devices. Without it the board works the same, but cannot explain that it is out of reach.
+if (location.protocol === 'https:' && navigator.serviceWorker) navigator.serviceWorker.register('/worker.js').catch(() => {});
 poll();
 </script>
 </body>

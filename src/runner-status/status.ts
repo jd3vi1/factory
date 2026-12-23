@@ -1,6 +1,7 @@
 /** What each run is doing, in `status.json` in its run folder, and the `factory status` view of it. */
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { describeStep, type GateProgress } from '../gate/progress.ts';
 
 export type RunStatus = {
   ticket: string;
@@ -11,9 +12,16 @@ export type RunStatus = {
   startedAt: string;
   lastOutputAt: string;
   phase: string;
+  /** What the agent is doing, in a few words. */
+  activity?: string;
+  /** The step the checks are at. */
+  gate?: GateProgress;
   branch: string;
   worktree: string;
 };
+
+/** The phase of a run that ended with a question or an approval for a person. */
+export const WAITING = 'waiting for you';
 
 /** `finished` and `stopped` are how a run ended; `dead` is one whose process vanished while it was working. */
 export type RunState = 'running' | 'finished' | 'stopped' | 'dead';
@@ -83,7 +91,7 @@ export function statusData(statuses: readonly RunStatus[], { now = Date.now(), a
   const quote = (path: string) => (/^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
   return statuses.map((status) => {
     const running = alive(status.pid);
-    const state: RunState = status.phase === 'finished' || status.phase === 'stopped' ? status.phase : running ? 'running' : 'dead';
+    const state: RunState = status.phase === 'finished' ? 'finished' : status.phase === 'stopped' || status.phase === WAITING ? 'stopped' : running ? 'running' : 'dead';
     return {
       ...status,
       alive: running,
@@ -104,8 +112,10 @@ function duration(total: number): string {
 export function renderStatus(statuses: readonly RunStatus[], options: ViewOptions = {}): string {
   if (!statuses.length) return 'No runs recorded.';
   return statusData(statuses, options).map((run) => [
-    `${run.ticket}  ${run.state === 'running' ? `alive · ${run.phase}` : run.state === 'dead' ? `dead · ${run.phase}` : run.state} · ${run.provider} ${run.model}`,
+    `${run.ticket}  ${run.state === 'running' ? `alive · ${run.phase}` : run.state === 'dead' ? `dead · ${run.phase}` : run.phase === WAITING ? WAITING : run.state} · ${run.provider} ${run.model}`,
     `  elapsed ${duration(run.elapsedSeconds)} · quiet for ${duration(run.quietSeconds)} · branch ${run.branch}`,
+    ...(run.state === 'running' && run.gate ? [`  now: ${describeStep(run.gate, options.now)}`] : []),
+    ...(run.state === 'running' && run.activity ? [`  now: ${run.activity}`] : []),
     ...(run.resume ? [`  resume: ${run.resume}`] : []),
   ].join('\n')).join('\n\n');
 }

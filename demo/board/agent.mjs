@@ -3,7 +3,7 @@
  * speaks each one's protocol and does scripted work, so every ticket there can run and nothing reaches a real agent.
  */
 /* global console, process, setTimeout */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { MOCKUP_V2, STEPS } from './tickets.mjs';
 
@@ -41,19 +41,29 @@ function write(path, text) {
 }
 
 async function work(prompt) {
-  const file = /Ticket file: (\S+\.json)/.exec(prompt)[1];
+  // A resumed session is told only the ticket's number and what failed.
+  const file = /Ticket file: (\S+\.json)/.exec(prompt)?.[1] ?? `docs/tickets/${readdirSync('docs/tickets').find((name) => name.startsWith(`${/ticket (\S+),/.exec(prompt)[1]}-`))}`;
   const read = () => JSON.parse(readFileSync(file, 'utf8'));
   const ticket = read();
   const step = STEPS[ticket.id] ?? {};
   if (cli === 'claude') say({ type: 'system', subtype: 'init', session_id: `example-${ticket.id}`, claude_code_version: '0.0.0' });
-  for (let left = step.seconds ?? 8; left > 0; left -= 2) {
-    if (cli === 'claude') say({ type: 'assistant', message: { content: [{ type: 'tool_use', name: left % 4 ? 'Edit' : 'Read' }] } });
+  // What a real session reports: what it reads, says, changes and runs.
+  const name = ticket.id.toLowerCase().replace(/\W/g, '');
+  const acts = [
+    [{ type: 'tool_use', name: 'Bash', input: { command: 'cat package.json; grep -rn "export const" src' } }, { type: 'tool_use', name: 'Read', input: { file_path: `${process.cwd()}/${file}` } }],
+    [{ type: 'text', text: `The ticket is clear. I start with ${ticket.criteria[0]?.text.toLowerCase() ?? 'the page'}.` }, { type: 'tool_use', name: 'Write', input: { file_path: `${process.cwd()}/src/${name}.js` } }],
+    [{ type: 'tool_use', id: 'tests', name: 'Bash', input: { command: 'node --test test 2>&1 | tail -20' } }],
+  ];
+  for (let left = step.seconds ?? 8, turn = 0; left > 0; left -= 2, turn++) {
+    if (cli === 'claude') {
+      if (turn % 4 === 3) say({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tests', content: '4 tests passed' }] } });
+      else say({ type: 'assistant', message: { content: acts[turn % 4] } });
+    }
     await wait(2000);
   }
 
   if (step.asks && !ticket.answer) return finish({ status: 'blocked', handoff: 'Waiting for a decision.', question: step.asks });
 
-  const name = ticket.id.toLowerCase().replace(/\W/g, '');
   const source = `src/${name}.js`;
   // Wrong the first time, so the gate catches it and the retry puts it right.
   const wrong = step.wrongFirst && !existsSync(source);

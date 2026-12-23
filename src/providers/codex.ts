@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import { type LimitSnapshot, type Tokens, windowName } from '../usage/usage.ts';
+import { Activity } from './activity.ts';
 import { cliVersion, resolveCommand, runJsonLines } from './process.ts';
 import { OUT_OF_USAGE, parseData, parseResult, traceEvents, type Provider, type Rates } from './types.ts';
 
@@ -101,7 +102,7 @@ export function readCodexLimits(cwd: string, name = 'factory_runner', env: NodeJ
 type CodexEvent = {
   type?: string;
   thread_id?: string;
-  item?: { type?: string; text?: string };
+  item?: { type?: string; text?: string; id?: string; command?: string; aggregated_output?: string; exit_code?: number | null; changes?: { path?: string }[]; query?: string };
   usage?: unknown;
   error?: { message?: string };
   message?: string;
@@ -128,7 +129,7 @@ export const codex: Provider = {
     }
     return { tokens, commands, shellCommands: commands };
   },
-  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, codexClientName, resume, keepSession }) {
+  async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat, onActivity, codexClientName, resume, keepSession }) {
     let sessionId: string | undefined;
     let commands = 0;
     const before = await readCodexLimits(cwd, codexClientName, env);
@@ -137,6 +138,7 @@ export const codex: Provider = {
     let data: unknown;
     let outOfUsage: string | undefined;
     const version = cliVersion('codex', cwd, env);
+    const activity = new Activity({ cwd, onActivity });
     const { launched, failure, sleptSeconds } = await runJsonLines('codex', [
       // `--approve-for-me` belongs to `exec`, so it goes before the `resume` subcommand.
       'exec', '--approve-for-me', ...resume ? ['resume'] : [], ...keepSession || resume ? [] : ['--ephemeral'], '--json',
@@ -154,15 +156,19 @@ export const codex: Provider = {
       }
       if (event.type === 'item.started' && event.item?.type === 'command_execution') {
         commands++;
-        console.log('Codex is running a command…');
+        activity.shell(event.item.command ?? '', event.item.id);
       }
+      if (event.type === 'item.completed' && event.item?.type === 'command_execution' && event.item.id) activity.ended(event.item.id, Boolean(event.item.exit_code), event.item.aggregated_output ?? '');
+      if (event.type === 'item.completed' && event.item?.type === 'file_change') activity.change(...(event.item.changes ?? []).flatMap(({ path }) => path ?? []));
+      if (event.type === 'item.completed' && event.item?.type === 'web_search' && event.item.query) activity.other(`Searched the web for “${event.item.query.slice(0, 80)}”`);
       if (event.type === 'item.completed' && event.item?.type === 'agent_message' && event.item.text) {
         data = parseData(event.item.text) ?? data;
         const parsed = parseResult(event.item.text);
         if (parsed) result = parsed;
-        else console.log(event.item.text);
+        else activity.note(event.item.text);
       }
     }, { trace: tracePath, maxMs: timeoutMs, idleMs, env, onHeartbeat });
+    activity.finish();
     const after = launched ? await readCodexLimits(cwd, codexClientName, env) : undefined;
     // The message names no time the runner can rely on; a window that reads full does.
     const resets = after?.windows.filter(({ usedPercent }) => usedPercent >= 100).map(({ resetsAt }) => resetsAt ?? 0) ?? [];
