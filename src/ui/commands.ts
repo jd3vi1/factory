@@ -7,6 +7,7 @@ import { notifyCommand } from '../cli/notify.ts';
 import type { Context } from '../context.ts';
 import { findExecutable } from '../init/system.ts';
 import { notifies } from '../notify/send.ts';
+import { formatSpec } from '../providers/index.ts';
 import { unavailable } from '../runner/preflight.ts';
 import { isClosed } from '../tickets/queue.ts';
 import { addReview } from '../tickets/review.ts';
@@ -67,7 +68,7 @@ function draft(host: Host, { text, epic, type, edit, ...choice }: z.infer<typeof
   }
   const agent = chosen(ctx, choice);
   const options = [
-    ...agent ? [`--agent=${[agent.agent, agent.model, agent.effort].filter((part) => part !== undefined).join('/')}`] : [],
+    ...agent ? [`--agent=${formatSpec(agent)}`] : [],
     ...epic ? [`--epic=${epic}`] : [],
     ...type ? [`--type=${type}`] : [],
     ...edit ? [`--edit=${edit}`] : [],

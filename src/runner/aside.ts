@@ -8,7 +8,7 @@ import { join, relative } from 'node:path';
 import type { Context } from '../context.ts';
 import { hold, SESSION_ENV } from '../budget/session.ts';
 import { withSnapshotWorktree } from '../git/snapshot.ts';
-import type { Agent } from '../providers/index.ts';
+import { recordedRoute, type Agent } from '../providers/index.ts';
 import { movedByRunner } from '../release/moves.ts';
 import { estimateCost, type RunOutput } from '../providers/types.ts';
 import type { AgentAttempt } from '../usage/usage.ts';
@@ -52,6 +52,7 @@ async function session(ctx: Context, run: TicketRun, agent: Agent, cwd: string, 
   const launch = { started, promptBytes: Buffer.byteLength(prompt), trace: relative(ctx.root, tracePath), criteria: ticket.criteria.length };
   const open: AgentAttempt = {
     startedAt: new Date(started).toISOString(), provider: provider.id, agent: provider.name, model: model.id, effort, role,
+    ...recordedRoute(provider) && { route: recordedRoute(provider) },
     outcome: RUNNING, seconds: 0, promptBytes: launch.promptBytes, criteria: launch.criteria, trace: launch.trace, tokens: null, cost: null, pid: process.pid,
   };
   writeRecord(ctx, ticket.file, open);
@@ -67,6 +68,7 @@ async function session(ctx: Context, run: TicketRun, agent: Agent, cwd: string, 
     output = await provider.run({
       cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000,
       claudeTools: ['Bash', 'Read'], claudeOptions, codexClientName,
+      opencode: { maxRetryWaitMs: ctx.config.agents.opencode.maxRetryWaitMinutes * 60_000 },
       env: { ...ctx.env, FACTORY_RUN: '1', [SESSION_ENV]: undefined, FACTORY_UNATTENDED: undefined, [TIMES_ENV]: undefined },
       onHeartbeat: (beat) => { sleptMs = beat.sleptMs ?? sleptMs; heartbeat(run, beat.lastOutputAt); },
       onActivity: (activity) => doing(run, activity),

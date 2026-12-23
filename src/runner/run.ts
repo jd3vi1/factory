@@ -14,7 +14,7 @@ import { LimitError } from './limits.ts';
 import { prepareTicket } from './prepare.ts';
 import { commitClosedTicket, commitTicket, publishTicket } from './publish.ts';
 import { claimNext, ticketClaim } from './claim.ts';
-import { recoverRecords } from './record.ts';
+import { recoverRecords, stopOrphan } from './record.ts';
 import { bringMainUpToDate, commitTicketEdits } from './sync.ts';
 import { applyHandoff } from './takeover.ts';
 import { setPhase, startStatus } from './status.ts';
@@ -86,6 +86,7 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
       }
       assertAffordable(ctx, ticket, choice, resumed?.provider);
       const run = current = enterTicketBranch(ctx, { ticket, checkout, choice, handedFrom }, session.restartOnNewCode);
+      await stopOrphan(ctx, run.files.logDir);
       startStatus(ctx, run, 'preparing');
       recoverRecords(ctx, run.ticket);
       try {

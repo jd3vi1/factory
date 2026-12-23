@@ -34,6 +34,13 @@ const valid: Record<string, unknown> = {
     plan: { approval: true },
     prompt: { rules: ['Do {ticketId}.'] },
   },
+  'OpenCode': {
+    project,
+    agents: {
+      default: 'opencode', through: { claude: 'opencode', codex: 'direct' }, models: { opencode: { deep: 'deepseek/deepseek-v4.1-flash' } },
+      opencode: { live: true, port: 4800, url: 'https://host.example', questionMinutes: 5, maxRetryWaitMinutes: 1 }, limits: { handoff: ['opencode'] },
+    },
+  },
 };
 
 const invalid: Record<string, unknown> = {
@@ -47,6 +54,9 @@ const invalid: Record<string, unknown> = {
   'a command given as a string': { project, install: 'npm ci' },
   'models for an unknown agent': { project, agents: { models: { other: {} } } },
   'an empty model id': { project, agents: { models: { claude: { opus: '' } } } },
+  'an unknown route': { project, agents: { through: { claude: 'proxy' } } },
+  'a route for OpenCode itself': { project, agents: { through: { opencode: 'opencode' } } },
+  'an unknown notice': { project, notify: { on: ['everything'] } },
   'an unknown mode': { project, git: { mode: 'push' } },
   'an unknown reporter': { project, gate: [{ name: 'test', run: ['x'], report: 'tap' }] },
   'a port out of range': { project, ports: { probe: { web: 70000 } } },
@@ -68,6 +78,7 @@ describe('config', () => {
   });
 
   it('refuses what a JSON schema cannot express', () => {
+    expect(() => parseConfig({ project, agents: { opencode: { url: 'ssh://host.example' } } })).toThrow(/url/);
     expect(() => parseConfig({ project, tickets: { types: ['a', 'a'] } })).toThrow(/unique/);
     expect(() => parseConfig({ project, ports: { reserved: [3000], probe: { web: 3000 } } })).toThrow(/reserved/);
     expect(() => parseConfig({ project, gate: [{ name: 'test', run: ['x'], rerunTimeouts: true }] })).toThrow(/rerunTimeouts/);
@@ -82,6 +93,9 @@ describe('config', () => {
     expect(config.version.source).toBe('none');
     expect(config.commands.run).toBe('factory run');
     expect(config.tickets.statuses.done.id).toBe('done');
+    expect(config.notify).toEqual({ on: ['limit'] });
+    expect(config.agents.through).toEqual({ claude: 'direct', codex: 'direct', agy: 'direct' });
+    expect(config.agents.opencode).toEqual({ live: false, port: 4799, questionMinutes: 30, maxRetryWaitMinutes: 5 });
   });
 
   it('finds the root from any folder inside the project, and names a broken file', () => {

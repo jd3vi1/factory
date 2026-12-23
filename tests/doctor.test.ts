@@ -69,6 +69,36 @@ describe('doctor', () => {
     expect(doctor(root, deps).filter((check) => !check.ok)).toEqual([]);
   });
 
+  it('checks the CLIs a route needs, the OpenCode version and other free models', () => {
+    const plain = setup();
+    expect(doctor(plain.root, plain.deps).map(({ id }) => id).filter((id) => /opencode|free|codex/.test(id))).toEqual([]);
+
+    const routed = setup({ agents: { default: 'claude', through: { codex: 'opencode' }, models: { opencode: { mine: 'opencode/other-free', own: 'deepseek/x' } } } });
+    let version = 'opencode v2.6.7';
+    const bin = envWith('opencode').PATH!;
+    const deps: DoctorDeps = {
+      ...routed.deps,
+      exec: (command, args, cwd) => (command === 'opencode' ? { status: 0, stdout: version } : defaultExec(command, args, cwd)),
+      provider: (id) => ({ bin: id, ...id === 'opencode' && { models: ['opencode/built-in-free'] } }),
+    };
+    routed.add('T-007', { recommended: { agent: 'opencode', model: 'opencode/big-pickle' } });
+    routed.add('T-008', { recommended: { agent: 'opencode', model: 'opencode/built-in-free' } });
+    const found = () => Object.fromEntries(doctor(routed.root, deps).map((check) => [check.id, check]));
+
+    failing(found()['agent-codex']!, /runs through OpenCode, whose CLI \("opencode"\) was not found/);
+    expect(found()['agent-codex']!.fix).toContain('agents.through.codex');
+    expect(found()['opencode-version']).toBeUndefined();
+    failing(found()['free-models']!, /other-free, opencode\/big-pickle$/);
+
+    deps.env = { PATH: `${bin}:${deps.env!.PATH}` };
+    expect(found()['agent-codex']!.ok).toBe(true);
+    expect(found()['opencode-version']).toMatchObject({ ok: true, message: expect.stringContaining('tested version') as string });
+    version = 'opencode v2.9.0';
+    expect(found()['opencode-version']).toMatchObject({ ok: true, message: 'OpenCode 2.9.0; factory is tested with 2.6.7' });
+    version = '1.4.3';
+    failing(found()['opencode-version']!, /too old/);
+  });
+
   it('stops at an invalid config', () => {
     const { root, deps } = setup();
     const checks = doctor(root, { ...deps, loadConfig: () => { throw new Error('gate: required'); } });

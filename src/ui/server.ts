@@ -15,6 +15,7 @@ import { loadConfig } from '../config/load.ts';
 import { createContext, type Context } from '../context.ts';
 import { factoryVersion } from '../factory-version.ts';
 import { fill } from '../init/templates.ts';
+import { watchEvents } from '../notify/events.ts';
 import { watchLimits } from '../notify/limits.ts';
 import { notifies } from '../notify/send.ts';
 import { perform, Refused } from './actions.ts';
@@ -25,6 +26,7 @@ import * as commands from './commands.ts';
 import type { Host } from './host.ts';
 import { Files } from './files.ts';
 import { keptKey } from './key.ts';
+import * as live from './live.ts';
 import { Jobs, withoutRoot } from './jobs.ts';
 import * as setup from './setup.ts';
 import { projectName, uiBoard, uiChanges, uiDiff, uiState } from './state.ts';
@@ -193,7 +195,7 @@ async function act(site: Site, request: IncomingMessage, response: ServerRespons
   if (no) throw no;
   const body = await readBody(request);
   const name = String((body as { action?: unknown } | null)?.action);
-  const more = [commands, setup].find(({ actions }) => Object.hasOwn(actions, name));
+  const more = [commands, setup, live].find(({ actions }) => Object.hasOwn(actions, name));
   try {
     // For the page's plain changes nothing else runs from here to the answer, so what is checked is what is changed.
     json(response, 200, more ? await more.perform(host(site), body) : perform(ctx, jobs, uiBoard(ctx, jobs.list(ctx)), body));
@@ -203,7 +205,7 @@ async function act(site: Site, request: IncomingMessage, response: ServerRespons
 }
 
 /** What the parts of the page beyond tickets work with. */
-const host = (site: Site): Host => ({ ctx: site.ctx, jobs: site.jobs, state: () => stateNow(site), restart: site.restart });
+const host = (site: Site): Host => ({ ctx: site.ctx, jobs: site.jobs, state: () => stateNow(site), restart: site.restart, allowHost: site.allowHost });
 
 /** A page's own file. Its address changes with its content, so a browser never asks for it again. */
 function asset({ assets }: Site, address: string, { headers }: IncomingMessage, response: ServerResponse): void {
@@ -293,7 +295,12 @@ export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, re
   }
   site.port = (server.address() as AddressInfo).port;
   const { port: bound, jobs } = site;
-  const unwatch = notifies(ctx) ? watchLimits(ctx, site.agents) : () => {};
+  // The settings as they are at each look, so a change counts without a restart.
+  const latest = () => {
+    refresh(site);
+    return site.ctx;
+  };
+  const watched = notifies(ctx) ? [watchLimits(latest, site.agents), watchEvents(latest)] : [];
   return {
     // After the #, so a browser keeps the key to itself: it is in no request line and no Referer.
     url: `${allowHost ? `https://${allowHost}` : `http://127.0.0.1:${bound}`}/${key ? `#key=${key}` : ''}`,
@@ -301,7 +308,7 @@ export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, re
     key,
     jobs,
     close: () => new Promise((resolve) => {
-      unwatch();
+      for (const unwatch of watched) unwatch();
       server.close(() => resolve());
       server.closeAllConnections();
     }),

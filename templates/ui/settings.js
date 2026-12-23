@@ -60,9 +60,21 @@ function forget() {
 
 function save(data) {
   if (!edits.size) return toast('Nothing has been changed.');
-  const risky = shownFields.filter(({ key, ask: words }) => words && edits.has(key));
+  const risky = shownFields.filter(({ key, ask: words, askWhen }) => words && edits.has(key) && (askWhen === undefined || edits.get(key) === askWhen));
   if (!risky.length) return sendChanges(data).catch((error) => toast(error.message));
   ask({ title: 'Save these settings?', label: 'Save', note: el('div', { className: 'stack' }, risky.map(({ label, ask: words }) => el('p', null, el('strong', null, label + '. '), words))), submit: () => sendChanges(data) });
+}
+
+/** Fills the route fields; Save then asks, with what each one costs. */
+function everything(data) {
+  const routes = shownFields.filter(({ key }) => key.startsWith('agents.through.'));
+  for (const spec of routes) {
+    if (initial(spec) === 'opencode') edits.delete(spec.key);
+    else edits.set(spec.key, 'opencode');
+  }
+  base = edits.size ? base ?? data.version : null;
+  clear(...routes.map(({ key }) => idOf(key)));
+  redraw();
 }
 
 export function render({ data }) {
@@ -70,14 +82,15 @@ export function render({ data }) {
   const group = (name) => {
     const { fields } = data.groups.find((one) => one.title === name);
     const notices = name === 'Notices' && [dim(data.ntfy ? 'A notice address (ntfy) is set in the environment of this board.' : 'No notice address (ntfy) is set in the environment of this board.'),
-      canAct() && (data.ntfy || fields.some(({ value }) => value)) && bar(button('Send a test notice', act({ action: 'notify' })))];
+      canAct() && (data.ntfy || fields.some(({ key, value }) => key === 'notify.run' && value)) && bar(button('Send a test notice', act({ action: 'notify' })))];
     const made = new Map(fields.map((spec) => [spec.key, control(spec, data.version)]));
     // Side by side, as they are read together.
     if (made.has('agents.limits.warnAt')) {
       made.set('agents.limits.warnAt', el('div', { className: 'pair' }, made.get('agents.limits.warnAt'), made.get('agents.limits.stopAt')));
       made.delete('agents.limits.stopAt');
     }
-    return part(name === 'Notices' ? 'Notices on your phone' : name, card([...made.values()], notices));
+    const all = name === 'Agents' && canAct() && bar(button('Use OpenCode for everything', () => everything(data)));
+    return part(name === 'Notices' ? 'Notices on your phone' : name, card([...made.values()], notices, all));
   };
   const { note } = state();
   const fixed = el('details', { key: 'fixed' }, el('summary', null, 'Changed in the file only'),

@@ -22,6 +22,7 @@ import { runSetup, SETUP_COMMANDS } from './setup.ts';
 import { showSummary, verifyMainCommand } from './unattended.ts';
 import { showStatus } from './status.ts';
 import { uiCommand, type UiValues } from './ui.ts';
+import { liveCommand, type LiveValues } from './live.ts';
 import { notifyCommand } from './notify.ts';
 import { runCommand, type RunValues } from './run.ts';
 import { factoryCli } from './specs.ts';
@@ -103,6 +104,7 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
     return await releaseAndVerify(ctx);
   }
   if (command?.name === 'status') return showStatus(ctx, values.json === true);
+  if (command?.name === 'live') return liveCommand(ctx, values as LiveValues);
   if (command?.name === 'notify') return notifyCommand(ctx);
   if (command?.name === 'ui') return uiCommand(ctx, values as UiValues);
   if (command && command.name !== 'show' && args.length < required(command)) {

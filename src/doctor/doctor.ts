@@ -24,7 +24,7 @@ export type DoctorTicket = {
   file: string;
   dependsOn?: string[];
   criteria?: { text: string }[];
-  recommended?: { agent: string };
+  recommended?: { agent: string; model?: string };
   unreleased?: boolean;
 };
 
@@ -38,7 +38,7 @@ export type DoctorConfig = {
   gate: DoctorStep[];
   quickCheck?: DoctorStep[];
   ports?: { reserved?: number[]; probe?: Record<string, number>; perRun?: { base: number; size: number } };
-  agents?: { default?: string };
+  agents?: { default?: string; through?: Record<string, string>; models?: { opencode?: Record<string, string> } };
   version?: { source: string };
   release?: { when: 'in-run' | 'after-merge' };
   commands?: Partial<Settings['commands']>;
@@ -49,6 +49,8 @@ export type DoctorProvider = {
   bin: string;
   /** Sign-in state if it can be read without a network call; undefined when unknown. */
   signedIn?: () => boolean | undefined;
+  /** For OpenCode: the model ids built into factory. */
+  models?: string[];
 };
 
 export type DoctorDeps<C extends DoctorConfig = DoctorConfig, T extends DoctorTicket = DoctorTicket> = {
@@ -148,16 +150,7 @@ export function doctor<C extends DoctorConfig, T extends DoctorTicket>(
   add('commands', 'error', lost.length ? `Gate commands not found: ${lost.map((c) => `"${c}"`).join(', ')}` : undefined,
     'Gate commands exist', 'Install them, or change "gate" and "quickCheck" in factory.config.json');
 
-  // Agent CLIs: the default and whatever open tickets ask for.
-  const wanted = new Set([config.agents?.default, ...(tickets ?? []).map((t) => (closed.has(t.status) ? undefined : t.recommended?.agent))]);
-  for (const id of [...wanted].filter((name): name is string => Boolean(name))) {
-    const provider = deps.provider(id);
-    const problem = !provider ? `"${id}" is not a known agent`
-      : !findExecutable(provider.bin, dir, deps.env) ? `The ${id} CLI ("${provider.bin}") was not found`
-      : provider.signedIn?.() === false ? `The ${id} CLI is not signed in`
-      : undefined;
-    add(`agent-${id}`, 'warning', problem, `The ${id} CLI is available`, `Install ${id} and sign in, or recommend another agent`);
-  }
+  agentChecks(dir, config, deps, (tickets ?? []).filter((t) => !closed.has(t.status)), add);
 
   gitChecks(dir, config, deps, inRepo, add);
 
@@ -189,6 +182,58 @@ export function doctor<C extends DoctorConfig, T extends DoctorTicket>(
 }
 
 type Add = (id: string, level: Check['level'], problem: string | undefined, good: string, fix?: string) => void;
+
+/** The OpenCode release factory was tried with. */
+const OPENCODE_TESTED = '2.6.7';
+
+/** The agent CLIs that the default, the routes and the open tickets call for. */
+function agentChecks<C extends DoctorConfig, T extends DoctorTicket>(
+  dir: string, config: C, deps: DoctorDeps<C, T>, open: T[], add: Add,
+): void {
+  const through = config.agents?.through ?? {};
+  const openCode = () => deps.provider('opencode')?.bin ?? 'opencode';
+  const found = (bin: string) => Boolean(findExecutable(bin, dir, deps.env));
+  const routed = Object.keys(through).filter((id) => through[id] === 'opencode');
+  const wanted = new Set([config.agents?.default, ...routed, ...open.map((t) => t.recommended?.agent)]);
+  let usesOpenCode = false;
+  for (const id of [...wanted].filter((name): name is string => Boolean(name))) {
+    const provider = deps.provider(id);
+    const viaOpenCode = id === 'opencode' || through[id] === 'opencode';
+    usesOpenCode ||= viaOpenCode;
+    // OpenCode runs Claude Code underneath; the other routed agents need OpenCode alone.
+    const bins = !provider ? [] : !viaOpenCode || id === 'opencode' ? [provider.bin] : [openCode(), ...id === 'claude' ? [provider.bin] : []];
+    const lost = bins.find((bin) => !found(bin));
+    const viaLost = viaOpenCode && id !== 'opencode' && lost === openCode();
+    const problem = !provider ? `"${id}" is not a known agent`
+      : viaLost ? `The ${id} agent runs through OpenCode, whose CLI ("${lost}") was not found`
+        : lost ? `The ${id} CLI ("${lost}") was not found`
+          : !viaOpenCode && provider.signedIn?.() === false ? `The ${id} CLI is not signed in`
+            : undefined;
+    add(`agent-${id}`, 'warning', problem, `The ${id} CLI is available`,
+      viaLost ? `Install OpenCode, or set agents.through.${id} to "direct" in factory.config.json`
+        : id === 'opencode' ? 'Install OpenCode 2.x, or recommend another agent' : `Install ${id} and sign in, or recommend another agent`);
+  }
+  if (usesOpenCode && found(openCode())) openCodeVersion(dir, openCode(), deps, add);
+  freeModels(config, deps.provider('opencode')?.models ?? [], open, add);
+}
+
+function openCodeVersion<C extends DoctorConfig, T extends DoctorTicket>(dir: string, bin: string, deps: DoctorDeps<C, T>, add: Add): void {
+  const version = /\d+\.\d+\.\d+[\w.-]*/.exec(deps.exec(bin, ['--version'], dir).stdout)?.[0];
+  add('opencode-version', 'warning', version?.startsWith('1.') ? `OpenCode ${version} is too old: factory needs 2.x, whose flags differ (tested with ${OPENCODE_TESTED})` : undefined,
+    version === OPENCODE_TESTED ? `OpenCode ${version} is the tested version` : `OpenCode ${version ?? 'did not say its version'}; factory is tested with ${OPENCODE_TESTED}`,
+    `opencode upgrade ${OPENCODE_TESTED}`);
+}
+
+/** Free models other than the built-in ones come with no word from factory on what is done with the code. */
+function freeModels(config: DoctorConfig, builtIn: string[], open: DoctorTicket[], add: Add): void {
+  const aliases = config.agents?.models?.opencode ?? {};
+  const recommended = open.flatMap(({ recommended: r }) => (r?.agent === 'opencode' && r.model ? [aliases[r.model] ?? r.model] : []));
+  const other = [...new Set([...Object.values(aliases), ...recommended])]
+    .filter((model) => /^opencode\/([^/]*-free|big-pickle)$/.test(model) && !builtIn.includes(model));
+  if (!other.length) return;
+  add('free-models', 'warning', `Other free models may keep or train on the code they are sent: ${other.join(', ')}`, '',
+    'Use a built-in or a paid model in agents.models.opencode and in recommendations, unless that is all right');
+}
 
 function gitChecks<C extends DoctorConfig, T extends DoctorTicket>(
   dir: string, config: C, deps: DoctorDeps<C, T>, inRepo: boolean, add: Add,

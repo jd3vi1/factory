@@ -46,6 +46,7 @@ function runSpec(ctx: Context) {
         `--provider ${p.id}: ${p.name}. Models ${Object.entries(p.models).map(([alias, { id }]) => `${alias} (${id})`).join(', ')}; default ${p.defaultModel}, ${p.defaultEffort} effort.`),
       `A ticket's recommended agent, model and effort (${tickets} recommend) apply unless --provider names another agent, which then runs with its own defaults; --model and --effort override either. Without a recommendation the default provider is ${agents.default}.`,
       `A ticket branch (<provider>/${prefix}<n>) resumes with its own provider; --handoff passes it to another agent, for example when the first is out of limits.`,
+      'OpenCode\'s model ids hold slashes, so its effort follows a #, as in --handoff opencode/<provider>/<model>#high.',
       ...paths.log ? [`The runner opens the ${basename(paths.log)} log entry; the agent fills it in.`] : [],
     ],
     examples: [`${run} 141,142 --worktree`, `${run} --epic design --worktree`, run, `${run} ${prefix}141`, `${run} 141 --provider claude --model opus --effort high`, `${run} --once`, `${run} --epic design --retries 0`, `${run} --handoff claude`],
@@ -167,6 +168,14 @@ export function factoryCli(ctx: Context): Cli {
       name: 'ui', summary: 'The board in the browser: answer, edit and run tickets. Served on this computer only, until Ctrl-C.',
       options: [{ name: 'port', arg: 'n', desc: 'Port on 127.0.0.1. Default 4747, or a free one when that is taken.' }, { name: 'open', desc: 'Open it with the OS default app.' }, { name: 'read-only', desc: 'Show the board without letting the page change anything.' }, { name: 'allow-host', arg: 'name', desc: 'Also answer to this name, for an HTTPS proxy in front of it. Everything then needs the key, which is kept between starts.' }],
       examples: [`${t} ui --open`, `${t} ui --port 5050`],
+    },
+    {
+      name: 'live', summary: 'The OpenCode server behind the live view: whether it is up and where. Live runs start it themselves.',
+      options: [
+        { name: 'start', desc: 'Start it now.' }, { name: 'open', desc: 'Open it in the browser, signed in.' },
+        { name: 'stop', desc: 'Stop it, unless a run is using it.' }, { name: 'force', desc: 'With --stop: stop the runs that use it too.' },
+      ],
+      examples: [`${t} live`, `${t} live --open`],
     },
     { name: 'notify', summary: 'Send a test notice, as factory ui does when an agent runs out of usage or can work again.' },
     {

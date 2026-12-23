@@ -69,6 +69,8 @@ export const attemptSchema = z.strictObject({
   agent: text,
   model: text,
   effort: text,
+  /** Left out for the agent's own CLI. */
+  route: z.enum(['opencode']).optional(),
   outcome: text,
   /** A station's run that is not the builder's: its cost is counted apart. */
   role: z.enum(['draft', 'review', 'plan']).optional(),

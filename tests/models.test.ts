@@ -4,9 +4,11 @@ import { renderHelp } from '../src/cli/help.ts';
 import { factoryCli } from '../src/cli/specs.ts';
 import { parseConfig } from '../src/config/load.ts';
 import { draftTicket } from '../src/draft/draft.ts';
-import { agentFor, createProviders, resolveModel } from '../src/providers/index.ts';
-import { parseHandoff } from '../src/runner/handoff.ts';
+import { agentFor, createProviders, formatSpec, modelProblem, resolveModel, splitSpec } from '../src/providers/index.ts';
+import { limitHint, parseHandoff } from '../src/runner/handoff.ts';
 import { parseTicket } from '../src/tickets/store.ts';
+import { Agents } from '../src/ui/agents.ts';
+import { agentArgs } from '../src/ui/actions.ts';
 import { tempRepo } from './helpers/repo.ts';
 
 const repo = tempRepo({ config: { agents: { models: { claude: { myalias: 'claude-next-1' } } } } });
@@ -79,5 +81,57 @@ describe('full model ids', () => {
     const ran = await repo.cli(['run', id]);
     expect(ran.status, ran.out).toBe(0);
     expect(repo.readTicket(id).agentUsage).toMatchObject([{ model: 'stub-echo-2', outcome: 'Check passed' }]);
+  });
+});
+
+describe('OpenCode', () => {
+  it('writes a model with slashes and an effort after #, and leaves the other agents’ shape alone', () => {
+    for (const [text, spec] of [
+      ['opencode/flash', { agent: 'opencode', model: 'flash' }],
+      ['opencode/flash#high', { agent: 'opencode', model: 'flash', effort: 'high' }],
+      ['opencode/deepseek/deepseek-v4.1-flash#high', { agent: 'opencode', model: 'deepseek/deepseek-v4.1-flash', effort: 'high' }],
+      ['claude/opus/high', { agent: 'claude', model: 'opus', effort: 'high' }],
+      ['opencode', { agent: 'opencode' }],
+    ] as const) {
+      expect(splitSpec(text), text).toEqual(spec);
+      expect(formatSpec(spec)).toBe(text);
+    }
+    // Parts left empty by a join read as not given.
+    expect(splitSpec(formatSpec({ agent: 'opencode', model: '', effort: '' }))).toEqual({ agent: 'opencode' });
+    expect(splitSpec(formatSpec({ agent: 'codex', model: '', effort: '' }))).toEqual({ agent: 'codex' });
+    expect(splitSpec('claude/a/b/c')).toBeUndefined();
+    expect(splitSpec('opencode/a/b#c#d')).toBeUndefined();
+  });
+
+  it('takes any <provider>/<model> and says what to type otherwise', () => {
+    const problem = (name: string) => modelProblem(plain, plain.opencode!, name);
+    for (const name of ['flash', 'deepseek/deepseek-v4.1-flash', 'openrouter/company/model-1']) expect(problem(name)).toBeUndefined();
+    expect(problem('flash/high')).toContain('opencode/flash#high');
+    expect(problem('deepseek-v4.1-flash')).toContain('opencode/<provider>/<model>');
+    const ctx = repo.context();
+    expect(parseHandoff(ctx.providers, 'opencode/deepseek/deepseek-v4.1-flash#high')).toEqual({ provider: 'opencode', model: 'deepseek/deepseek-v4.1-flash', effort: 'high' });
+    expect(agentArgs(ctx, 'T-777', { agent: 'opencode', model: 'deepseek/x', effort: 'high' })).toEqual(['--provider', 'opencode', '--model', 'deepseek/x', '--effort', 'high']);
+  });
+
+  it('routes an agent by its setting, and keeps its name, models and usage readers', () => {
+    expect(createProviders({}, {}, { claude: 'direct', codex: 'direct', agy: 'direct' })).toEqual(plain);
+    const { codex, claude } = createProviders({}, { codex: { mine: 'gpt-next-1' } }, { codex: 'opencode' });
+    expect(codex).toMatchObject({ id: 'codex', route: 'opencode', resumes: true });
+    expect(codex!.models.mine).toEqual({ id: 'gpt-next-1' });
+    expect(codex!.readLimits).toBe(plain.codex!.readLimits);
+    expect(claude!.route).toBeUndefined();
+  });
+
+  it('counts a routed agent as installed only with OpenCode, and offers no missing OpenCode after a limit', async () => {
+    const ctx = repo.context();
+    ctx.env = { ...ctx.env, OPENCODE_BIN: '/nonexistent/opencode', CLAUDE_BIN: process.execPath, CODEX_BIN: '/nonexistent/codex', AGY_BIN: '/nonexistent/agy' };
+    expect(limitHint(ctx, 'usage limit reached', 'claude')).not.toContain('opencode');
+    ctx.providers = createProviders(ctx.env, {}, { claude: 'opencode' });
+    const state = async () => Object.fromEntries((await new Agents().read(ctx)).map((agent) => [agent.id, agent.state]));
+    expect(await state()).toMatchObject({ claude: 'missing', opencode: 'missing' });
+    ctx.env = { ...ctx.env, OPENCODE_BIN: process.execPath, CLAUDE_BIN: '/nonexistent/claude' };
+    // OpenCode runs Claude Code underneath, so Claude needs both.
+    expect(await state()).toMatchObject({ claude: 'missing', opencode: 'unknown' });
+    expect(limitHint(ctx, 'usage limit reached', 'claude')).toContain('--handoff opencode');
   });
 });

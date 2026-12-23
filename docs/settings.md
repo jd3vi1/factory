@@ -20,8 +20,12 @@
 | `ports.reserved`, `probe` | none | Ports never to touch, and ports `factory ports` checks |
 | `ports.perRun` | none | `{ base, size }`: each worktree of `--parallel` or `--worktree` gets its own range ([parallel.md](parallel.md#ports)) |
 | `designs` | none | `{ folder, command }`: skip a ticket whose design export is missing |
-| `agents.default`, `maxMinutes`, `idleMinutes` | `claude`, `45`, `10` | Which agent, and when to stop one |
-| `agents.models` | unset | `{ "claude": { "opus": "<model id>" }, "codex": {}, "agy": {} }`: aliases added to an agent's own, or pointed at another id, so a new model needs no factory release. An alias given a different id loses its built-in price, so a budget counts its estimate. A ticket's `recommended.model` may also be a full model id (one with a hyphen) without an alias |
+| `agents.default`, `maxMinutes`, `idleMinutes` | `claude`, `45`, `10` | Which agent (`claude`, `codex`, `agy` or `opencode`), and when to stop one |
+| `agents.through` | `direct` for each | `{ claude, codex, agy }`, each `direct` (its own CLI) or `opencode`. See [OpenCode](#opencode) |
+| `agents.opencode.live`, `port`, `url` | `false`, `4799`, none | Run through one OpenCode server for the project, which can be watched, typed to and answered ([ui.md](ui.md#live-view-and-questions)). `port` is that server's. `url` is the address a browser uses to reach it from another device |
+| `agents.opencode.questionMinutes` | `30` | How long a question holds a live run before it goes on the ticket |
+| `agents.opencode.maxRetryWaitMinutes` | `5` | Stop a run when OpenCode would wait longer than this to try the model again |
+| `agents.models` | unset | `{ "claude": { "opus": "<model id>" }, "codex": {}, "agy": {}, "opencode": {} }`: aliases added to an agent's own, or pointed at another id, so a new model needs no factory release. An alias given a different id loses its built-in price, so a budget counts its estimate. A ticket's `recommended.model` may also be a full model id (one with a hyphen) without an alias |
 | `agents.claudeTools`, `codexClientName` | a lean tool set, `factory_runner` | |
 | `runner.keepAwake` | `true` | Hold a wake lock while `factory run` works (`caffeinate` on macOS, `systemd-inhibit` on Linux, nothing elsewhere). Closing the lid still sleeps the machine; time slept is left out of the time limits and durations |
 | `agents.claude.promptCacheTtl`, `autoCompactTokens` | unset | Passed to Claude Code as `CLAUDE_CODE_PROMPT_CACHE_TTL` (`5m` or `1h`) and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (100000 or more). Worth a trial, not proven: in the runs looked at, 65% of re-read context was on calls above 100K tokens, and one-hour cache writes were about a third of Opus cost. A shorter cache costs more after a pause longer than it |
@@ -30,7 +34,8 @@
 | `agents.limits.handoff` | `[]` | Agents that take over, in this order, when one runs out of usage, such as `["codex", "claude"]`. For runs with `--parallel` and from the board. The next one that is installed and not out itself gets the branch with its work, and runs with its own default model. With `wait` on, the run waits instead |
 | `budget` | none | `{ perRun, perTicket, unit, assume }`. `unit` is `usd` (default) or `credits`; costs in different units are never added together. See [unattended.md](unattended.md) |
 | `afterRelease` | `[]` | Steps `{ name, run }`: slow checks on main after a release, never part of the gate. A new failure files a bug ticket |
-| `notify.run` | none | A command run when an agent runs out of usage and when it can work again, while `factory ui` is up. See [notices](ui.md#notices) |
+| `notify.on` | `["limit"]` | What `factory ui` tells you about while it is up: `limit`, `question`, `review`, `checks`, `stopped`. See [notices](ui.md#notices) |
+| `notify.run` | none | A command run for each notice. See [notices](ui.md#notices) |
 | `release.requireCriteria` | `true` | Refuse to release with an unchecked criterion |
 | `protected` | the runner's config, CI workflows, test, lint and typecheck settings, `package.json` scripts | Globs (or `<glob>#<key-glob>` for keys of a JSON file) a run may not change and release by itself; `[]` turns it off |
 | `release.when` | `in-run` | `after-merge`: a run bumps, logs and tags nothing; `factory release` does, once the work is in main (below) |
@@ -75,7 +80,43 @@ An agent that returns blocked with a `question` moves its ticket to `needs-human
 
 ## Retries
 
-After a failed quick check, gate or incomplete release, the runner continues the same agent session (`claude --resume`, `codex exec resume`) with only the failure, and starts a fresh one if that cannot start. Antigravity, and a run that hit its time cap or stalled, start fresh with the whole prompt. Sessions are kept on disk only when a retry is possible.
+After a failed quick check, gate or incomplete release, the runner continues the same agent session (`claude --resume`, `codex exec resume`) with only the failure, and starts a fresh one if that cannot start. Antigravity by its own CLI, and a run that hit its time cap or stalled, start fresh with the whole prompt. Sessions are kept on disk only when a retry is possible.
+
+## OpenCode
+
+An agent's name is what a ticket asks for; its route is how it runs. `opencode` is an agent of its own, for open models. It also is the other way to run the three agents that have a CLI:
+
+```json
+"agents": {
+  "through": { "claude": "direct", "codex": "opencode", "agy": "direct" },
+  "models": { "opencode": { "deep": "deepseek/deepseek-v4.1-flash" } }
+}
+```
+
+Factory needs OpenCode 2.x (tried with 2.6.7); `factory doctor` says when it is missing or too old.
+
+| Route | Before you switch |
+|---|---|
+| `claude` | Claude Code must stay installed. Its settings and hooks are skipped, and `claudeTools` does not apply. Anthropic's terms are unclear on using a plan this way; an API key avoids that but is paid per use |
+| `codex` | Sign in to ChatGPT inside OpenCode first. Usage is still read by Codex. Not yet tried with a real account |
+| `agy` | OpenCode needs a Google API key or an AI Ultra plan. With Ultra, Google may use prompts and code to improve its products |
+
+On the board, **Settings** has each route, and **Use OpenCode for everything**, which fills all three and asks before saving.
+
+A routed agent keeps its name, aliases, branches (`codex/T-001`) and usage readings, which still come from its own CLI where that is installed. Its attempts are recorded with `"route": "opencode"`. A saved run is read by the route it ran on, so changing the setting does not break a branch or its records. A run that is going keeps its route.
+
+### Models
+
+OpenCode's model ids hold slashes, so its effort follows a `#`, everywhere an agent is written (`--handoff`, `draft --agent`, `recommend`, `review.agent`): `opencode/flash`, `opencode/flash#high`, `opencode/deepseek/deepseek-v4.1-flash#high`. Efforts are `default`, `low`, `medium`, `high`, `xhigh` and `max`; a model may not have each of them. In a ticket's `recommended`, `agent` is `opencode`, `model` an alias or `<provider>/<model>`, and `effort` apart. To name another model, write it that way, or add an alias under `agents.models.opencode`; its provider has to be set up in OpenCode (`opencode`, then `/connect`).
+
+Two free models are built in:
+
+| Alias | Model |
+|---|---|
+| `flash` (the default) | `opencode/deepseek-v4.1-flash-free` |
+| `hy4` | `opencode/hy4-flash-free` |
+
+They need no account. They are free for a limited time, and your prompts and code are sent to their provider through opencode.ai; their providers say they keep nothing and do not train on it. Other free models (`opencode/...-free`, `opencode/big-pickle`) may keep or train on what they get, and `doctor` warns when an alias or a recommendation names one.
 
 ## Review
 

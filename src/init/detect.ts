@@ -87,6 +87,9 @@ export function detect(root: string, options: DetectOptions = {}): Detected {
   const versionSource = found.map(([, facts]) => facts.versionSource).find(Boolean)
     ?? (has('VERSION') ? 'VERSION' : 'none');
 
+  const agents = ['claude', 'codex', 'opencode'].filter((name) => findExecutable(name, dir, env));
+  if (agents[0] === 'opencode') warnings.push('Only OpenCode was found, so tickets are built with its free models, which send your code to their providers through opencode.ai. For another model, see agents.models.opencode in factory.config.json.');
+
   return {
     root: dir,
     stacks: found.map(([stack]) => stack),
@@ -101,7 +104,7 @@ export function detect(root: string, options: DetectOptions = {}): Detected {
     versionSource,
     ports: portFacts(dir),
     guides: { agents: has('AGENTS.md'), claude: has('CLAUDE.md') },
-    agents: ['claude', 'codex'].filter((name) => findExecutable(name, dir, env)),
+    agents,
     warnings,
   };
 }

@@ -14,7 +14,7 @@ const NAMES: Record<string, string> = {
   config: 'Settings file', tickets: 'Tickets', ids: 'Ticket ids', 'id-branches': 'Ids across branches', unreleased: 'Waiting for a release',
   board: 'Ticket list', recommendations: 'Recommended agents', quality: 'Ticket criteria', depends: 'Dependencies', commands: 'Check commands',
   git: 'Git and main branch', 'git-mode': 'Way of merging', release: 'Release setup', ports: 'Ports', managed: 'Guide for agents',
-  gitignore: 'Ignored folders', worktrees: 'Worktrees', 'stopped-runs': 'Stopped runs',
+  gitignore: 'Ignored folders', 'opencode-version': 'OpenCode version', 'free-models': 'Free models', worktrees: 'Worktrees', 'stopped-runs': 'Stopped runs',
 };
 
 async function doctor(ctx: Context, fix = false): Promise<Check[]> {

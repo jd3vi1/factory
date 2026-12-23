@@ -98,6 +98,15 @@ describe('detect', () => {
     expect(detect(root).github).toBe(false);
   });
 
+  it('finds OpenCode, and says what its free models do when it is the only agent', () => {
+    const alone = detect(project(), { env: envWith('opencode') });
+    expect(alone.agents).toEqual(['opencode']);
+    expect(alone.warnings.join()).toContain('send your code');
+    const beside = detect(project(), { env: envWith('opencode', 'claude') });
+    expect(beside.agents).toEqual(['claude', 'opencode']);
+    expect(beside.warnings.join()).not.toContain('OpenCode');
+  });
+
   it('reports a folder outside Git', () => {
     expect(detect(tempDir())).toMatchObject({ git: false, mainBranch: 'main' });
   });

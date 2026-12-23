@@ -3,10 +3,12 @@
  * out, so a run that was stopped still shows what it spent.
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Context } from '../context.ts';
+import { stopSession } from '../live/run.ts';
+import { createProviders, recordedRoute } from '../providers/index.ts';
 import { estimateCost, type ModelSpec, type RunOutput } from '../providers/types.ts';
-import { isAlive } from '../runner-status/status.ts';
+import { isAlive, readStatus } from '../runner-status/status.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { loadTickets, updateTicket } from '../tickets/store.ts';
 import type { AgentAttempt, StopReason } from '../usage/usage.ts';
@@ -24,9 +26,25 @@ export function writeRecord(ctx: Context, file: string, record: AgentAttempt): v
   });
 }
 
+/** Git's common folder, which every worktree of the project shares. */
+export const gitCommonDir = (ctx: Context) => resolve(ctx.root, ctx.git('rev-parse', '--git-common-dir'));
+
+/** A live session goes on in the server after its runner was killed: stop it before another run starts. */
+export async function stopOrphan(ctx: Context, logDir: string): Promise<void> {
+  const left = readStatus(logDir);
+  if (!left?.live || isAlive(left.pid)) return;
+  try {
+    await stopSession({ gitDir: gitCommonDir(ctx), session: left.live.session });
+  } catch (error) {
+    ctx.log(`The session of an earlier run of ${left.ticket} could not be stopped: ${(error as Error).message}`);
+  }
+}
+
 /** What the provider can tell from the saved event stream of a run that never reported. */
-export function fromTrace(ctx: Context, providerId: string, model: ModelSpec, trace: string | undefined): Partial<RunOutput> {
-  const provider = ctx.providers[providerId];
+export function fromTrace(ctx: Context, providerId: string, model: ModelSpec, trace: string | undefined, route?: AgentAttempt['route']): Partial<RunOutput> {
+  const current = ctx.providers[providerId];
+  // Each route writes its own events: a saved run is read by the route it ran on, not by today's setting.
+  const provider = !current || recordedRoute(current) === route ? current : createProviders(ctx.env, {}, { [providerId]: route ?? 'direct' })[providerId];
   const path = trace && join(ctx.root, trace);
   if (!provider?.fromTrace || !path || !existsSync(path)) return {};
   return provider.fromTrace(readFileSync(path, 'utf8'), model);
@@ -85,7 +103,7 @@ export function recoverRecords(ctx: Context, ticket: Ticket): void {
     // How long it ran, as far as its last line of output says.
     const seconds = record.seconds || (trace && existsSync(trace) ? Math.max(0, Math.round((statSync(trace).mtimeMs - Date.parse(record.startedAt)) / 1000)) : 0);
     // Tokens already there mean the agent had finished and reported them.
-    const spent = record.tokens ? {} : { ...usageFields(fromTrace(ctx, record.provider, model, record.trace), model), partial: true };
+    const spent = record.tokens ? {} : { ...usageFields(fromTrace(ctx, record.provider, model, record.trace, record.route), model), partial: true };
     writeRecord(ctx, current!.file, { ...record, ...spent, seconds, outcome: INTERRUPTED, stopReason: 'interrupted' });
     ctx.log(`An earlier run of ${ticket.id} never finished; recorded it as interrupted.`);
   }

@@ -9,8 +9,7 @@ import { dirname, join } from 'node:path';
 import type { Context } from '../context.ts';
 import { CONFIG_FILE } from '../config/defaults.ts';
 import { isBasedOn, mainRef } from '../git/branches.ts';
-import { agentFor } from '../providers/index.ts';
-import { resolveCommand } from '../providers/process.ts';
+import { agentFor, formatSpec, isInstalled } from '../providers/index.ts';
 import { ensureBatchWorktree, gitIn, removeWorktree, worktreeDir } from '../git/worktree.ts';
 import type { Lock } from '../lock/lock.ts';
 import { LOCKS_ENV, lockTicket, Taken, withReleaseLock } from '../lock/runner.ts';
@@ -180,7 +179,7 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
   };
   /** The next agent of `agents.limits.handoff` that is installed and not out of usage itself. */
   const standIn = (tried?: ReadonlySet<string>): Handoff | undefined => {
-    const provider = ctx.config.agents.limits.handoff.find((id) => !isOut(id) && !tried?.has(id) && resolveCommand(id, ctx.env));
+    const provider = ctx.config.agents.limits.handoff.find((id) => !isOut(id) && !tried?.has(id) && isInstalled(ctx.providers[id]!, ctx.env));
     return provider && { provider };
   };
 
@@ -206,7 +205,7 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
       const tried = new Set<string>();
       for (let handoff = first; ;) {
         const args = [...process.execArgv, CLI_PATH, 'run', '--once', '--retries', String(retries)];
-        if (handoff) args.push('--handoff', [handoff.provider, handoff.model ?? '', handoff.effort ?? ''].join('/'));
+        if (handoff) args.push('--handoff', formatSpec({ agent: handoff.provider, model: handoff.model ?? '', effort: handoff.effort ?? '' }));
         else {
           if (choice.provider) args.push('--provider', choice.provider);
           if (choice.model) args.push('--model', choice.model);

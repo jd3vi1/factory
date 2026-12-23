@@ -138,6 +138,18 @@ describe('settings', () => {
     await kept('already had changes');
   });
 
+  it('offers the routes, asks only when one is turned on, and reads OpenCode’s model names', async () => {
+    const ui = await serve();
+    const { fields } = await read(ui);
+    for (const agent of ['claude', 'codex', 'agy']) {
+      expect(fields.get(`agents.through.${agent}`)).toMatchObject({ value: 'direct', isDefault: true, askWhen: 'opencode', ask: expect.any(String) as string });
+    }
+    expect(fields.get('agents.opencode.live')).toMatchObject({ value: false });
+    expect(await save(ui, { 'review.agent': 'opencode/flash/high' })).toMatchObject({ status: 400, error: expect.stringContaining('opencode/flash#high') as string });
+    expect(await save(ui, { 'review.agent': 'opencode/deepseek/x#high', 'agents.through.codex': 'opencode', 'agents.default': 'opencode' })).toMatchObject({ committed: true });
+    expect(JSON.parse(config())).toMatchObject({ agents: { default: 'opencode', through: { codex: 'opencode' } }, review: { agent: 'opencode/deepseek/x#high' } });
+  });
+
   it('writes command words so that they read back as they were', () => {
     const words = ['node', '-e', 'a b', 'it\'s "x" \\y', '', 'C:\\dir', "'", '"'];
     expect(splitWords(joinWords(words))).toEqual(words);

@@ -1,6 +1,6 @@
 /** Each agent's usage limits and whether it can take work, for the page. Asking starts the agents' CLIs, so answers are kept. */
 import type { Context } from '../context.ts';
-import { resolveCommand } from '../providers/process.ts';
+import { isInstalled } from '../providers/index.ts';
 import type { Provider } from '../providers/types.ts';
 import { recordedLimits } from '../runner/limits.ts';
 import type { LimitSnapshot } from '../usage/usage.ts';
@@ -32,7 +32,8 @@ export function stateOf({ warnAt, stopAt }: { warnAt: number; stopAt: number }, 
 
 async function view(ctx: Context, provider: Provider): Promise<AgentView> {
   const { id, name } = provider;
-  if (id !== 'stub' && !resolveCommand(id, ctx.env)) return { id, name, state: 'missing', from: null, capturedAt: null, windows: [] };
+  // A routed agent's usage is still read by its own CLI, where that is installed; without it none is reported.
+  if (id !== 'stub' && !isInstalled(provider, ctx.env)) return { id, name, state: 'missing', from: null, capturedAt: null, windows: [] };
   const request = { cwd: ctx.root, env: ctx.env, codexClientName: ctx.config.agents.codexClientName };
   let live: LimitSnapshot | undefined;
   try {

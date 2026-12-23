@@ -51,31 +51,31 @@
       "$ref": "#/$defs/__schema23"
     },
     "runner": {
-      "$ref": "#/$defs/__schema26"
-    },
-    "release": {
       "$ref": "#/$defs/__schema27"
     },
-    "protected": {
+    "release": {
       "$ref": "#/$defs/__schema28"
     },
-    "review": {
+    "protected": {
       "$ref": "#/$defs/__schema29"
     },
-    "plan": {
+    "review": {
       "$ref": "#/$defs/__schema30"
     },
-    "budget": {
+    "plan": {
       "$ref": "#/$defs/__schema31"
     },
-    "afterRelease": {
+    "budget": {
       "$ref": "#/$defs/__schema32"
     },
-    "notify": {
+    "afterRelease": {
       "$ref": "#/$defs/__schema33"
     },
-    "prompt": {
+    "notify": {
       "$ref": "#/$defs/__schema34"
+    },
+    "prompt": {
+      "$ref": "#/$defs/__schema35"
     }
   },
   "required": [
@@ -537,14 +537,12 @@
           "enum": [
             "codex",
             "claude",
-            "agy"
+            "agy",
+            "opencode"
           ]
         },
-        "codexClientName": {
-          "default": "factory_runner",
-          "$ref": "#/$defs/__schema1"
-        },
-        "models": {
+        "through": {
+          "default": {},
           "type": "object",
           "properties": {
             "claude": {
@@ -559,6 +557,28 @@
           },
           "additionalProperties": false
         },
+        "codexClientName": {
+          "default": "factory_runner",
+          "$ref": "#/$defs/__schema1"
+        },
+        "models": {
+          "type": "object",
+          "properties": {
+            "claude": {
+              "$ref": "#/$defs/__schema25"
+            },
+            "codex": {
+              "$ref": "#/$defs/__schema25"
+            },
+            "agy": {
+              "$ref": "#/$defs/__schema25"
+            },
+            "opencode": {
+              "$ref": "#/$defs/__schema25"
+            }
+          },
+          "additionalProperties": false
+        },
         "claudeTools": {
           "type": "array",
           "items": {
@@ -567,11 +587,11 @@
         },
         "maxMinutes": {
           "default": 45,
-          "$ref": "#/$defs/__schema25"
+          "$ref": "#/$defs/__schema26"
         },
         "idleMinutes": {
           "default": 10,
-          "$ref": "#/$defs/__schema25"
+          "$ref": "#/$defs/__schema26"
         },
         "claude": {
           "type": "object",
@@ -587,6 +607,33 @@
               "type": "integer",
               "minimum": 100000,
               "maximum": 9007199254740991
+            }
+          },
+          "additionalProperties": false
+        },
+        "opencode": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "live": {
+              "default": false,
+              "type": "boolean"
+            },
+            "port": {
+              "default": 4799,
+              "$ref": "#/$defs/__schema21"
+            },
+            "url": {
+              "type": "string",
+              "format": "uri"
+            },
+            "questionMinutes": {
+              "default": 30,
+              "$ref": "#/$defs/__schema26"
+            },
+            "maxRetryWaitMinutes": {
+              "default": 5,
+              "$ref": "#/$defs/__schema26"
             }
           },
           "additionalProperties": false
@@ -617,7 +664,8 @@
                 "enum": [
                   "codex",
                   "claude",
-                  "agy"
+                  "agy",
+                  "opencode"
                 ]
               }
             }
@@ -628,6 +676,14 @@
       "additionalProperties": false
     },
     "__schema24": {
+      "default": "direct",
+      "type": "string",
+      "enum": [
+        "direct",
+        "opencode"
+      ]
+    },
+    "__schema25": {
       "type": "object",
       "propertyNames": {
         "$ref": "#/$defs/__schema4"
@@ -636,12 +692,12 @@
         "$ref": "#/$defs/__schema3"
       }
     },
-    "__schema25": {
+    "__schema26": {
       "type": "integer",
       "exclusiveMinimum": 0,
       "maximum": 9007199254740991
     },
-    "__schema26": {
+    "__schema27": {
       "default": {},
       "type": "object",
       "properties": {
@@ -652,7 +708,7 @@
       },
       "additionalProperties": false
     },
-    "__schema27": {
+    "__schema28": {
       "default": {},
       "type": "object",
       "properties": {
@@ -670,12 +726,12 @@
         },
         "lockWaitMinutes": {
           "default": 60,
-          "$ref": "#/$defs/__schema25"
+          "$ref": "#/$defs/__schema26"
         }
       },
       "additionalProperties": false
     },
-    "__schema28": {
+    "__schema29": {
       "default": [
         "factory.config.json",
         ".github/workflows/**",
@@ -692,7 +748,7 @@
         "$ref": "#/$defs/__schema1"
       }
     },
-    "__schema29": {
+    "__schema30": {
       "default": {},
       "type": "object",
       "properties": {
@@ -712,7 +768,7 @@
       },
       "additionalProperties": false
     },
-    "__schema30": {
+    "__schema31": {
       "default": {},
       "type": "object",
       "properties": {
@@ -723,7 +779,7 @@
       },
       "additionalProperties": false
     },
-    "__schema31": {
+    "__schema32": {
       "type": "object",
       "properties": {
         "perRun": {
@@ -749,7 +805,7 @@
       },
       "additionalProperties": false
     },
-    "__schema32": {
+    "__schema33": {
       "default": [],
       "type": "array",
       "items": {
@@ -769,17 +825,33 @@
         "additionalProperties": false
       }
     },
-    "__schema33": {
+    "__schema34": {
       "default": {},
       "type": "object",
       "properties": {
+        "on": {
+          "default": [
+            "limit"
+          ],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "limit",
+              "review",
+              "checks",
+              "question",
+              "stopped"
+            ]
+          }
+        },
         "run": {
           "$ref": "#/$defs/__schema13"
         }
       },
       "additionalProperties": false
     },
-    "__schema34": {
+    "__schema35": {
       "default": {},
       "type": "object",
       "properties": {

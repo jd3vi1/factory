@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { createContext, type Context } from '../context.ts';
 import { mainRef, readTicketBranches } from '../git/branches.ts';
+import { formatSpec } from '../providers/index.ts';
 import { parseHandoff } from '../runner/handoff.ts';
 import { unavailable } from '../runner/preflight.ts';
 import { acceptTicket } from '../tickets/accept.ts';
@@ -66,7 +67,7 @@ export function ownerOf(ctx: Context, ticketId: string): string | null {
 
 /** The options that run a ticket with this agent: a handoff when another one's work is there to be taken over. */
 export function agentArgs(ctx: Context, ticketId: string, { agent, model = '', effort = '' }: { agent: string; model?: string; effort?: string }): string[] {
-  const spec = [agent, model, effort].join('/');
+  const spec = formatSpec({ agent, model, effort });
   try {
     parseHandoff(ctx.providers, spec);
   } catch (error) {
@@ -115,7 +116,7 @@ export function chosen(ctx: Context, { agent, model, effort }: { agent?: string;
   const id = agent ?? ctx.config.agents.default;
   const named = model ?? (effort ? ctx.providers[id]?.defaultModel : undefined);
   try {
-    parseHandoff(ctx.providers, [id, named ?? '', effort ?? ''].join('/'));
+    parseHandoff(ctx.providers, formatSpec({ agent: id, model: named ?? '', effort: effort ?? '' }));
   } catch (error) {
     throw new Refused((error as Error).message, 400);
   }

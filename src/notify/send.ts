@@ -6,8 +6,18 @@ import type { Context } from '../context.ts';
 export const NTFY_URL_ENV = 'FACTORY_NTFY_URL';
 export const NTFY_TOKEN_ENV = 'FACTORY_NTFY_TOKEN';
 
+/** What a notice can be about, as `notify.on` names it. */
+export const KINDS = ['limit', 'review', 'checks', 'question', 'stopped'] as const;
+export type Kind = (typeof KINDS)[number];
+
+/** Left out, only the limit notices: nothing new is sent unless asked. */
+export function wanted(ctx: Context): ReadonlySet<Kind> {
+  const { on } = ctx.config.notify as { on?: unknown };
+  return new Set(Array.isArray(on) ? KINDS.filter((kind) => on.includes(kind)) : ['limit']);
+}
+
 export type Notice = {
-  event: 'limit-reached' | 'limit-reset' | 'test';
+  event: 'limit-reached' | 'limit-reset' | 'test' | 'review' | 'checks-failed' | 'question' | 'run-stopped';
   title: string;
   message: string;
   agent?: string;
@@ -16,7 +26,10 @@ export type Notice = {
 };
 
 const TIMEOUT_MS = 15_000;
-const TAGS = { 'limit-reached': 'hourglass_flowing_sand', 'limit-reset': 'white_check_mark', test: 'bell' };
+const TAGS = {
+  'limit-reached': 'hourglass_flowing_sand', 'limit-reset': 'white_check_mark', test: 'bell',
+  review: 'eyes', 'checks-failed': 'x', question: 'question', 'run-stopped': 'warning',
+};
 
 async function ntfy(url: string, token: string | undefined, { event, title, message }: Notice): Promise<void> {
   let response: Response;

@@ -12,6 +12,13 @@ const options = () => ({ yes: true, today: '2026-01-15', env: { PATH: `${envWith
 const read = (root: string, path: string) => readFileSync(join(root, path), 'utf8');
 
 describe('init', () => {
+  it('recommends OpenCode’s built-in model where it is the only agent', () => {
+    const root = project();
+    init(root, { ...options(), env: { PATH: `${envWith('opencode').PATH}:/usr/bin:/bin` }, prefix: 'T' });
+    expect(readJson(root, 'factory.config.json')).toMatchObject({ agents: { default: 'opencode' } });
+    expect(readJson(root, 'docs/tickets/T-001-try-the-factory.json')).toMatchObject({ recommended: { agent: 'opencode', model: 'flash' } });
+  });
+
   it('sets up an empty repository', () => {
     const root = project();
     const report = init(root, options());

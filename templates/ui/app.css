@@ -78,6 +78,9 @@ tbody tr:last-child > * { border-bottom: 0; }
 .sides { display: grid; gap: 24px; align-items: start; } .sides > div { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 img, video { max-width: 100%; } iframe { border: 0; }
 .output { max-height: 60vh; overflow: auto; }
+.answers { display: flex; flex-direction: column; gap: 8px; }
+.answers button { flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
+.answers .small { font-weight: 400; }
 .blank i { height: 16px; border-radius: 4px; background: var(--sunk); } .blank i:last-child { width: 60%; }
 .choice { display: flex; gap: 4px; background: var(--sunk); padding: 4px; border-radius: 10px; }
 .choice button { flex: 1; border-color: transparent; background: none; padding: 9px 8px; } .choice button[aria-pressed=true] { background: var(--panel); border-color: var(--line); }

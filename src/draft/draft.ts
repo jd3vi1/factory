@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { Context } from '../context.ts';
-import { agentFor, getProvider, modelProblem } from '../providers/index.ts';
+import { agentFor, getProvider, isInstalled, modelProblem, recordedRoute, splitSpec } from '../providers/index.ts';
 import { withSnapshotWorktree } from '../git/snapshot.ts';
 import { estimateCost } from '../providers/types.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
@@ -29,7 +29,8 @@ function prompt(ctx: Context, options: DraftOptions, tickets: Ticket[], current:
   const { types, priorities } = vocabulary(ctx.config);
   // An imported draft's title is a stranger's text, which no agent reads before a person accepts it.
   const open = tickets.filter((ticket) => !isClosed(ctx, ticket) && ticket.id !== current?.id && !(ticket.draft && ticket.source));
-  const agents = Object.values(ctx.providers).map((p) => `${p.id}: models ${Object.keys(p.models).join(', ')}; efforts ${p.efforts.join(', ')}`);
+  // An agent is not told of OpenCode where it is not installed, so that it recommends nothing that cannot run.
+  const agents = Object.values(ctx.providers).filter((p) => p.id !== 'opencode' || isInstalled(p, ctx.env)).map((p) => `${p.id}: models ${Object.keys(p.models).join(', ')}; efforts ${p.efforts.join(', ')}`);
   return [
     `You are writing one ticket for this repository. Read ${ctx.config.paths.guide} if it is there, and only as much code as you need to write it well. Change nothing: create, edit and delete no file, and run no command that writes. Answer only with the ticket as JSON in the given shape.`,
     current
@@ -63,8 +64,9 @@ export async function draftTicket(ctx: Context, options: DraftOptions): Promise<
   if (current && !current.draft) throw new Error(`${current.id} is not a draft, so --edit leaves it alone. Edit its file, ${ticketPath(ctx, current)}.`);
   if (current && isClosed(ctx, current)) throw new Error(`${current.id} is ${current.status}; there is nothing to revise.`);
 
-  const [id, modelName, effortName, extra] = (options.agent ?? ctx.config.agents.default).split('/');
-  if (!id || extra !== undefined) throw new Error('--agent takes <agent>[/<model>[/<effort>]], e.g. claude/sonnet.');
+  const parts = splitSpec(options.agent ?? ctx.config.agents.default);
+  if (!parts) throw new Error('--agent takes <agent>[/<model>[/<effort>]], e.g. claude/sonnet. For OpenCode: opencode/<model>[#<effort>].');
+  const { agent: id, model: modelName, effort: effortName } = parts;
   const problem = modelName ? modelProblem(ctx.providers, getProvider(ctx.providers, id), modelName) : undefined;
   if (problem) throw new Error(`${problem}.`);
   const agent = agentFor({ providers: ctx.providers, defaultAgent: ctx.config.agents.default }, undefined, { provider: id, model: modelName, effort: effortName });
@@ -85,6 +87,7 @@ export async function draftTicket(ctx: Context, options: DraftOptions): Promise<
   const output = await withSnapshotWorktree(ctx, (cwd) => agent.provider.run({
     cwd, prompt: asked, model: agent.model, effort: agent.effort, schemaPath, tracePath,
     timeoutMs: maxMinutes * 60_000, idleMs: idleMinutes * 60_000, claudeTools: ['Bash', 'Read'], codexClientName,
+    opencode: { maxRetryWaitMs: ctx.config.agents.opencode.maxRetryWaitMinutes * 60_000 },
     env: { ...ctx.env, FACTORY_RUN: '1' },
   }));
 
@@ -124,6 +127,7 @@ export async function draftTicket(ctx: Context, options: DraftOptions): Promise<
       agent: agent.provider.name,
       model: agent.model.id,
       effort: agent.effort,
+      ...recordedRoute(agent.provider) && { route: recordedRoute(agent.provider) },
       outcome: current ? 'Revised' : 'Drafted',
       seconds: Math.round((Date.now() - started) / 1000),
       promptBytes: Buffer.byteLength(asked),

@@ -23,11 +23,15 @@ type Type = 'switch' | 'number' | 'text' | 'choice' | 'list' | 'commands';
 type Field = {
   key: string; label: string; hint?: string; type: Type; unit?: string; options?: [string, string][]; ask?: string;
   words?: boolean; named?: { byName?: boolean; brackets?: boolean }; fallback?: unknown;
+  /** `ask` only when the field is changed to this. */
+  askWhen?: string;
 };
 
 const RUNS = 'These commands run on this computer, as you, from the next run on.';
 
-const AGENTS: [string, string][] = [['claude', 'Claude'], ['codex', 'Codex'], ['agy', 'Antigravity']];
+const AGENTS: [string, string][] = [['claude', 'Claude'], ['codex', 'Codex'], ['agy', 'Antigravity'], ['opencode', 'OpenCode']];
+const ROUTES: [string, string][] = [['direct', 'Its own CLI'], ['opencode', 'OpenCode']];
+const route = (agent: string, name: string, ask: string): Field => ({ key: `agents.through.${agent}`, label: `${name} runs through`, type: 'choice', options: ROUTES, ask, askWhen: 'opencode' });
 
 const GROUPS: { title: string; fields: Field[] }[] = [
   { title: 'Project', fields: [
@@ -35,6 +39,12 @@ const GROUPS: { title: string; fields: Field[] }[] = [
   ] },
   { title: 'Agents', fields: [
     { key: 'agents.default', label: 'Builds tickets', type: 'choice', options: AGENTS, hint: 'When a ticket names no agent of its own.' },
+    route('claude', 'Claude', 'Claude Code must stay installed, and its settings and hooks are skipped. Anthropic\'s terms are unclear on using a plan this way; an API key avoids that but is paid per use.'),
+    route('codex', 'Codex', 'Sign in to ChatGPT inside OpenCode first. Usage is still read by Codex. This has not yet been tried with a real account.'),
+    route('agy', 'Antigravity', 'OpenCode needs a Google API key or an AI Ultra plan for this. With Ultra, Google may use your prompts and code to improve its products.'),
+    { key: 'agents.opencode.live', label: 'Live view', type: 'switch', hint: 'Runs through OpenCode share one server, where they can be watched, steered and answered.' },
+    { key: 'agents.opencode.url', label: 'Address of the live view', type: 'text', hint: 'Where a browser reaches it from another device, such as https://host.example. Empty: this computer only.' },
+    { key: 'agents.opencode.questionMinutes', label: 'A question waits for', type: 'number', unit: 'minutes', hint: 'In a live run. Then the question goes on the ticket.' },
     { key: 'agents.limits.handoff', label: 'Hand over when usage runs out', type: 'list', options: AGENTS, hint: 'Agents that take over, in this order, one per line. Empty: none.' },
     { key: 'agents.limits.wait', label: 'Wait when usage runs out', type: 'switch', hint: 'Off: the run stops and says when to go on.' },
     { key: 'agents.limits.warnAt', label: 'Warn me at', type: 'number', unit: '% used' },
@@ -72,7 +82,8 @@ const GROUPS: { title: string; fields: Field[] }[] = [
     { key: 'install', label: 'Install command', type: 'text', words: true, ask: RUNS, hint: 'Run in a new worktree. Empty: none.' },
   ] },
   { title: 'Notices', fields: [
-    { key: 'notify.run', label: 'Notice command', type: 'text', words: true, ask: RUNS, hint: 'Run when an agent runs out of usage and when it is back. Empty: none.' },
+    { key: 'notify.on', label: 'Notices to send', type: 'list', options: [['limit', 'Out of usage'], ['question', 'A question'], ['review', 'Ready to review'], ['checks', 'Checks failed'], ['stopped', 'Run stopped']], hint: 'One per line. Empty: limit only.' },
+    { key: 'notify.run', label: 'Notice command', type: 'text', words: true, ask: RUNS, hint: 'Run for each notice. Empty: none.' },
   ] },
   { title: 'Designs', fields: [
     { key: 'designs.folder', label: 'Designs folder', type: 'text', hint: 'Set both, or neither.' },
@@ -89,6 +100,7 @@ const FIXED = [
   ['ports', 'Ports'],
   ['protected', 'Files a run may not release by itself'],
   ['agents.models, claudeTools, codexClientName', 'Model names and agent tools'],
+  ['agents.opencode.port, maxRetryWaitMinutes', 'The live server\'s port, and how long OpenCode may wait to retry'],
   ['verify.logPrefix, summaryPattern', 'How single checks are logged'],
   ['prompt.rules', 'What every prompt opens with'],
   ['log', 'The release log'],
@@ -213,8 +225,8 @@ export function settings({ ctx }: Host) {
     groups: GROUPS.map(({ title, fields }) => ({
       title,
       fields: fields.map((field) => {
-        const { key, label, hint, type, unit, options, ask, fallback } = field;
-        const about = { key, label, hint, type, unit, options, ask };
+        const { key, label, hint, type, unit, options, ask, askWhen, fallback } = field;
+        const about = { key, label, hint, type, unit, options, ask, askWhen };
         const own = at(data, field.key);
         return { ...about, value: shown(field, own ?? at(defaults, field.key) ?? fallback), isDefault: own === undefined };
       }),

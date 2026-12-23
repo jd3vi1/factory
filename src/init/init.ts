@@ -5,6 +5,7 @@
 import { today as localToday } from '../tickets/store.ts';
 import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { opencode } from '../providers/opencode.ts';
 import { findMarkdownFolder, markdownTickets, readMarkdownTicket } from './adopt.ts';
 import { detect, type Detected, type DetectOptions } from './detect.ts';
 import { appendManaged, findManaged } from './managed.ts';
@@ -178,7 +179,7 @@ function buildConfig(dir: string, detected: Detected, options: InitOptions, comm
     ...(detected.quickCheck.length ? { quickCheck: detected.quickCheck.map(({ name, run }) => ({ name, run })) } : {}),
     ...(Object.keys(detected.verify).length ? { verify: { commands: detected.verify } } : {}),
     ...(Object.keys(ports).length ? { ports } : {}),
-    // Claude Code first when both are installed.
+    // Claude Code first when several are installed, OpenCode last.
     ...(detected.agents.length ? { agents: { default: detected.agents[0] } } : {}),
     ...(Object.keys(commands).length ? { commands } : {}),
   };
@@ -237,9 +238,9 @@ function writeTickets(
   } catch {
     // No ticket folder yet.
   }
-  const recommended = (why: string) => (detected.agents[0] === 'codex'
-    ? { agent: 'codex', model: 'terra', effort: 'medium', why }
-    : { agent: 'claude', model: 'sonnet', effort: 'medium', why });
+  const recommended = (why: string) => (detected.agents[0] === 'codex' ? { agent: 'codex', model: 'terra', effort: 'medium', why }
+    : detected.agents[0] === 'opencode' ? { agent: 'opencode', model: opencode.defaultModel, why }
+      : { agent: 'claude', model: 'sonnet', effort: 'medium', why });
   let highest = Math.max(0, ...files.map((file) => Number(stem.exec(file)![1])));
   let count = files.length;
 

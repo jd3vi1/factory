@@ -51,27 +51,75 @@ export const stopJob = (job) => ask({
   submit: () => send({ action: 'stop', job: job.id }),
 });
 
+/**
+ * Opens a run where it can be watched and typed to. The address holds a sign-in, so it is asked for at the press and
+ * kept nowhere. The tab is opened by the press itself, or a browser takes it for a pop-up.
+ */
+export function liveButtons(run) {
+  if (!run.live || run.state !== 'running' || !canAct()) return null;
+  const open = async (to) => {
+    const tab = to === 'web' ? window.open('', '_blank') : null;
+    if (tab) { tab.opener = null; tab.document.title = 'Live view'; tab.document.body.textContent = 'Opening the live view.'; }
+    try {
+      const { address } = await send({ action: 'live-open', ticket: run.ticket, to }, { quiet: true });
+      if (to === 'app') location.href = address;
+      else if (tab) tab.location.replace(address);
+      else toast('The new tab was blocked. Allow pop-ups for this board, then press again.');
+    } catch (error) {
+      tab?.close();
+      toast(error.message);
+    }
+  };
+  return bar(button('Open live view', () => open('web'), { key: 'live:' + run.ticket, disabled: app.busy }),
+    button('Open in the OpenCode app', () => open('app'), { key: 'live-app:' + run.ticket, className: 'quiet', disabled: app.busy }));
+}
+
+/** What a run asks while it waits: its choices, or words of your own. Also used on the run's and the ticket's screen. */
+export function questionBox(run) {
+  const { question } = run;
+  const key = 'live:' + run.ticket + ':' + question.id;
+  if (!canAct()) return [text(question.text), question.options.length > 0 && list(question.options.map((one) => text(one.label)))];
+  const reply = async (value) => {
+    if (!value) return toast('Write an answer first.');
+    try {
+      await send({ action: 'live-answer', ticket: run.ticket, question: question.id, text: value });
+      clear(key);
+    } catch (error) { toast(error.message); }
+  };
+  return [text(question.text),
+    question.options.length > 0 && el('div', { className: 'answers' }, question.options.map((one) =>
+      button([el('span', null, one.label), one.description && el('span', { className: 'dim small' }, one.description)], () => reply(one.value), { key: key + ':' + one.value, disabled: app.busy }))),
+    field({ key, label: question.options.length ? 'Or answer in your own words' : 'Your answer', type: 'textarea', rows: 2 }),
+    bar(button('Send the answer', () => reply(valueOf(key)), { className: 'primary', key: 'send:' + key, disabled: app.busy })),
+    dim('The run waits a while for this. After that it stops, and you answer on the ticket.')];
+}
+
+const asking = (run) => card(el('div', { className: 'bar' }, tag('Question', 'warn'), dim(run.ticket + ', asked ', el('span', { since: run.question.askedAt }), ' ago')),
+  el('h3', null, link(run.title || run.ticket, 'ticket/' + run.ticket)), ...questionBox(run));
+
 /** What a run does now, also used on the runs screen. */
 export function runCard(run, job) {
   const dead = run.state === 'dead', checks = run.gate || /gate|check/.test(run.phase);
-  return card(el('div', { className: 'bar' }, tag(dead ? 'Broke off' : checks ? 'Checking' : 'Building', dead ? 'bad' : 'info'), dim(run.ticket + ', ' + agentName(run.provider) + ', ', el('span', { since: run.startedAt }))),
+  const asks = Boolean(run.question);
+  return card(el('div', { className: 'bar' }, tag(dead ? 'Broke off' : asks ? 'Asks you' : checks ? 'Checking' : 'Building', dead ? 'bad' : asks ? 'warn' : 'info'), dim(run.ticket + ', ' + agentName(run.provider) + ', ', el('span', { since: run.startedAt }))),
     el('h3', null, link(run.title || run.ticket, 'ticket/' + run.ticket)),
-    dead ? text('It ended without a word during: ' + run.phase + '. The work so far is kept.') : [track(checks ? 3 : 2, 'info', run.gate ? 'Running the checks' : run.activity || run.phase), run.gate && checkMeter(run.gate)],
+    dead ? text('It ended without a word during: ' + run.phase + '. The work so far is kept.') : [track(checks ? 3 : 2, asks ? 'warn' : 'info', asks ? 'Waits for your answer' : run.gate ? 'Running the checks' : run.activity || run.phase), run.gate && checkMeter(run.gate)],
     bar(!dead && go('Watch', 'run/' + (job ? job.id : run.ticket)), !dead && job?.state === 'running' && canAct() && button('Stop', () => stopJob(job), { className: 'danger', disabled: app.busy }),
-      dead && canAct() && go('Go on', 'build?ids=' + run.ticket, { className: 'button primary' })));
+      dead && canAct() && go('Go on', 'build?ids=' + run.ticket, { className: 'button primary' })),
+    liveButtons(run));
 }
 export const jobOf = (run) => app.today.jobs.find((job) => ['running', 'stopping'].includes(job.state) && job.ids.includes(run.ticket));
 
 export function render({ today }) {
-  const { counts, needs, drafts, next, runs, recent, unreleased } = today;
+  const { counts, needs, drafts, next, runs, recent, unreleased, questions = [] } = today;
   const going = runs.filter((run) => run.state === 'running');
-  const asked = needs.length + (drafts.length ? 1 : 0);
+  const asked = questions.length + needs.length + (drafts.length ? 1 : 0);
   return [
     el('h1', null, asked ? count(asked, 'thing') + (asked === 1 ? ' needs you.' : ' need you.') : 'Nothing needs you.', ' ', counts.building ? count(counts.building, 'ticket') + (counts.building === 1 ? ' is' : ' are') + ' being built.' : 'Nothing is being built.'),
     today.problem && el('div', { className: 'banner warn' }, text(today.problem)),
     el('div', { className: 'sides' },
       el('div', null,
-        part('Needs you', needs.map(need), drafts.length > 0 && card(el('div', { className: 'bar' }, tag(count(drafts.length, 'draft'), 'info')), text('Read them, then accept what should be built.'), list(drafts.slice(0, 5).map((one) => openRow(one.title, one.id, 'ticket/' + one.id))))),
+        part('Needs you', questions.map(asking), needs.map(need), drafts.length > 0 && card(el('div', { className: 'bar' }, tag(count(drafts.length, 'draft'), 'info')), text('Read them, then accept what should be built.'), list(drafts.slice(0, 5).map((one) => openRow(one.title, one.id, 'ticket/' + one.id))))),
         part('Up next', next.length > 0 && list(next.map((one) => el('div', { className: 'bar' }, el('span', { className: 'grow' }, link(one.title, 'ticket/' + one.id, { className: 'title' }), dim([one.id, one.priority, one.waitingOn.length ? 'waits for ' + one.waitingOn.join(', ') : one.noDesign ? 'needs its design first' : agentName(one.agent)].join(', '))), can(one, 'run') && go('Build', 'build?ids=' + one.id, { aria: 'Build ' + one.id })))),
           counts.next > next.length && link('All ' + counts.next, 'tickets')),
         !counts.needs && !counts.next && !counts.building && !counts.later && card(text('There are no open tickets.'), bar(go('Write the first one', 'new', { className: 'button primary' })))),

@@ -2,6 +2,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describeStep, type GateProgress } from '../gate/progress.ts';
+import type { LiveQuestion } from '../providers/types.ts';
 
 export type RunStatus = {
   ticket: string;
@@ -18,6 +19,10 @@ export type RunStatus = {
   gate?: GateProgress;
   branch: string;
   worktree: string;
+  /** The OpenCode session of a live run, by which its live view is opened. */
+  live?: { session: string };
+  /** What the agent is waiting to be told. */
+  question?: LiveQuestion;
 };
 
 /** The phase of a run that ended with a question or an approval for a person. */

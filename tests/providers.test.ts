@@ -36,7 +36,7 @@ describe('choosing an agent', () => {
   });
 
   it('offers the stub only when FACTORY_STUB names a script', () => {
-    expect(Object.keys(providers)).toEqual(['codex', 'claude', 'agy']);
+    expect(Object.keys(providers)).toEqual(['codex', 'claude', 'agy', 'opencode']);
     expect(Object.keys(createProviders({ FACTORY_STUB: 'x.mjs' }))).toContain('stub');
   });
 });

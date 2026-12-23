@@ -1,6 +1,6 @@
 /** One run: how far it is, what it says, and what to do when it has ended. */
 import { act, agentName, app, ask, back, bar, button, canAct, can, card, checkMeter, clock, dim, el, go, icon, link, list, navigate, openRow, part, read, redraw, remember, send, tag, text, track } from './core.js';
-import { stopJob } from './today.js';
+import { liveButtons, questionBox, stopJob } from './today.js';
 import { drafted, glance, jobTitle, readable, STATES, tail } from './glance.js';
 
 export const title = 'Run';
@@ -80,9 +80,10 @@ function progress(run, today) {
   if (run.state === 'dead') return card(el('div', { className: 'bar' }, tag('Broke off', 'bad')), text('It ended without a word during: ' + run.phase + '. The work so far is kept.'));
   const checks = run.gate || /gate|check/.test(run.phase);
   return [
-    track(checks ? 3 : 2, 'info', run.gate ? 'Running the checks' : checks ? run.phase : 'Building'),
+    track(checks ? 3 : 2, run.question ? 'warn' : 'info', run.question ? 'Waits for your answer' : run.gate ? 'Running the checks' : checks ? run.phase : 'Building'),
+    run.question && card(el('div', { className: 'bar' }, tag('Question', 'warn')), ...questionBox(run)),
     card(dim(agentName(run.provider) + ' ' + run.model + ', ', el('span', { since: run.startedAt })),
-      !run.gate && text(run.activity || run.phase), run.gate && checkMeter(run.gate), dim(ending(today.git))),
+      !run.gate && text(run.activity || run.phase), run.gate && checkMeter(run.gate), dim(ending(today.git)), liveButtons(run)),
   ];
 }
 

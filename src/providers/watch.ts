@@ -7,7 +7,7 @@ import { execFile, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-export type WatchReason = 'idle' | 'max' | 'exit';
+export type WatchReason = 'idle' | 'max' | 'exit' | 'stopped';
 
 export type Heartbeat = { startedAt: number; lastOutputAt: number; sleptMs: number };
 
@@ -27,6 +27,8 @@ export type WatchOptions = {
   now?: () => number;
   /** A timer this much later than scheduled means the computer slept. Default 15 seconds. */
   sleepGapMs?: number;
+  /** The caller's own reason to stop it. */
+  abort?: AbortSignal;
 };
 
 export type WatchResult = {
@@ -50,7 +52,7 @@ const FORWARDED = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
  * detached child no longer receives the terminal's Ctrl-C, SIGINT, SIGTERM and SIGHUP are passed on.
  */
 export function watchProcess(child: ChildProcess, options: WatchOptions = {}): Promise<WatchResult> {
-  const { idleMs, maxMs, isBusy, onHeartbeat, heartbeatMs = 30_000, killGraceMs = 30_000, now = Date.now, sleepGapMs = 15_000 } = options;
+  const { idleMs, maxMs, isBusy, onHeartbeat, heartbeatMs = 30_000, killGraceMs = 30_000, now = Date.now, sleepGapMs = 15_000, abort } = options;
   const { pid } = child;
   let startedAt = now();
   let lastOutputAt = startedAt;
@@ -148,6 +150,10 @@ export function watchProcess(child: ChildProcess, options: WatchOptions = {}): P
         } else if (killedAt !== undefined && now() - killedAt > DRAIN_MS) finish();
       }, 20));
     };
+
+    const aborted = () => { if (!exited()) stop('stopped'); };
+    abort?.addEventListener('abort', aborted, { once: true });
+    if (abort?.aborted) aborted();
 
     const drain = () => {
       reason ??= 'exit';

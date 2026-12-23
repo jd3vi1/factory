@@ -49,10 +49,13 @@ export function today(state: State, now = Date.now()) {
   const rows = tickets.map((ticket) => row(state, ticket));
   const titles = new Map(tickets.map(({ id, title }) => [id, title]));
   const count = (group: Group) => rows.filter((one) => one.group === group).length;
+  // Asked by runs that are still going, so their tickets are under "building" and nothing is asked twice.
+  const questions = runs.flatMap((run) => (run.question ? [{ ...run, title: titles.get(run.ticket) ?? null }] : []));
   return {
     ...about,
-    counts: { needs: count('needs'), building: count('building'), next: count('next'), later: count('later'), finished: count('finished'), against: count('against') },
+    counts: { needs: count('needs') + questions.length, building: count('building'), next: count('next'), later: count('later'), finished: count('finished'), against: count('against') },
     epics: [...new Set(rows.filter(({ group }) => group !== 'finished' && group !== 'against').map(({ epic }) => epic))].sort((a, b) => a.localeCompare(b)),
+    ...(questions.length && { questions }),
     needs: tickets.flatMap((ticket, at) => rows[at]!.group === 'needs' ? [{
       ...rows[at]!, needs: ticket.needs, stopped: ticket.stopped, planText: ticket.plan, at: ticket.lastAt, review: ticket.review.length, designs: ticket.designs,
     }] : []),

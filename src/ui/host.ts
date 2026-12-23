@@ -12,10 +12,12 @@ export type Host = {
   state: () => State;
   /** Starts this server anew with what is installed. Undefined where nobody can. */
   restart?: () => void;
+  /** The name a proxy serves the board under, when it is reached from other devices. */
+  allowHost?: string;
 };
 
 /** `message` is shown to the person; the rest is for the screen that asked. */
-export type Answer = { message: string; id?: string; job?: number };
+export type Answer = { message: string; id?: string; job?: number; address?: string };
 export type Read = (host: Host, query: URLSearchParams) => unknown;
 
 /** The body as `schema` says, or a refusal that names the field. */

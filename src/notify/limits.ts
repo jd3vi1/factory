@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import type { Context } from '../context.ts';
 import { recordedLimits, resetTime } from '../runner/limits.ts';
 import { SHARED, type Agents, type AgentView } from '../ui/agents.ts';
-import { send, type Notice } from './send.ts';
+import { send, wanted, type Notice } from './send.ts';
 
 const EVERY_MS = 5 * 60_000;
 /** Past a reset, for the agent's own service to have noticed. */
@@ -92,13 +92,15 @@ export async function checkLimits(ctx: Context, agents: Agents): Promise<Seen> {
 }
 
 /** Look now, every five minutes, and just after a known reset. Returns how to stop. */
-export function watchLimits(ctx: Context, agents: Agents): () => void {
+export function watchLimits(context: () => Context, agents: Agents): () => void {
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
   const look = async () => {
     let wait = EVERY_MS;
+    const ctx = context();
     try {
-      const resets = Object.values(await checkLimits(ctx, agents)).flatMap(({ resetsAt }) => (resetsAt === null ? [] : [resetsAt * 1000 + AFTER_RESET_MS - Date.now()]));
+      const out = wanted(ctx).has('limit') ? await checkLimits(ctx, agents) : {};
+      const resets = Object.values(out).flatMap(({ resetsAt }) => (resetsAt === null ? [] : [resetsAt * 1000 + AFTER_RESET_MS - Date.now()]));
       wait = Math.max(AFTER_RESET_MS, Math.min(EVERY_MS, ...resets));
     } catch (error) {
       ctx.log(`Usage limits were not checked: ${(error as Error).message}`);

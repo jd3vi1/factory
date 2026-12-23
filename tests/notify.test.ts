@@ -4,8 +4,10 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { notifyCommand } from '../src/cli/notify.ts';
+import { checkEvents } from '../src/notify/events.ts';
 import { checkLimits, limitChanges, type Seen } from '../src/notify/limits.ts';
-import { notifies, send } from '../src/notify/send.ts';
+import { notifies, send, wanted } from '../src/notify/send.ts';
+import { writeStatus } from '../src/runner-status/status.ts';
 import { Agents, type AgentView } from '../src/ui/agents.ts';
 import { startUi } from '../src/ui/server.ts';
 import { tempRepo, type Repo } from './helpers/repo.ts';
@@ -162,5 +164,78 @@ describe('sending', () => {
     await vi.waitFor(() => expect(got).toHaveLength(1), { timeout: 10_000 });
     await vi.waitFor(() => expect(existsSync(join(repo.dir, '.git/factory-notified.json'))).toBe(true));
     await ui.close();
+  });
+});
+
+describe('ticket notices', () => {
+  let repo: Repo;
+  afterEach(() => repo.done());
+  /** A project whose notices are written to a file, one line each. */
+  function listening(on?: string[]) {
+    repo = tempRepo({ remote: false, files: { '.gitignore': '.factory/\n' }, config: {
+      notify: { run: ['node', '-e', "require('node:fs').appendFileSync('.factory-told', process.env.FACTORY_EVENT + '|' + process.env.FACTORY_EVENT_TITLE + '|' + process.env.FACTORY_EVENT_MESSAGE.replace(/\\n/g, ' / ') + '\\n')"] },
+    } });
+    const ctx = repo.context();
+    if (on) Object.assign(ctx.config.notify, { on });
+    return ctx;
+  }
+  const told = () => (repo.exists('.factory-told') ? repo.read('.factory-told').trim().split('\n') : []);
+  const failed = { startedAt: '2026-01-01T10:00:00Z', provider: 'stub', agent: 'stub', model: 'echo', effort: 'low', outcome: 'Check failed', seconds: 1, promptBytes: 1, tokens: null, cost: { amount: 0, unit: 'usd', source: 'reported', basis: 'test' } };
+
+  it('are off unless asked for', async () => {
+    const ctx = listening();
+    repo.ticket(1, { status: 'needs-human', question: 'Which one?' });
+    await checkEvents(ctx);
+    expect(wanted(ctx)).toEqual(new Set(['limit']));
+    expect(told()).toEqual([]);
+  });
+
+  it('are sent once for each event, with the ticket and none of its words', async () => {
+    const ctx = listening(['question', 'checks', 'review', 'stopped']);
+    repo.ticket(1);
+    // What was there before the first look is old news.
+    repo.ticket(2, { status: 'needs-human', question: 'An old one?' });
+    await checkEvents(ctx);
+    expect(told()).toEqual([]);
+
+    repo.ticket(1, { status: 'needs-human', question: 'Secret question text?' });
+    repo.ticket(3, { status: 'in-progress', agentUsage: [failed] });
+    await checkEvents(ctx);
+    await checkEvents(ctx);
+    expect(told().sort()).toEqual([
+      'checks-failed|T-003: checks failed|Sample 3 / The run stopped. The work so far is kept.',
+      'question|T-001: a question for you|Sample 1 / It waits for you. Open the board.',
+    ]);
+  });
+
+  it('tell of a question a run is waiting on, and of a run that broke off', async () => {
+    const ctx = listening(['question', 'stopped']);
+    repo.ticket(1);
+    const running = (over: object) => writeStatus(join(repo.dir, ctx.config.paths.runs, 'T-001'), {
+      ticket: 'T-001', provider: 'stub', model: 'echo', pid: process.pid, startedAt: '2026-01-01T10:00:00.000Z', lastOutputAt: '2026-01-01T10:00:00.000Z',
+      phase: 'agent', branch: 'stub/T-001', worktree: repo.dir, live: { session: 'ses_invented' }, ...over,
+    });
+    running({ question: { id: 'q1', text: 'Secret?', options: [], askedAt: '2026-01-01T10:00:00.000Z' } });
+    await checkEvents(ctx);
+    await checkEvents(ctx);
+    running({ pid: 2 ** 22 + 1 });
+    await checkEvents(ctx);
+    expect(told()).toEqual([
+      'question|T-001: a question for you|Sample 1 / The run waits for your answer. Open the board.',
+      'run-stopped|T-001: run stopped|Sample 1 / It ended without a word. The work so far is kept.',
+    ]);
+  });
+
+  it('keeps a notice that could not be sent for the next look, without failing', async () => {
+    const ctx = listening(['question']);
+    repo.ticket(1);
+    await checkEvents(ctx);
+    repo.ticket(1, { status: 'needs-human', question: 'Which?' });
+    const run = ctx.config.notify.run!;
+    ctx.config.notify.run = ['node', '-e', 'process.exit(1)'];
+    expect(await checkEvents(ctx)).toBe(false);
+    ctx.config.notify.run = run;
+    expect(await checkEvents(ctx)).toBe(true);
+    expect(told()).toHaveLength(1);
   });
 });

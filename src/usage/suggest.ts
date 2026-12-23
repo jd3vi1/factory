@@ -2,6 +2,7 @@
  * What recorded runs suggest changing: which agent to recommend for a kind of work, and which mistakes
  * repeat often enough to be worth a prompt rule. It only proposes; nothing here writes files.
  */
+import { formatSpec } from '../providers/index.ts';
 
 export type AgentConfig = { agent: string; model: string; effort: string };
 
@@ -50,7 +51,7 @@ export type Change = { workType: string; from: ConfigStats; to: ConfigStats; why
 export type Rule = { kind: 'gate' | 'review'; text: string; tickets: string[] };
 export type Suggestions = { workTypes: { workType: string; configs: ConfigStats[] }[]; changes: Change[]; rules: Rule[]; minSample: number };
 
-const label = ({ agent, model, effort }: AgentConfig) => `${agent}/${model}/${effort}`;
+const label = (config: AgentConfig) => formatSpec(config);
 const same = (a: AgentConfig, b: AgentConfig) => a.agent === b.agent && a.model === b.model && a.effort === b.effort;
 
 function median(values: number[]): number {

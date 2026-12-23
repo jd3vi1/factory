@@ -16,10 +16,12 @@ import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { loadTickets } from '../tickets/store.ts';
 import { latestSummary } from '../unattended/summary.ts';
 import { latestTickets } from '../unattended/records.ts';
+import { isInstalled } from '../providers/index.ts';
 import { ticketWarnings } from '../tickets/quality.ts';
 import { hasDesigns } from './files.ts';
 import { allowed, fingerprint, ownerOf, type Board } from './actions.ts';
 import { withoutRoot, type JobView } from './jobs.ts';
+import { liveSide } from './live.ts';
 import { builderRuns, formatCosts, formatSeconds, formatTokens, summarizeAgentUsage, type AgentAttempt } from '../usage/usage.ts';
 
 /** Reading a ticket's branch asks Git the same things again for every ticket; within one request the answers hold. */
@@ -129,7 +131,10 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
   const { tickets, pending, runs: working, standing } = survey(ctx, jobs);
   const mains = new Map(loadTickets(ctx).map((ticket) => [ticket.id, fingerprint(ticket)]));
   // Times are sent as instants, so an unchanged project gives an unchanged answer.
-  const runs = working.map(({ ticket, provider, model, phase, activity, gate, state, branch, startedAt, lastOutputAt }) => ({ ticket, provider, model, phase, activity: activity ?? null, gate: gate ?? null, state, branch, startedAt, lastOutputAt }));
+  const runs = working.map((run) => {
+    const { ticket, provider, model, phase, activity, gate, state, branch, startedAt, lastOutputAt } = run;
+    return { ticket, provider, model, phase, activity: activity ?? null, gate: gate ?? null, state, branch, startedAt, lastOutputAt, ...liveSide(ctx, run) };
+  });
   const { mode, main, push } = ctx.config.git;
   const asking = new Set(tickets.filter((ticket) => !isClosed(ctx, ticket) && needs(ctx, ticket, pending.get(ticket.id))).map(({ id }) => id));
   return {
@@ -145,7 +150,8 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
     types: words.types,
     priorities: words.priorities,
     defaultAgent: ctx.config.agents.default,
-    agents: Object.values(ctx.providers).map(({ id, name, models, efforts }) => ({ id, name, models: Object.keys(models), efforts })),
+    // OpenCode is an extra: not offered where it is not installed.
+    agents: Object.values(ctx.providers).filter((one) => one.id !== 'opencode' || one.id === ctx.config.agents.default || isInstalled(one, ctx.env)).map(({ id, name, models, efforts }) => ({ id, name, models: Object.keys(models), efforts })),
     statuses: words.statuses.map((id) => ({ id, label: words.statusNames[id]!, closed: id === words.status.done || id === words.status.wontfix, asks: id === words.status.needsHuman })),
     commands: {
       ui: `${t} ui`,

@@ -1,7 +1,7 @@
 /** One ticket: first what it asks of the person, then what it is, and everything that can be done with it. */
 import { act, agentName, app, ask, back, bar, button, can, canAct, card, checkMeter, checked, count, dim, el, go, link, list, navigate, openRow, outbox, part, read, redraw, remember, send, text, track } from './core.js';
 import { approve, askChanges, fileRoute, held, lineCounts, mayChange, picture } from './files.js';
-import { answerBox, jobOf } from './today.js';
+import { answerBox, jobOf, liveButtons, questionBox } from './today.js';
 
 export const title = 'Ticket';
 export const tab = 'tickets';
@@ -101,9 +101,10 @@ function asked(ticket) {
   if (ticket.live) {
     const job = run && jobOf(run), where = 'run/' + enc(job ? job.id : id);
     if (run?.state === 'dead') return { head: 'Broke off', tone: 'bad', body: [text('It ended without a word during: ' + run.phase + '. The work so far is kept.')], main: [canAct() && go('Go on', route, { className: 'button primary' })] };
+    if (run?.question) return { head: 'Question', tone: 'warn', words: 'Waits for your answer', body: [...questionBox(run), liveButtons(run)], main: [go('Watch', where, { className: 'button' })] };
     return {
       head: 'Being built', tone: 'info', words: run?.gate ? 'Running the checks' : 'Being built',
-      body: [text(run?.activity || run?.phase || ticket.live), run?.gate && checkMeter(run.gate), dim('It can be changed again when the run ends.')],
+      body: [text(run?.activity || run?.phase || ticket.live), run?.gate && checkMeter(run.gate), run && liveButtons(run), dim('It can be changed again when the run ends.')],
       main: [go('Watch', where, { className: 'button primary' })],
     };
   }

@@ -14,7 +14,7 @@ The port is 4747, or a free one when that is taken. With `--port`, a taken port 
 
 The project's name (`project.name` in `factory.config.json`, or else its folder's) and the version of factory are at the top. On a phone the menu is at the bottom; on a wide screen it is at the side, with **Cost**, **Settings** and **All actions** as well, which a phone has under **Project**.
 
-- **Today:** what needs you comes first, each with its first step: a question with a box to answer in, a plan or draft to read, work to review, a finished ticket to merge, or a run that stopped, with the reason. Then what is up next, what is being built now, what waits for a release and what was finished since yesterday.
+- **Today:** what needs you comes first, each with its first step: a question a run is waiting on (see [live view](#live-view-and-questions)), a question with a box to answer in, a plan or draft to read, work to review, a finished ticket to merge, or a run that stopped, with the reason. Then what is up next, what is being built now, what waits for a release and what was finished since yesterday.
 - **Tickets:** all of them, grouped by what happens next, with a search and filters. Finished ones open on request. Select several to build or move them together.
 - **A ticket:** how far it is (written, building, checks, your review, released) and what is asked of you, then what, criteria, dependencies, designs, attempts and cost, and notes. **More** holds the rest: edit it, have an agent revise a draft, choose the agent, add a note or a file to review, move it.
 - **Its files:** everything to look at in one place, a file at a time: the files recorded for review (`factory review <id> add`), its designs, then each file the branch changes, with its diff against main. Only committed changes are listed. Approving or asking for changes is at the bottom.
@@ -26,6 +26,16 @@ The project's name (`project.name` in `factory.config.json`, or else its folder'
 - **All actions:** everything the board can do, with a search. `/` opens it from any screen.
 
 The page refreshes every few seconds while its tab is visible. A ticket file that does not parse is named at the top until it is fixed.
+
+## Live view and questions
+
+A run that goes through the project's OpenCode server (`agents.opencode.live`) can be watched and typed to as it works. Its card has **Open live view**, which opens that run in a new tab, and **Open in the OpenCode app**. Other runs look as before, and every run keeps the board's own view.
+
+The web address signs you in, so the board asks for it when you press, and keeps it nowhere. A read-only board does not offer it. From another device (`--allow-host`), set `agents.opencode.url` to the address your private network or proxy gives that server; without it, the board says so instead of opening an address only its own computer can reach. The app has to be connected to that server once first: with the address set, `factory live` prints a link for it.
+
+When such a run asks a question, **Today** shows it first under what needs you, with its choices and a box for your own words; the run's and the ticket's screens show it too. The run goes on with your answer. When nobody answers within `agents.opencode.questionMinutes`, it stops, and the question waits on the ticket like any other. When it was settled elsewhere meanwhile, nothing is sent and the board says so.
+
+`factory live` says whether that server is up and where. A live run starts it, and it stays up when the board or a run ends; `factory live --stop` stops it. It listens on this computer only. To reach it from a phone, serve its port on your private network, never on the public internet: whoever is signed in there can run commands as you.
 
 ## Designs
 
@@ -51,6 +61,7 @@ Files are read from the ticket's worktree or branch when it has one, else from t
 | Release what is merged | `factory release` |
 | Run the checks, one check, or those on main | `factory gate`, `verify`, `verify-main` |
 | Repair the setup | `factory doctor --fix` |
+| Answer a run that is waiting | the live view |
 | Send a test notice | `factory notify` |
 | Change a setting | editing `factory.config.json` |
 | Restart the board | Ctrl-C, then `factory ui` again |
@@ -146,7 +157,17 @@ With `--allow-host`:
 
 ## Notices
 
-While `factory ui` runs, it can tell you when an agent runs out of usage and when it can work again. It asks the agents' own CLIs every five minutes, without a model request, and again just after a known reset. It is off until you set one of these up:
+While `factory ui` runs, it can tell you what happens. Which things, is `notify.on` in `factory.config.json`, a list:
+
+| Kind | You hear when |
+|---|---|
+| `limit` | an agent runs out of usage, and when it can work again |
+| `question` | a run or a ticket asks you something, or a plan waits to be approved |
+| `review` | a ticket is ready for your review or to be merged |
+| `checks` | a run stopped because the checks failed |
+| `stopped` | a run stopped for another reason |
+
+Left out, it is `["limit"]`. For the limits it asks the agents' own CLIs every five minutes, without a model request, and again just after a known reset. For the rest it looks at the project every 20 seconds, so it hears of runs started anywhere in it, as long as the board is up. Each is told once, also across restarts, and what was already waiting when you turned notices on is not sent. A notice has the ticket's id and title, never the question, an answer or an address. Nothing is sent until you set one of these up:
 
 **[ntfy](https://ntfy.sh)**, in the environment of `factory ui`:
 
@@ -162,7 +183,7 @@ Anyone who knows a topic on a public server can read it, so make up a long rando
 "notify": { "run": ["./scripts/notify.sh"] }
 ```
 
-It runs in the project folder with `FACTORY_EVENT` (`limit-reached`, `limit-reset` or `test`), `FACTORY_EVENT_TITLE`, `FACTORY_EVENT_MESSAGE`, `FACTORY_EVENT_AGENT` and `FACTORY_EVENT_RESETS_AT` (epoch seconds, empty when unknown), and has 15 seconds.
+It runs in the project folder with `FACTORY_EVENT` (`limit-reached`, `limit-reset`, `question`, `review`, `checks-failed`, `run-stopped` or `test`), `FACTORY_EVENT_TITLE`, `FACTORY_EVENT_MESSAGE`, `FACTORY_EVENT_AGENT` and `FACTORY_EVENT_RESETS_AT` (epoch seconds, empty when unknown), and has 15 seconds.
 
 `factory notify` sends a test both ways. "Out" means at `agents.limits.stopAt` (95% by default), where runs stop starting. A limit for some models only, such as weekly Opus, is told apart. Each limit is told once, also across restarts; a notice that could not be sent is tried again at the next look.
 

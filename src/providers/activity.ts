@@ -148,5 +148,14 @@ export function claudeTool(activity: Activity, name: string, input: Record<strin
   else activity.other(`Using ${name}${text(input.description) ? `: ${brief(text(input.description), 80)}` : ''}`);
 }
 
+/** A tool call as OpenCode names it; `files` are those it says it wrote. */
+export function opencodeTool(activity: Activity, name: string, input: Record<string, unknown>, id?: string, files: string[] = []): void {
+  const path = text(input.path);
+  if (name === 'shell' && text(input.command)) activity.shell(text(input.command), id);
+  else if (name === 'read' && path) activity.read(path);
+  else if (['edit', 'write', 'patch'].includes(name) && (files.length || path)) activity.change(...files.length ? files : [path]);
+  else claudeTool(activity, { grep: 'Grep', glob: 'Glob', websearch: 'WebSearch', webfetch: 'WebFetch' }[name] ?? name, input);
+}
+
 /** The text of a tool's result, which is a string or a list of blocks. */
 export const resultText = (content: unknown): string => (Array.isArray(content) ? content.map((block) => text((block as { text?: unknown } | null)?.text)).join('\n') : text(content));

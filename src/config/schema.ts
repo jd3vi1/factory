@@ -17,6 +17,8 @@ const port = z.number().int().min(1).max(65535);
 const minutes = z.number().int().positive();
 /** Model aliases added to an agent's own, or pointed elsewhere. */
 const aliases = z.record(key, line);
+export const AGENTS = ['codex', 'claude', 'agy', 'opencode'] as const;
+const route = z.enum(['direct', 'opencode']).default('direct');
 /** An argument array: the executable first. */
 const command = z.tuple([text], z.string());
 const status = z.strictObject({ id: key, label: line });
@@ -96,10 +98,12 @@ export const configSchema = z.strictObject({
   }).optional(),
   designs: z.strictObject({ folder: path, command: line }).optional(),
   agents: z.strictObject({
-    default: z.enum(['codex', 'claude', 'agy']).default('claude'),
+    default: z.enum(AGENTS).default('claude'),
+    /** How each agent runs: by its own CLI, or through OpenCode. */
+    through: z.strictObject({ claude: route, codex: route, agy: route }).prefault({}),
     codexClientName: text.default('factory_runner'),
     /** Alias to model id, by agent: adds to the built-in aliases or replaces them. */
-    models: z.strictObject({ claude: aliases.optional(), codex: aliases.optional(), agy: aliases.optional() }).optional(),
+    models: z.strictObject({ claude: aliases.optional(), codex: aliases.optional(), agy: aliases.optional(), opencode: aliases.optional() }).optional(),
     /** Claude Code's built-in tools for a ticket run. An empty list keeps every default tool, skill and MCP server. */
     claudeTools: z.array(key).optional(),
     /** Stop an agent CLI that runs longer than this. */
@@ -111,6 +115,18 @@ export const configSchema = z.strictObject({
       /** Compact the conversation at this many tokens. */
       autoCompactTokens: z.number().int().min(100_000).optional(),
     }).optional(),
+    opencode: z.strictObject({
+      /** Run through one OpenCode server for the project, which its web page and phone app can open. */
+      live: z.boolean().default(false),
+      /** The port of that server. */
+      port: port.default(4799),
+      /** Where a browser reaches that server when it is not on this computer, such as an address on a private network. */
+      url: z.url({ protocol: /^https?$/ }).optional(),
+      /** How long a question to a person holds a live run. */
+      questionMinutes: minutes.default(30),
+      /** Stop a run when OpenCode would wait longer than this before trying the model again. */
+      maxRetryWaitMinutes: minutes.default(5),
+    }).prefault({}),
     limits: z.strictObject({
       /** Do not start an agent once a usage window is this full. Above 100, never hold back. */
       stopAt: z.number().positive().default(95),
@@ -118,7 +134,7 @@ export const configSchema = z.strictObject({
       /** Wait for a limit to reset instead of stopping. */
       wait: z.boolean().default(false),
       /** Agents that take over, in this order, when a run in a worktree of its own (`--parallel`, the board) meets a limit. */
-      handoff: z.array(z.enum(['codex', 'claude', 'agy'])).default([]),
+      handoff: z.array(z.enum(AGENTS)).default([]),
     }).prefault({}),
   }).prefault({}),
   runner: z.strictObject({
@@ -150,8 +166,11 @@ export const configSchema = z.strictObject({
   }).optional(),
   /** Slow checks run on main after a release, apart from the gate. */
   afterRelease: z.array(z.strictObject({ name: key, run: command })).default([]),
-  /** Told when an agent runs out of usage and when it can work again. The ntfy address is in the environment instead. */
-  notify: z.strictObject({ run: command.optional() }).prefault({}),
+  /** What `factory ui` tells you about, and by which command. The ntfy address is in the environment instead. */
+  notify: z.strictObject({
+    on: z.array(z.enum(['limit', 'review', 'checks', 'question', 'stopped'])).default(['limit']),
+    run: command.optional(),
+  }).prefault({}),
   /** Paragraphs that open every agent prompt. Left out, the runner uses its own generic ones. */
   prompt: z.strictObject({ rules: z.array(text).optional() }).prefault({}),
 }).superRefine((config, ctx) => {

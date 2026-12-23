@@ -20,7 +20,7 @@ export type Context = {
 };
 
 export function createContext(root: string, config: Config, env: NodeJS.ProcessEnv = process.env): Context {
-  return { root, config, git: gitIn(root), gitRaw: gitRawIn(root), commands: config.commands, log: (line) => console.log(humanTimes(line, env)), providers: createProviders(env, config.agents.models), env };
+  return { root, config, git: gitIn(root), gitRaw: gitRawIn(root), commands: config.commands, log: (line) => console.log(humanTimes(line, env)), providers: createProviders(env, config.agents.models, config.agents.through), env };
 }
 
 export function openProject(cwd: string, env: NodeJS.ProcessEnv = process.env): Context {

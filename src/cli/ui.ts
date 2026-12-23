@@ -51,7 +51,7 @@ export async function uiCommand(ctx: Context, { port, open, 'read-only': readOnl
   for (const signal of signals) process[restarted ? 'on' : 'once'](signal, stop);
   ctx.log(`Board at ${ui.url} \n${readOnly ? 'Read-only.' : 'The address holds a key that lets the page change tickets and start runs, so keep it to yourself.'}${allowHost ? '' : ' This computer only.'} Ctrl-C stops it.`);
   if (allowHost) ctx.log(`Point your HTTPS proxy for ${allowHost} at http://127.0.0.1:${ui.port}. ${readOnly ? 'The address holds a key that is needed to look. ' : ''}The key stays the same after a restart; for a new one, delete ${keyFile(ctx, readOnly)} and start again.`);
-  if (notifies(ctx)) ctx.log(`Notices are on: you hear when an agent runs out of usage and when it can work again. Try it with ${ctx.commands.tickets} notify`);
+  if (notifies(ctx)) ctx.log(`Notices are on (notify.on): ${ctx.config.notify.on.join(', ') || 'none'}. Try it with ${ctx.commands.tickets} notify`);
   if (open && openFiles([ui.url]).length) ctx.log(`Couldn't open a browser. Open ${ui.url} yourself.`);
   await stopped;
   for (const signal of signals) process.off(signal, stop);

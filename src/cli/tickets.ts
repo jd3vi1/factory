@@ -1,5 +1,6 @@
 /** The ticket commands: list, next, show, new, note, move, recommend, usage, review, approve, changes, handoff. */
 import type { Context } from '../context.ts';
+import { splitSpec } from '../providers/index.ts';
 import { pendingReleases } from '../runner/select.ts';
 import { performHandoff, parseHandoff, recordHandoff } from '../runner/handoff.ts';
 import { painter, useColor } from '../style.ts';
@@ -113,8 +114,8 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
     console.log(p.ok(`${p.bold(t.id)}: ticked ${count} owner-approval ${count === 1 ? 'criterion' : 'criteria'}.`) + `\n  Resume with: ${p.command(`${ctx.commands.run} --once`)}`);
   } else if (command === 'recommend' && args.length >= 3) {
     const t = readTicket(ctx, args[0]);
-    const [agent, model, effort, extra] = args[1]!.split('/');
-    if (!agent || !model || extra !== undefined) throw new Error('Give the agent and model as <agent>/<model>[/<effort>], e.g. claude/opus/high.');
+    const { agent, model, effort } = splitSpec(args[1]!) ?? {};
+    if (!agent || !model) throw new Error('Give the agent and model as <agent>/<model>[/<effort>], e.g. claude/opus/high. For OpenCode: opencode/<model>[#<effort>].');
     const updated = recommend(ctx, t, { agent, model, ...(effort && { effort }), why: args.slice(2).join(' ') });
     console.log(p.ok(`${p.bold(t.id)}: ${formatRecommended(updated.recommended)}`));
   } else if (command === 'handoff' && args.length >= 2) {

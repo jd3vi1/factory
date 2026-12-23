@@ -96,7 +96,7 @@ function doctorDeps(env: NodeJS.ProcessEnv): DoctorDeps<Config, Ticket> {
       if (!Object.hasOwn(providers, id)) return undefined;
       // The stub is a script Node runs; the others are found the way a run finds them.
       const bin = id === 'stub' ? process.execPath : id;
-      return { bin: resolveCommand(bin, env) ?? bin };
+      return { bin: resolveCommand(bin, env) ?? bin, ...id === 'opencode' && { models: Object.values(providers.opencode!.models).map((model) => model.id) } };
     },
   };
 }

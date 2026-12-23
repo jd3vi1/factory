@@ -6,17 +6,18 @@
  */
 import type { Context } from '../context.ts';
 import { mainRef, readTicketBranches, type TicketBranch } from '../git/branches.ts';
-import { getProvider, modelProblem, resolveEffort, type Providers } from '../providers/index.ts';
+import { getProvider, isInstalled, modelProblem, resolveEffort, splitSpec, type Providers } from '../providers/index.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { builderRuns } from '../usage/usage.ts';
 import { addNote } from '../tickets/store.ts';
 
 export type Handoff = { provider: string; model?: string; effort?: string };
 
-/** `claude`, `claude/opus` or `claude/opus/high`. */
+/** `claude`, `claude/opus`, `claude/opus/high` or `opencode/<model>#<effort>`. */
 export function parseHandoff(providers: Providers, spec: string): Handoff {
-  const [provider, model, effort, extra] = spec.split('/');
-  if (!provider || extra !== undefined) throw new Error('--handoff takes <agent>[/<model>[/<effort>]], e.g. claude or claude/opus/high.');
+  const parts = splitSpec(spec);
+  if (!parts) throw new Error('--handoff takes <agent>[/<model>[/<effort>]], e.g. claude or claude/opus/high. For OpenCode: opencode/<model>[#<effort>].');
+  const { agent: provider, model, effort } = parts;
   const resolved = getProvider(providers, provider);
   const problem = model ? modelProblem(providers, resolved, model) : undefined;
   if (problem) throw new Error(`${problem}.`);
@@ -85,6 +86,7 @@ export function takeoverPrompt(ctx: Context, ticket: Ticket, from: string, branc
 /** A hint for a failed run that looks like a limit: the commands that continue with another agent. */
 export function limitHint(ctx: Context, failure: string | undefined, current: string): string {
   if (!failure || !/usage limit|rate limit|quota|out of credits|credits/i.test(failure)) return '';
-  const others = Object.keys(ctx.providers).filter((id) => id !== current);
+  // OpenCode is an extra: not offered where it is not installed.
+  const others = Object.keys(ctx.providers).filter((id) => id !== current && (id !== 'opencode' || isInstalled(ctx.providers[id]!, ctx.env)));
   return others.length ? ` Out of limits? Continue on this branch with another agent: ${others.map((id) => `${ctx.commands.run} --handoff ${id}`).join(' or ')}.` : '';
 }

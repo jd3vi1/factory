@@ -28,6 +28,26 @@ export type RunStats = {
   tools?: Record<string, number>;
 };
 
+/** A question the agent asked while it runs; the run waits for the answer. */
+export type LiveQuestion = { id: string; text: string; options: { value: string; label: string; description?: string }[]; askedAt: string };
+
+/** Running through the project's OpenCode server (`src/live/`), so that the run can be watched, steered and answered. */
+export type LiveRequest = {
+  /** Git's common folder, where the server's address and password are kept. */
+  gitDir: string;
+  /** The project's own root, which the server is started from, whatever worktree the run is in. */
+  root: string;
+  port?: number;
+  ticket: string;
+  title: string;
+  /** How long a question waits for a person before the agent is told to stop and ask on the ticket. */
+  questionMs: number;
+  /** The session exists and can be opened from now on. */
+  onSession?: (session: string) => void;
+  /** A question was asked, or with null, settled. */
+  onQuestion?: (question: LiveQuestion | null) => void;
+};
+
 export type RunRequest = {
   cwd: string;
   prompt: string;
@@ -56,6 +76,10 @@ export type RunRequest = {
   claudeOptions?: { promptCacheTtl?: '5m' | '1h'; autoCompactTokens?: number };
   /** The name the Codex adapter gives Codex's app server. */
   codexClientName?: string;
+  /** `agents.opencode`, for a run through OpenCode. */
+  opencode?: { maxRetryWaitMs: number };
+  /** Set when `agents.opencode.live` is on; only a provider with a `route` reads it. */
+  live?: LiveRequest;
 };
 
 export type RunOutput = {
@@ -118,6 +142,8 @@ export interface Provider {
   defaultModel: string;
   defaultEffort: string;
   efforts: readonly string[];
+  /** How it runs when not by its own CLI. A session is resumed only on the route it was started on. */
+  route?: 'opencode';
   /** Whether a session can be continued with `RunRequest.resume`. */
   resumes?: boolean;
   run(request: RunRequest): Promise<RunOutput>;
