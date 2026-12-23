@@ -13,6 +13,7 @@ The port is 4747, or a free one when that is taken. With `--port`, a taken port 
 
 - **Needs you:** questions, approvals, finished branches to merge and drafts to read.
 - **Runs:** what is running in this checkout and its worktrees, what died, and what was started from the page.
+- **Agents:** for each installed agent, how full its usage windows are, when they reset, and whether it is ready, filling up (`agents.limits.warnAt`), nearly out (`stopAt`) or out. This is asked of the agents' own CLIs, without a model request, at most every five minutes or on Refresh. When a CLI does not answer, its last run's reading is shown and dated.
 - **The board:** a column per status. Finished ones open on request. A ticket being run sits in the in-progress column with its phase.
 - **A ticket:** what, criteria, dependencies, attempts and cost, notes, and the files its branch changes against main with their diffs. Only committed changes are listed.
 
@@ -34,4 +35,4 @@ A run works in a worktree, so your checkout is not switched; ticket edits on mai
 
 ## Who can use it
 
-It listens on `127.0.0.1` only, refuses any other host name and loads nothing from the network. The address it prints ends in a key, new each time, that is needed to change anything: a run starts an agent with a shell, and other sites and other users of the computer must not be able to do that. Opened without the key, the page only shows the board, so anyone with an account on the computer can read it while it runs. Do not share the full address.
+It listens on `127.0.0.1` only, refuses any other host name and loads nothing from the network itself (the agents' CLIs ask their own services for the limits). The address it prints ends in a key, new each time, that is needed to change anything: a run starts an agent with a shell, and other sites and other users of the computer must not be able to do that. Opened without the key, the page only shows the board, so anyone with an account on the computer can read it while it runs. Do not share the full address.

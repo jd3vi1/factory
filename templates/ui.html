@@ -41,6 +41,15 @@ pre { font: 13px/1.55 ui-monospace, monospace; background: var(--sunk); border-r
 .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .row { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; display: grid; gap: 8px; }
 .text { white-space: pre-wrap; }
+.agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.agents .row { margin: 0; align-content: start; }
+.meter { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; }
+.meter .small { grid-column: 1 / -1; }
+.agents-head { margin-bottom: 10px; }
+.agents-head h2 { margin: 0; }
+.meter progress { grid-column: 1 / -1; width: 100%; height: 8px; accent-color: var(--accent); }
+.meter progress.warn { accent-color: var(--warn); }
+.meter progress.bad { accent-color: var(--bad); }
 #board { display: flex; gap: 16px; align-items: flex-start; overflow-x: auto; padding-bottom: 8px; }
 .column { flex: 1 0 250px; min-width: 0; background: var(--sunk); border: 1px solid transparent; border-radius: 8px; padding: 12px; }
 .column h2 { font-size: 15px; margin: 0; }
@@ -93,6 +102,7 @@ label > * { font-weight: 400; }
   <p id="summary" class="dim banner" hidden></p>
   <section id="needs" aria-label="Needs you" hidden></section>
   <section id="runs" aria-label="Runs" hidden></section>
+  <section id="agents" aria-label="Agents" hidden></section>
   <p id="empty" class="banner" hidden></p>
   <section id="board" aria-label="Board"></section>
 </main>
@@ -107,7 +117,7 @@ const drawn = {};
 const expanded = new Set();
 /** What was typed into parts that are redrawn, by the field's key. */
 const typed = {};
-let state, updatedAt, timer, opened, changes, toastTimer, busy = false;
+let state, updatedAt, timer, opened, changes, toastTimer, agents, agentsAt = 0, busy = false;
 const diffs = new Map();
 
 // The key comes after the # of the printed address. Keep it for reloads of this tab, and out of the address bar.
@@ -292,11 +302,13 @@ function ending() {
 function runForm(t) {
   if (state.problem) return ask({ title: 'Runs are not set up yet', note: words(state.problem), label: 'Close', submit: () => {} });
   const ready = state.tickets.filter((one) => one.can.includes('run'));
+  const low = (agents || []).filter((a) => ['out', 'nearly out'].includes(a.state) && (!t || (t.agent || '').split(' ')[0] === a.id));
   ask({
     title: t ? 'Run ' + t.id : 'Run the queue', label: t ? 'Run' : 'Run the queue',
     note: el('div', null,
       t ? el('p', null, t.title + (t.agent ? ', with ' + t.agent : '') + '.')
         : el('p', null, 'Works through what is in progress, then ready, then the backlog: ' + count(ready.length, 'ticket') + ' now. Drafts and tickets waiting for you are left alone.'),
+      low.map((a) => el('p', { className: 'bad' }, a.name + (a.state === 'out' ? ' is out of usage.' : ' is nearly out of usage.') + ' The run may stop before it finishes.')),
       el('p', { className: state.git.mode === 'merge' ? 'warn' : 'dim' }, ending()),
       el('p', { className: 'dim' }, 'This uses your agent’s allowance. Your checkout stays as it is, except that ticket edits are committed first.')),
     fields: [[...(t ? [] : [{ name: 'parallel', title: 'At the same time', type: 'number', min: 1, max: 8, value: 2, required: true }]),
@@ -390,6 +402,45 @@ function runs() {
         run.state !== 'dead' && el('span', { className: 'dim small' }, 'last output ', el('span', { since: run.lastOutputAt }), ' ago'),
         job && joined.has(job.id) && controls(job), run.state === 'dead' && t && runButton(t, 'runs')));
   }));
+}
+
+const agentTone = { ready: ['good', 'Ready'], filling: ['warn', 'Filling up'], 'nearly out': ['bad', 'Nearly out'], out: ['bad', 'Out of usage'], unknown: ['dim', 'Limits not reported'], missing: ['dim', 'Not installed'] };
+function until(seconds) {
+  const minutes = Math.max(1, Math.round((seconds * 1000 - Date.now()) / 60000));
+  const left = minutes < 60 ? minutes + 'm' : minutes < 1440 ? Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm' : Math.floor(minutes / 1440) + 'd ' + Math.floor(minutes % 1440 / 60) + 'h';
+  const time = new Date(seconds * 1000).toLocaleString(undefined, { ...(minutes >= 720 && { weekday: 'short' }), hour: 'numeric', minute: '2-digit' });
+  return 'resets in ' + left + ' (' + time + ')';
+}
+const windowTitle = (name) => name === 'limit' ? 'Usage limit' : name.replace(/^5h/, '5 hours').replace(/^weekly/, 'Week');
+function meter(agent, w) {
+  const tone = w.usedPercent >= state.limits.stopAt ? 'bad' : w.usedPercent >= state.limits.warnAt ? 'warn' : '';
+  const title = windowTitle(w.name);
+  return el('div', { className: 'meter' }, el('span', null, title), el('strong', { className: tone }, Math.round(w.usedPercent) + '% used'),
+    el('progress', { max: 100, value: Math.min(100, w.usedPercent), className: tone, aria: agent.name + ', ' + title + ' used' }),
+    w.resetsAt && el('span', { className: 'dim small' }, until(w.resetsAt)));
+}
+function agentList() {
+  const shown = agents.filter((a) => a.state !== 'missing'), missing = agents.filter((a) => a.state === 'missing');
+  $('agents').hidden = false;
+  $('agents').replaceChildren(
+    el('div', { className: 'bar agents-head' }, el('h2', null, 'Agents'), button('Refresh', () => { toast('Asking the agents.'); loadAgents(true); }, { key: 'agents-refresh', aria: 'Refresh usage limits' })),
+    el('div', { className: 'agents' }, shown.map((a) => {
+      const running = state.runs.filter((run) => run.state === 'running' && run.provider === a.id).map((run) => run.ticket);
+      const [tone, label] = agentTone[a.state];
+      return el('div', { className: 'row' },
+        bar(el('strong', null, a.name), el('span', { className: tone }, label), running.length > 0 && el('span', { className: 'small' }, 'running ' + running.join(', '))),
+        a.windows.map((w) => meter(a, w)),
+        a.state === 'unknown' && el('p', { className: 'dim small' }, 'It gave no limits. It may be signed out, or billed by use.'),
+        a.from === 'run' && el('p', { className: 'dim small' }, 'From its last run, ', el('span', { since: a.capturedAt }), ' ago. It did not answer now.'));
+    })),
+    missing.length > 0 && el('p', { className: 'dim small' }, 'Not installed: ' + missing.map((a) => a.name).join(', ')) || '');
+}
+async function loadAgents(fresh) {
+  agentsAt = Date.now();
+  try {
+    const response = await fetch('/api/agents' + (fresh ? '?fresh' : ''));
+    if (response.ok) { agents = await response.json(); update(); }
+  } catch { /* The notice says the server is gone. */ }
 }
 
 function card(t) {
@@ -526,6 +577,7 @@ function update() {
   draw('project', [state.project, state.totals, state.unattended], header);
   draw('needs', state.tickets.map((t) => [t.id, t.status, t.title, t.draft, t.needs, t.can, t.plan, t.review]), needs);
   draw('runs', [state.runs, state.jobs, state.tickets.map((t) => [t.id, t.title, t.can])], runs);
+  if (agents) draw('agents', [agents, state.runs.map((run) => [run.ticket, run.state, run.provider]), Math.floor(Date.now() / 60000)], agentList);
   draw('board', [state.statuses, state.tickets, $('filter').value], board);
   if (opened) draw('panel', [ticket(opened), changes, [...diffs]], panel);
 }
@@ -552,6 +604,7 @@ async function poll() {
   } catch {
     notice('The server stopped answering. Start it again with ' + (state ? state.commands.ui : 'the ui command') + ', then open the new address it prints.');
   }
+  if (Date.now() - agentsAt > 300000) loadAgents();
   clearTimeout(timer);
   timer = setTimeout(poll, 3000);
 }

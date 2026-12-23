@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { readAgyUsage } from './account.ts';
 import { cliVersion, runJsonLines } from './process.ts';
 import { OUT_OF_USAGE, parseData, parseResult, type Provider, type RunOutput } from './types.ts';
 
@@ -36,6 +37,7 @@ export const agy: Provider = {
   defaultModel: 'helium',
   defaultEffort: 'medium',
   efforts: ['low', 'medium', 'high', 'xhigh'],
+  readUsage: ({ env }) => readAgyUsage(env),
   async run({ cwd, prompt, model, effort, schemaPath, tracePath, timeoutMs, idleMs, env, onHeartbeat }) {
     let commands = 0;
     let tokens: RunOutput['tokens'] = null;

@@ -61,7 +61,8 @@ export function rememberLimits(ctx: Context, provider: string, { limits, limit }
   writeFileSync(file(ctx, provider), JSON.stringify({ capturedAt: new Date(now).toISOString(), windows }));
 }
 
-function recorded(ctx: Context, provider: string): LimitSnapshot | undefined {
+/** The newest reading an earlier run left. */
+export function recordedLimits(ctx: Context, provider: string): LimitSnapshot | undefined {
   const found: LimitSnapshot[] = [];
   try {
     found.push(JSON.parse(readFileSync(file(ctx, provider), 'utf8')) as LimitSnapshot);
@@ -79,7 +80,7 @@ function recorded(ctx: Context, provider: string): LimitSnapshot | undefined {
 export async function heldBy(ctx: Context, provider: Provider, model: ModelSpec, now = Date.now()): Promise<Held | undefined> {
   const { stopAt, warnAt } = ctx.config.agents.limits;
   const live = await provider.readLimits?.({ cwd: ctx.root, env: ctx.env, codexClientName: ctx.config.agents.codexClientName });
-  const snapshot = live ?? recorded(ctx, provider.id);
+  const snapshot = live ?? recordedLimits(ctx, provider.id);
   if (!snapshot) return undefined;
   const windows = open(snapshot, model, Boolean(live), now);
   const describe = ({ name, usedPercent, resetsAt }: LimitWindow) =>
