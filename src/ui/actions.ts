@@ -10,13 +10,13 @@ import { unavailable } from '../runner/preflight.ts';
 import { acceptTicket } from '../tickets/accept.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { answerTicket } from '../tickets/human.ts';
-import { isClosed, waitsOn } from '../tickets/queue.ts';
+import { isClosed, missingDesigns, waitsOn } from '../tickets/queue.ts';
 import { writeRecord } from '../tickets/records.ts';
 import { approveTicket, requestChanges, waitingOnOwner } from '../tickets/review.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { createTicket, moveTicket, readTicket, recommend, today, updateTicket } from '../tickets/store.ts';
 import { ticketWorktrees } from '../unattended/records.ts';
-import type { Jobs } from './jobs.ts';
+import type { Jobs, RunRequest } from './jobs.ts';
 
 export type Allowed = 'answer' | 'accept' | 'approve' | 'changes' | 'note' | 'move' | 'recommend' | 'edit' | 'run';
 
@@ -46,7 +46,7 @@ export function allowed(ctx: Context, ticket: Ticket, tickets: Ticket[], { live,
   if (owner) can.push('approve', 'changes');
   // Once there is work on a branch, a run holds the ticket to the criteria and agent it started with.
   if (!hasBranch(ctx, ticket.id)) can.push('edit', 'recommend');
-  if (!waiting && !owner && !ticket.draft && !waitsOn(ctx, ticket, tickets).length) can.push('run');
+  if (!waiting && !owner && !ticket.draft && !waitsOn(ctx, ticket, tickets).length && !missingDesigns(ctx, ticket).length) can.push('run');
   return can;
 }
 
@@ -76,7 +76,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('recommend'), id, agent: line, model: line, effort: line.optional(), why: line }),
   z.strictObject({ action: z.literal('create'), ...fields, ready: z.boolean() }),
   z.strictObject({ action: z.literal('edit'), id, version: line, ...fields }),
-  z.strictObject({ action: z.literal('run'), ids: z.array(id).max(50), parallel: z.number().int().min(1).max(32), budget: z.number().positive().optional() }),
+  z.strictObject({ action: z.literal('run'), ids: z.array(id).max(50), parallel: z.number().int().min(1).max(32), budget: z.number().positive().optional(), epic: line.optional() }),
   z.strictObject({ action: z.literal('stop'), job: z.number().int() }),
   z.strictObject({ action: z.literal('dismiss'), job: z.number().int() }),
 ]);
@@ -108,7 +108,7 @@ function move(ctx: Context, ticket: Ticket, current: Ticket, status: string, pen
 
 export type Board = { tickets: Ticket[]; standing: (ticketId: string) => Standing };
 
-function start(ctx: Context, jobs: Jobs, { ids, parallel, budget }: { ids: string[]; parallel: number; budget?: number }): string {
+function start(ctx: Context, jobs: Jobs, { ids, parallel, budget, epic }: RunRequest): string {
   const problems = unavailable(ctx);
   if (problems.length) throw new Refused(problems.join('\n'));
   try {
@@ -117,8 +117,8 @@ function start(ctx: Context, jobs: Jobs, { ids, parallel, budget }: { ids: strin
     throw new Refused(`There is no ${ctx.config.git.main} branch. Commit on it first.`);
   }
   if (!ids.length && jobs.list(ctx).some((job) => !job.ids.length && (job.state === 'running' || job.state === 'stopping'))) throw new Refused('The queue is already running.');
-  jobs.start(ctx, { ids, parallel, budget });
-  return ids.length ? `Started ${ids.join(', ')}.` : 'Started the queue.';
+  jobs.start(ctx, { ids, parallel, budget, epic });
+  return ids.length ? `Started ${ids.join(', ')}.` : epic ? `Started the queue for ${epic}.` : 'Started the queue.';
 }
 
 /** Does it, and returns what to tell the person. `board` is read just before, so the check is of the present. */

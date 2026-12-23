@@ -7,12 +7,13 @@ import { unavailable } from '../runner/preflight.ts';
 import { pendingReleases } from '../runner/select.ts';
 import { statusData } from '../runner-status/status.ts';
 import { reviewItems, waitingOnOwner } from '../tickets/review.ts';
-import { isClosed, waitsOn } from '../tickets/queue.ts';
+import { isClosed, missingDesigns, waitsOn } from '../tickets/queue.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { loadTickets } from '../tickets/store.ts';
 import { latestSummary } from '../unattended/summary.ts';
 import { latestTickets } from '../unattended/records.ts';
 import { ticketWarnings } from '../tickets/quality.ts';
+import { hasDesigns } from './files.ts';
 import { allowed, fingerprint, type Board } from './actions.ts';
 import { withoutRoot, type JobView } from './jobs.ts';
 import { builderRuns, formatCosts, formatSeconds, formatTokens, summarizeAgentUsage, type AgentAttempt } from '../usage/usage.ts';
@@ -104,6 +105,7 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
   // Times are sent as instants, so an unchanged project gives an unchanged answer.
   const runs = working.map(({ ticket, provider, model, phase, state, branch, startedAt, lastOutputAt }) => ({ ticket, provider, model, phase, state, branch, startedAt, lastOutputAt }));
   const { mode, main, push } = ctx.config.git;
+  const asking = new Set(tickets.filter((ticket) => !isClosed(ctx, ticket) && needs(ctx, ticket, pending.get(ticket.id))).map(({ id }) => id));
   return {
     project: ctx.config.project.name ?? basename(ctx.root),
     readOnly,
@@ -143,6 +145,8 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
         fingerprint: mains.get(id) ?? null,
         plan: ticket.plan && !ticket.plan.approved ? ticket.plan.text : null,
         review: reviewItems(ticket).map(({ path, what }) => ({ path: withoutRoot(ctx, path), what })),
+        designs: hasDesigns(ctx, ticket),
+        missingDesigns: closed ? [] : missingDesigns(ctx, ticket),
         warnings: closed || pending.has(id) ? [] : ticketWarnings(ticket),
         source: ticket.source?.url ?? null,
         notes: (ticket.notes ?? []).slice(-5),
@@ -154,7 +158,8 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
       };
     }),
     runs,
-    jobs,
+    // A run that stops for an approval exits as a failure, but nothing failed when every ticket of it waits for a person.
+    jobs: jobs.map((job) => (job.state === 'failed' && job.ids.length && job.ids.every((id) => asking.has(id)) ? { ...job, state: 'needs you' as const } : job)),
     totals: spend(tickets.flatMap((ticket) => ticket.agentUsage ?? [])),
     unattended: headline(ctx),
   };

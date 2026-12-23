@@ -10,9 +10,11 @@ import type { Context } from '../context.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
 import { CLI_PATH } from '../runner/reload.ts';
 
-type Job = { id: number; ids: string[]; command: string; startedAt: string; log: string; child: ChildProcess; stopping: boolean; exitCode?: number | null; error?: string };
-export type JobView = { id: number; ids: string[]; command: string; startedAt: string; state: 'running' | 'stopping' | 'finished' | 'needs you' | 'budget reached' | 'stopped' | 'failed'; last: string | null };
-export type RunRequest = { ids: string[]; parallel: number; budget?: number };
+type Job = { id: number; ids: string[]; epic?: string; command: string; startedAt: string; log: string; child: ChildProcess; stopping: boolean; exitCode?: number | null; error?: string };
+export type JobView = { id: number; ids: string[]; epic?: string; command: string; startedAt: string; state: 'running' | 'stopping' | 'finished' | 'needs you' | 'budget reached' | 'stopped' | 'failed'; last: string | null };
+export type RunRequest = { ids: string[]; parallel: number; budget?: number;
+  /** For the queue: only epics whose name contains this, as `--epic` matches them. */
+  epic?: string };
 
 const KEEP_FINISHED = 20;
 
@@ -29,8 +31,8 @@ export class Jobs {
   private jobs: Job[] = [];
   private next = 1;
 
-  start(ctx: Context, { ids, parallel, budget }: RunRequest): JobView {
-    const args = ['run', ...ids, '--parallel', String(parallel), ...budget === undefined ? [] : ['--budget', String(budget)]];
+  start(ctx: Context, { ids, parallel, budget, epic }: RunRequest): JobView {
+    const args = ['run', ...ids, ...epic === undefined ? [] : [`--epic=${epic}`], '--parallel', String(parallel), ...budget === undefined ? [] : ['--budget', String(budget)]];
     const runs = join(ctx.root, ctx.config.paths.runs);
     ensureIgnored(ctx, runs);
     mkdirSync(join(runs, 'ui'), { recursive: true });
@@ -46,7 +48,7 @@ export class Jobs {
     });
     closeSync(fd);
     child.unref();
-    const job: Job = { id, ids, command: [ctx.commands.run, ...args.slice(1)].join(' '), startedAt, log, child, stopping: false };
+    const job: Job = { id, ids, epic, command: [ctx.commands.run, ...args.slice(1).map((arg) => (/\s/.test(arg) ? JSON.stringify(arg) : arg))].join(' '), startedAt, log, child, stopping: false };
     child.once('error', (error) => { job.error = error.message; job.exitCode = 1; });
     child.once('exit', (code) => { job.exitCode = code; });
     this.jobs.push(job);
@@ -86,12 +88,12 @@ export class Jobs {
   }
 
   private view(ctx: Context, job: Job): JobView {
-    const { id, ids, command, startedAt } = job;
+    const { id, ids, epic, command, startedAt } = job;
     const now = state(job);
     // While it works, each run's phase says more than its last line.
     const quiet = now === 'running' || now === 'stopping' || now === 'finished';
     // Not the runner's closing pointer to a summary that is not on the page.
     const last = quiet ? null : this.output(ctx, id)!.trim().split('\n').findLast((line) => line.trim() && !line.includes('summary above')) ?? null;
-    return { id, ids, command, startedAt, state: now, last };
+    return { id, ids, epic, command, startedAt, state: now, last };
   }
 }

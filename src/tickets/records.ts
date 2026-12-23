@@ -35,6 +35,8 @@ function branchRecord(ctx: Context, ticket: Ticket): { name: string; copy: Ticke
 /** A status a run or a person gave the ticket on its branch, which main's copy does not have. */
 const statusFromBranch = (ctx: Context, copy: Ticket) => {
   const { status } = vocabulary(ctx.config);
+  // Finished there is not finished here: it still has to be merged, and what depends on it waits for that.
+  if (isClosed(ctx, copy)) return false;
   return copy.status === status.needsHuman || copy.answer !== undefined || (copy.plan?.approved && copy.status === status.ready);
 };
 

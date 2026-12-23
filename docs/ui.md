@@ -5,6 +5,7 @@ factory ui              # prints the address; Ctrl-C stops it
 factory ui --open       # and opens it
 factory ui --port 5050
 factory ui --read-only  # look, change nothing
+factory ui --allow-host board.example.com  # behind an HTTPS proxy, see below
 ```
 
 The port is 4747, or a free one when that is taken. With `--port`, a taken port is an error.
@@ -15,9 +16,16 @@ The port is 4747, or a free one when that is taken. With `--port`, a taken port 
 - **Runs:** what is running in this checkout and its worktrees, what died, and what was started from the page.
 - **Agents:** for each installed agent, how full its usage windows are, when they reset, and whether it is ready, filling up (`agents.limits.warnAt`), nearly out (`stopAt`) or out. This is asked of the agents' own CLIs, without a model request, at most every five minutes or on Refresh. When a CLI does not answer, its last run's reading is shown and dated.
 - **The board:** a column per status. Finished ones open on request. A ticket being run sits in the in-progress column with its phase.
+- **Files:** **Review the files** opens everything to look at for a ticket in one place, with the arrow keys to step through: the files recorded for review (`factory review <id> add`), its designs, then each file the branch changes. Approving or asking for changes is at the bottom.
 - **A ticket:** what, criteria, dependencies, attempts and cost, notes, and the files its branch changes against main with their diffs. Only committed changes are listed.
 
-Recorded cost and agent time are at the top; costs in different units are listed apart. The page refreshes every few seconds while its tab is visible. A ticket file that does not parse is named at the top until it is fixed. `/` jumps to the filter.
+Recorded cost and agent time are at the top; costs in different units are listed apart. The page refreshes every few seconds while its tab is visible. A ticket file that does not parse is named at the top until it is fixed. `/` jumps to the filter. The epic menu narrows the board and **Needs you** to one epic, and is preselected when you run the queue or add a ticket.
+
+## Designs
+
+Name a design by its path in a ticket's text or criteria, such as `designs/home.png` or a folder, `designs/checkout/` (with the slash). The agent reads the same path, and the ticket shows the pictures, pages, videos and PDFs found there. With `designs` configured, a ticket whose export is missing says so and cannot be run until it is there.
+
+Files are read from the ticket's worktree or branch when it has one, else from this checkout. Only files a ticket lists are shown, plus what a listed page loads from its own folder; never anything outside the project, `.git` or `.env` files. A page runs in a sandbox: its scripts cannot reach the board or the network, so fonts and scripts loaded as modules do not work there. Open such a page from disk with `factory review <id> --open`.
 
 ## What it can do
 
@@ -27,12 +35,62 @@ Recorded cost and agent time are at the top; costs in different units are listed
 | Approve, ask for changes | `factory approve`, `changes` |
 | New ticket, edit | `factory new`, and editing the ticket's file |
 | Move (also by dragging a card), agent, note | `factory move`, `recommend`, `note` |
-| Run a ticket or the queue, with an optional budget | `factory run <id> --parallel 1`, `factory run --parallel <n>` |
+| Run a ticket, the queue or one epic, with an optional budget | `factory run <id> --parallel 1`, `factory run --parallel <n>`, with `--epic` |
 
 It offers only what fits the ticket now. A ticket that is being run cannot be changed, and one with work on a branch keeps its criteria and agent. An edit is refused when the file changed after you opened it. Merging is left to you.
 
 A run works in a worktree, so your checkout is not switched; ticket edits on main are committed first, as with any parallel run. **With `git.mode` set to `merge`, a run started here merges into main by itself**, and the page says so before it starts. Stop does what Ctrl-C does: the work is kept. A run goes on when you close the page or stop `factory ui`, but only the `factory ui` that started it can stop it from the page. Output is kept in `ui/` in the runs folder.
 
+## From your phone
+
+The page fits a phone: one column, large buttons, and a bar at the bottom to jump between the sections. To reach a board on a server, put an HTTPS proxy in front of it and name the proxy's host:
+
+```sh
+factory ui --allow-host board.example.com
+```
+
+It still listens on `127.0.0.1` only, so the proxy is the only way in. Open the printed address on the phone once; the browser keeps the key. An app made with Add to Home Screen may have storage of its own: it asks for the key, and you paste the same address there.
+
+**Prefer a private network over the open internet.** Whoever has the key can start agents that have a shell on that server. With [Tailscale](https://tailscale.com/kb/1312/serve), only your own devices reach it:
+
+```sh
+tailscale serve --bg 4747
+factory ui --allow-host <machine>.<tailnet>.ts.net
+```
+
+On a public name, add a sign-in of the proxy's own in front. A proxy must pass on the `Host` it was asked for (Caddy does; nginx needs `proxy_set_header Host $host;`).
+
+To keep it running, use a service under the user that owns the checkout and is signed in to the agents, never root. With systemd, `KillMode=process` lets runs go on when the board restarts:
+
+```ini
+[Service]
+WorkingDirectory=/srv/project
+ExecStart=/usr/bin/env factory ui --allow-host board.example.com
+KillMode=process
+Restart=on-failure
+```
+
+With `--allow-host`:
+
+- Everything but the empty page needs the key, looking included, and from this computer too.
+- The key stays the same after a restart. It is in `factory-ui-key` in the Git folder, readable by you only. For a lost phone, delete that file and start the board again: the old address stops working.
+- `--read-only` has a key of its own (`factory-ui-key-read-only`).
+- A taken port is an error, since the proxy points at one.
+- The address of a design or review file opens that ticket's files without the key, so do not share it either.
+
+Merging stays with you: with `git.mode` set to `pr` you can review and merge from the phone on your Git host.
+
+## An example to try
+
+In a clone of this repository, after `npm ci`:
+
+```sh
+npm run example             # an invented shop, with a ticket in every state
+npm run example -- --reset  # start over
+```
+
+Each ticket says what to try on it: questions, a plan to approve, files and designs to review, a run that fails and retries, one to stop, one that hits its usage limit, drafts and an import. Its three agents are one script, so runs are free, need no network and never reach a real agent; its costs and limits are made up. It lives in this clone's ignored `.cache/example-board` folder. `--folder <path>`, `--port <n>` and `--open` work too, and it never replaces a folder it did not make.
+
 ## Who can use it
 
-It listens on `127.0.0.1` only, refuses any other host name and loads nothing from the network itself (the agents' CLIs ask their own services for the limits). The address it prints ends in a key, new each time, that is needed to change anything: a run starts an agent with a shell, and other sites and other users of the computer must not be able to do that. Opened without the key, the page only shows the board, so anyone with an account on the computer can read it while it runs. Do not share the full address.
+Without `--allow-host`, it listens on `127.0.0.1` only, refuses any other host name and loads nothing from the network itself (the agents' CLIs ask their own services for the limits). The address it prints ends in a key, new each time, that is needed to change anything: a run starts an agent with a shell, and other sites and other users of the computer must not be able to do that. Opened without the key, the page only shows the board, so anyone with an account on the computer can read it while it runs. Do not share the full address.

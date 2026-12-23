@@ -1,0 +1,82 @@
+/**
+ * Stands in for all three agent CLIs in the example board: `agent.mjs claude|codex|agy <the CLI's arguments>`. It
+ * speaks each one's protocol and does scripted work, so every ticket there can run and nothing reaches a real agent.
+ */
+/* global console, process, setTimeout */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { MOCKUP_V2, STEPS } from './tickets.mjs';
+
+const [, , cli, ...args] = process.argv;
+const say = (event) => console.log(JSON.stringify(event));
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const inHours = (hours) => Math.round(Date.now() / 1000 + hours * 3600);
+
+if (args[0] === '--version') {
+  console.log('0.0.0 (example)');
+} else if (cli === 'claude' && args[1] === '/usage') {
+  const reset = (hours) => {
+    const at = new Date(inHours(hours) * 1000);
+    const hour = at.getUTCHours();
+    return `${at.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })} ${at.getUTCDate()} at ${hour % 12 || 12}${hour < 12 ? 'am' : 'pm'} (UTC)`;
+  };
+  say({ type: 'result', result: `Current session: 34% used · resets ${reset(3)}\nCurrent week (all models): 21% used · resets ${reset(80)}\nCurrent week (Opus only): 48% used · resets ${reset(80)}` });
+} else if (cli === 'codex' && args[0] === 'app-server') {
+  for await (const line of createInterface({ input: process.stdin })) {
+    const { id } = JSON.parse(line);
+    // Nearly out, so that the board warns and a run is held back.
+    const window = (usedPercent, minutes, hours) => ({ usedPercent, windowDurationMins: minutes, resetsAt: inHours(hours) });
+    if (id === 1) say({ id, result: {} });
+    if (id === 2) say({ id, result: { rateLimits: { limitId: 'codex', primary: window(97, 300, 2), secondary: window(64, 10080, 60) } } });
+  }
+} else if (cli === 'agy' && args[0] === 'usage') {
+  process.exitCode = 1; // The board falls back on the last run's reading.
+} else {
+  await work(cli === 'claude' ? args[args.indexOf('-p') + 1] : cli === 'agy' ? args[args.indexOf('--print') + 1] : args.at(-1));
+}
+
+function write(path, text) {
+  mkdirSync(path.split('/').slice(0, -1).join('/') || '.', { recursive: true });
+  writeFileSync(path, text);
+}
+
+async function work(prompt) {
+  const file = /Ticket file: (\S+\.json)/.exec(prompt)[1];
+  const read = () => JSON.parse(readFileSync(file, 'utf8'));
+  const ticket = read();
+  const step = STEPS[ticket.id] ?? {};
+  if (cli === 'claude') say({ type: 'system', subtype: 'init', session_id: `example-${ticket.id}`, claude_code_version: '0.0.0' });
+  for (let left = step.seconds ?? 8; left > 0; left -= 2) {
+    if (cli === 'claude') say({ type: 'assistant', message: { content: [{ type: 'tool_use', name: left % 4 ? 'Edit' : 'Read' }] } });
+    await wait(2000);
+  }
+
+  if (step.asks && !ticket.answer) return finish({ status: 'blocked', handoff: 'Waiting for a decision.', question: step.asks });
+
+  const name = ticket.id.toLowerCase().replace(/\W/g, '');
+  const source = `src/${name}.js`;
+  // Wrong the first time, so the gate catches it and the retry puts it right.
+  const wrong = step.wrongFirst && !existsSync(source);
+  write(source, `/** ${ticket.title.replaceAll('*/', '')} */\nexport const ${name} = () => ${wrong ? "'not yet'" : "'done'"};\n`);
+  write(`test/${name}.test.js`, `import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { ${name} } from '../src/${name}.js';\n\ntest('${ticket.id}', () => assert.equal(${name}(), 'done'));\n`);
+  if (prompt.includes('asked for these changes') && ticket.review) write('review/basket.html', MOCKUP_V2);
+
+  const now = read();
+  const owner = (text) => /owner.*approv/i.test(text);
+  now.criteria = now.criteria.map((c) => (owner(c.text) ? c : { ...c, checked: true }));
+  if (prompt.includes('"logText"')) now.logText = { built: `${ticket.title}.`, checked: 'The example gate.' };
+  writeFileSync(file, `${JSON.stringify(now, null, 2)}\n`);
+  if (now.criteria.some((c) => !c.checked)) return finish({ status: 'blocked', handoff: 'The basket page is ready to look at.', question: '' });
+  finish({ status: 'ready', handoff: 'Built and tested.', question: '' });
+}
+
+function finish(result) {
+  if (cli === 'claude') {
+    say({ type: 'result', subtype: 'success', is_error: false, structured_output: result, total_cost_usd: 0.12, usage: { input_tokens: 4000, cache_read_input_tokens: 52000, cache_creation_input_tokens: 9000, output_tokens: 2100 } });
+  } else if (cli === 'agy') {
+    say({ event: 'result', result: { status: 'SUCCESS', structured_output: result, usage: { input_tokens: 61000, output_tokens: 1900, cache_read_tokens: 48000 } } });
+  } else {
+    say({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(result) } });
+    say({ type: 'turn.completed', usage: { input_tokens: 61000, cached_input_tokens: 48000, output_tokens: 1900, reasoning_output_tokens: 300 } });
+  }
+}
