@@ -182,10 +182,11 @@ describe('hasActiveChild', () => {
   });
 
   it('keeps a quiet but working CLI from being called hung', async () => {
-    const child = parent('const end = Date.now() + 2500; while (Date.now() < end) {} setInterval(() => {}, 1000);');
+    const child = parent('const end = Date.now() + 4000; while (Date.now() < end) {} setInterval(() => {}, 1000);');
     await firstLine(child);
     const started = Date.now();
-    const result = await watchProcess(child, { idleMs: 500, isBusy: () => hasActiveChild(child.pid!, { sampleMs: 300 }) });
+    // The sample length runs use: in a shorter one, a working process may get no CPU on a crowded machine.
+    const result = await watchProcess(child, { idleMs: 500, isBusy: () => hasActiveChild(child.pid!) });
     expect(result.reason).toBe('idle');
     expect(Date.now() - started).toBeGreaterThan(2000);
   });
