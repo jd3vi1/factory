@@ -86,7 +86,10 @@ const fields = {
   title: line, type: line, priority: line, epic: line,
   what: z.string().trim().max(20_000),
   criteria: z.array(z.string().trim().min(1).max(1000)).max(50),
+  dependsOn: z.array(id).max(50).optional(),
 };
+/** Who should do the work, when the person chose. */
+export const who = { agent: line.optional(), model: line.optional(), effort: line.optional() };
 const actionSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('answer'), id, text: prose }),
   z.strictObject({ action: z.literal('accept'), id }),
@@ -95,16 +98,52 @@ const actionSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('note'), id, text: prose }),
   z.strictObject({ action: z.literal('move'), id, status: line }),
   z.strictObject({ action: z.literal('recommend'), id, agent: line, model: line, effort: line.optional(), why: line }),
-  z.strictObject({ action: z.literal('create'), ...fields, ready: z.boolean() }),
+  z.strictObject({ action: z.literal('create'), ...fields, ...who, ready: z.boolean() }),
   z.strictObject({ action: z.literal('edit'), id, version: line, ...fields }),
-  z.strictObject({ action: z.literal('run'), ids: z.array(id).max(50), parallel: z.number().int().min(1).max(32), budget: z.number().positive().optional(), epic: line.optional(), agent: line.optional(), model: line.optional(), effort: line.optional() }),
+  z.strictObject({ action: z.literal('run'), ids: z.array(id).max(50), parallel: z.number().int().min(1).max(32), budget: z.number().positive().optional(), epic: line.optional(), ...who, wait: z.boolean().optional(), retries: z.number().int().min(0, 'must be from 0 to 3').max(3, 'must be from 0 to 3').optional(), unattended: z.boolean().optional() }),
   z.strictObject({ action: z.literal('stop'), job: z.number().int() }),
   z.strictObject({ action: z.literal('dismiss'), job: z.number().int() }),
 ]);
 export type Action = z.infer<typeof actionSchema>;
 
+/**
+ * The agent, model and effort a person chose, checked as `--handoff` checks them. An effort needs a model to go with it,
+ * so the agent's usual one is filled in. Undefined when nothing was chosen.
+ */
+export function chosen(ctx: Context, { agent, model, effort }: { agent?: string; model?: string; effort?: string }): { agent: string; model?: string; effort?: string } | undefined {
+  if (!agent && !model && !effort) return undefined;
+  const id = agent ?? ctx.config.agents.default;
+  const named = model ?? (effort ? ctx.providers[id]?.defaultModel : undefined);
+  try {
+    parseHandoff(ctx.providers, [id, named ?? '', effort ?? ''].join('/'));
+  } catch (error) {
+    throw new Refused((error as Error).message, 400);
+  }
+  return { agent: id, ...named && { model: named }, ...effort && { effort } };
+}
+
+/** What a ticket may wait for: tickets that exist, and none that already waits for this one. */
+function checkDependencies(tickets: Ticket[], ids: string[], own?: string): string[] {
+  const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
+  const unique = [...new Set(ids)];
+  for (const other of unique) {
+    if (other === own) throw new Refused(`${own} cannot depend on itself.`, 400);
+    if (!byId.has(other)) throw new Refused(`There is no ticket ${other} to depend on.`, 400);
+    const seen = new Set<string>();
+    const next = [other];
+    while (own && next.length) {
+      const one = next.pop()!;
+      if (one === own) throw new Refused(`${other} already waits for ${own}, so ${own} cannot wait for ${other}.`, 400);
+      if (seen.has(one)) continue;
+      seen.add(one);
+      next.push(...byId.get(one)?.dependsOn ?? []);
+    }
+  }
+  return unique;
+}
+
 /** The ticket's worktree when it has one, where a stopped run left its newest record; else this checkout. */
-function home(ctx: Context, ticketId: string): Context {
+export function home(ctx: Context, ticketId: string): Context {
   const dir = ticketWorktrees(ctx).get(ticketId)?.dir;
   return dir && dir !== ctx.root ? createContext(dir, ctx.config, ctx.env) : ctx;
 }
@@ -129,7 +168,8 @@ function move(ctx: Context, ticket: Ticket, current: Ticket, status: string, pen
 
 export type Board = { tickets: Ticket[]; standing: (ticketId: string) => Standing };
 
-function start(ctx: Context, jobs: Jobs, { ids, parallel, budget, epic, agent }: RunRequest): string {
+function start(ctx: Context, jobs: Jobs, request: RunRequest): { message: string; job: number } {
+  const { ids, epic, unattended } = request;
   const problems = unavailable(ctx);
   if (problems.length) throw new Refused(problems.join('\n'));
   try {
@@ -137,13 +177,15 @@ function start(ctx: Context, jobs: Jobs, { ids, parallel, budget, epic, agent }:
   } catch {
     throw new Refused(`There is no ${ctx.config.git.main} branch. Commit on it first.`);
   }
-  if (!ids.length && jobs.list(ctx).some((job) => !job.ids.length && (job.state === 'running' || job.state === 'stopping'))) throw new Refused('The queue is already running.');
-  jobs.start(ctx, { ids, parallel, budget, epic, agent });
-  return ids.length ? `Started ${ids.join(', ')}.` : epic ? `Started the queue for ${epic}.` : 'Started the queue.';
+  // It reads the queue from main, and a run that asks nothing must not end at once over that.
+  if (unattended && ctx.git('branch', '--show-current') !== ctx.config.git.main) throw new Refused(`An unattended run reads the queue from ${ctx.config.git.main}. Switch to it first: git switch ${ctx.config.git.main}`);
+  if (!ids.length && jobs.list(ctx).some((job) => job.kind === 'run' && !job.ids.length && (job.state === 'running' || job.state === 'stopping'))) throw new Refused('The queue is already running.');
+  const { id } = jobs.start(ctx, request);
+  return { message: ids.length ? `Started ${ids.join(', ')}.` : epic ? `Started the queue for ${epic}.` : 'Started the queue.', job: id };
 }
 
 /** Does it, and returns what to tell the person. `board` is read just before, so the check is of the present. */
-export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown): { message: string; id?: string } {
+export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown): { message: string; id?: string; job?: number } {
   const parsed = actionSchema.safeParse(body);
   if (!parsed.success) {
     const { path, message } = parsed.error.issues[0]!;
@@ -170,17 +212,23 @@ export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown): 
   if (act.action === 'run') {
     const ids = [...new Set(act.ids)];
     for (const one of ids) check(one, 'run');
-    const { agent, model, effort, parallel, budget, epic } = act;
+    const { agent, model, effort, parallel, budget, epic, wait, retries, unattended } = act;
     if (agent && ids.length !== 1) throw new Refused('Choose an agent for one ticket at a time.', 400);
-    return { message: start(ctx, jobs, { ids, parallel, budget, epic, agent: agent ? agentArgs(ctx, ids[0]!, { agent, model, effort }) : undefined }) };
+    if (unattended && parallel > 1) throw new Refused('An unattended run builds one ticket at a time. Set tickets at once to 1, or leave unattended off.', 400);
+    const args = agent ? agentArgs(ctx, ids[0]!, { agent, model, effort }) : undefined;
+    if (unattended && args?.[0] === '--handoff') throw new Refused(`An unattended run cannot hand ${ids[0]} to another agent. Build it without unattended, or keep its agent.`, 400);
+    return start(ctx, jobs, { ids, parallel, budget, epic, agent: args, wait, retries, unattended });
   }
   if (act.action === 'create') {
     checkWords(ctx, act);
     const { ready, backlog } = vocabulary(ctx.config).status;
-    const agent = ctx.providers[ctx.config.agents.default]!;
+    const choice = chosen(ctx, act);
+    const agent = ctx.providers[choice?.agent ?? ctx.config.agents.default]!;
+    const dependsOn = checkDependencies(board.tickets, act.dependsOn ?? []);
     const ticket = createTicket(ctx, act.type, act.priority, act.epic, act.title, {
       what: act.what, criteria: act.criteria.map((text) => ({ checked: false, text })), status: act.ready ? ready : backlog,
-      recommended: { agent: agent.id, model: agent.defaultModel, effort: agent.defaultEffort, why: 'The default agent.' },
+      recommended: { agent: agent.id, model: choice?.model ?? agent.defaultModel, effort: choice?.effort ?? agent.defaultEffort, why: choice ? 'Chosen on the board.' : 'The default agent.' },
+      ...dependsOn.length && { dependsOn },
     });
     writeBoard(ctx);
     return { message: `Created ${ticket.id}.`, id: ticket.id };
@@ -209,9 +257,10 @@ export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown): 
       if (fingerprint(own) !== act.version) throw new Refused(`${act.id} changed while you were editing it. Copy your text, reopen the ticket and try again.`);
       checkWords(ctx, act);
       const { title, type, priority, epic, what, criteria } = act;
+      const dependsOn = act.dependsOn && checkDependencies(board.tickets, act.dependsOn, act.id);
       // A criterion keeps its tick only while its words stay the same.
       const ticked = new Set(own.criteria.filter(({ checked }) => checked).map(({ text }) => text));
-      updateTicket(ctx, own.file, () => ({ title, type, priority, epic, what, criteria: criteria.map((text) => ({ checked: ticked.has(text), text })) }));
+      updateTicket(ctx, own.file, () => ({ title, type, priority, epic, what, criteria: criteria.map((text) => ({ checked: ticked.has(text), text })), ...dependsOn && { dependsOn: dependsOn.length ? dependsOn : undefined } }));
       message = `Saved ${act.id}.`;
     }
   }

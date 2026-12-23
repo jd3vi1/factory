@@ -55,6 +55,13 @@ describe('demo/board', () => {
     expect(state().tickets.find(({ id }) => id === 'T-003')!.needs).toMatchObject({ kind: 'approve' });
   }, 60_000);
 
+  it('drafts a ticket through the real command', () => {
+    const env = { ...process.env, CLAUDE_BIN: bin('claude') };
+    const run = spawnSync(process.execPath, [resolve(import.meta.dirname, '../src/cli.ts'), 'draft', 'Add a search box'], { cwd: dir, encoding: 'utf8', env });
+    expect(run.stdout).toMatch(/Drafted \S+T-021-add-a-search-box\.json/);
+    expect(state().tickets.find(({ id }) => id === 'T-021')).toMatchObject({ draft: true, title: 'Add a search box' });
+  }, 60_000);
+
   it('leaves a folder it did not make alone', () => {
     writeFileSync(join(base, 'keep.txt'), 'x');
     const run = spawnSync(process.execPath, [script, '--no-ui', '--reset', '--folder', base], { encoding: 'utf8' });

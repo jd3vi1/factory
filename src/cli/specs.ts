@@ -154,6 +154,11 @@ export function factoryCli(ctx: Context): Cli {
     },
     { name: 'ports', summary: 'Check that the ports in ports.probe are free.', positionals: [{ name: 'name', values: Object.keys(ctx.config.ports?.probe ?? {}), rest: true, optional: true }] },
     { name: 'gate', summary: 'Run the gate alone, without a ticket.' },
+    {
+      name: 'merge', summary: `Merge finished tickets into ${ctx.config.git.main}: their pull requests with gh, or their branches here. Checks a branch again when ${ctx.config.git.main} has moved.`,
+      positionals: [{ ...id, rest: true }],
+      options: [{ name: 'release', desc: 'With release.when "after-merge": release them afterwards.' }],
+    },
     { name: 'release', summary: 'With release.when "after-merge": release the finished tickets that have reached main.' },
     { name: 'summary', summary: 'What the last unattended run did.', options: [json] },
     { name: 'verify-main', summary: 'Run the afterRelease checks on main, in a worktree of their own, filing a ticket for a new failure.' },

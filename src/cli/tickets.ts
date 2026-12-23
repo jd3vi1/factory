@@ -15,7 +15,8 @@ import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { addNote, createTicket, loadTickets, moveTicket, readTicket, recommend, ticketPath } from '../tickets/store.ts';
 import { brief, formatRecommended, renderTicket, ticketDetails } from '../tickets/views.ts';
 import { renderUsageReport } from '../usage/report.ts';
-import { renderSuggestions, suggest, type AttemptRecord } from '../usage/suggest.ts';
+import { attemptRecords } from '../usage/records.ts';
+import { renderSuggestions, suggest } from '../usage/suggest.ts';
 import { openFiles } from './open.ts';
 import { show } from './output.ts';
 
@@ -36,24 +37,6 @@ function printJson(ctx: Context, ticket: Ticket | undefined, field: string | und
   const details = ticketDetails(ctx, ticket);
   if (field !== undefined && !Object.hasOwn(details, field)) throw new Error(`Unknown ticket field: ${field}. Fields: ${Object.keys(details).join(', ')}, agentUsage.`);
   ctx.log(JSON.stringify(field === undefined ? details : details[field as keyof typeof details]));
-}
-
-/** The recorded runs as the suggestions read them. One that never started says nothing about the agent. */
-function attemptRecords(ctx: Context, tickets: Ticket[]): AttemptRecord[] {
-  return tickets.flatMap((ticket) => {
-    const records: AttemptRecord[] = [];
-    for (const run of ticket.agentUsage ?? []) {
-      // A review's notes say what the run before it got wrong; its own numbers are not the builder's.
-      const built = records.at(-1);
-      if (built && run.reviewNotes) built.reviewNotes = [...built.reviewNotes ?? [], ...run.reviewNotes];
-      if (run.role || run.outcome === 'Did not start' || run.outcome === 'Running' || run.stopReason === 'interrupted' || run.stopReason === 'usage-limit') continue;
-      records.push({
-        ticket: ticket.id, epic: ticket.epic, type: ticket.type, agent: run.provider, model: run.model, effort: run.effort, startedAt: run.startedAt,
-        passed: run.outcome === 'Check passed', seconds: run.seconds, cost: run.cost, gateFailure: run.gateFailure,
-      });
-    }
-    return records;
-  });
 }
 
 /** A warning, never a failure; closed tickets are history. */
@@ -79,7 +62,7 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
   }
   if (command === 'usage' && json && !values.suggest) throw new Error('usage --json needs --suggest.');
   if (command === 'usage' && values.suggest) {
-    const found = suggest(attemptRecords(ctx, loadTickets(ctx).filter((ticket) => matchesEpic(ticket, epic))));
+    const found = suggest(attemptRecords(loadTickets(ctx).filter((ticket) => matchesEpic(ticket, epic))));
     ctx.log(json ? JSON.stringify(found, null, 2) : renderSuggestions(found));
     return;
   }

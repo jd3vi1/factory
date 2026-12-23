@@ -2,6 +2,16 @@
 
 A ticket board and queue runner for coding agents. Tickets are JSON files in your repository, and `factory run` gives them one at a time to an agent, checks the result with your own tests and releases it.
 
+<img src=".github/images/board.png" alt="The board in a browser: a question to answer, work to review and a run that stopped, each with its first step" width="100%">
+
+<p>
+  <img src=".github/images/phone-today.png" alt="Today on a phone: what needs you, most urgent first" width="32%">
+  <img src=".github/images/phone-review.png" alt="Reviewing a file on a phone, with Approve and Ask for changes" width="32%">
+  <img src=".github/images/phone-run.png" alt="Watching a run on a phone, with Hand over and Stop" width="32%">
+</p>
+
+The [board](docs/ui.md) (`factory ui`) does everything the commands do, also from a phone. These pictures are of an invented shop: `npm run example` in a clone shows it.
+
 ## Quick start
 
 It needs Node 22, Git and an agent CLI. From inside your project:
@@ -37,6 +47,7 @@ In a Node project, call it the way `init` printed (for example `npx factory`). M
 ```sh
 factory run --parallel 3                  # the queue, three at a time
 factory run T-004,T-007 --parallel 2      # just these two
+factory merge T-004 T-007                 # once you have looked at them, in pr and local mode
 factory release                           # with release.when "after-merge", once they are merged
 ```
 
@@ -46,7 +57,7 @@ A run that cannot finish stops, keeps the work on the ticket's branch and says w
 
 | `git.mode` | After the gate passes |
 |---|---|
-| `local` (default) | Commits on the ticket branch and stops. You merge it |
+| `local` (default) | Commits on the ticket branch and stops. You merge it, for example with `factory merge` |
 | `pr` | Pushes the ticket branch and opens a pull request |
 | `merge` | Merges into main, tags the version and pushes |
 
@@ -80,9 +91,10 @@ In `pr` and `local` mode, release after merging instead (`release.when: "after-m
 | `factory verify` | One focused check, with its full log kept |
 | `factory ports` | Check that probe ports are free |
 | `factory gate` | Run the gate alone |
+| `factory merge <id> [--release]` | Merge a finished ticket: its pull request, or its branch here ([details](docs/ui.md#merging-and-releasing)) |
 | `factory release` | Release finished tickets that have reached main |
 | `factory status` | What each run is doing |
-| `factory ui [--open]` | The [board in the browser](docs/ui.md): answer, review, edit and run tickets, also from a [phone](docs/ui.md#from-your-phone) |
+| `factory ui [--open]` | The [board in the browser](docs/ui.md): everything factory does, also from a [phone](docs/ui.md#from-your-phone) |
 | `factory notify` | Test the [notices](docs/ui.md#notices) for usage limits, by ntfy or your own command |
 | `factory init` | Set up a repository |
 | `factory upgrade` | Refresh the managed guide blocks |

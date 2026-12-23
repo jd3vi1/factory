@@ -1,0 +1,127 @@
+/**
+ * `factory merge`: put tickets that are finished on their branches into main, for the person who has looked at them.
+ * A pull request is merged by gh. Otherwise the branch is merged here, and as in a run only ever onto the main it was
+ * checked against: when main has moved, the branch is rebased and, if more than tickets changed, the gate runs again.
+ * It forces nothing: a conflict, uncommitted work or a failed gate leaves the branch and main as they were.
+ */
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { createContext, type Context } from '../context.ts';
+import { runGate } from '../gate/run.ts';
+import { isBasedOn, isTicketEdit, mainRef } from '../git/branches.ts';
+import { rebaseOntoMain, worktreeOf } from '../git/rebase.ts';
+import { worktreeDir } from '../git/worktree.ts';
+import { findExecutable } from '../init/system.ts';
+import { withReleaseLock } from '../lock/runner.ts';
+import { releaseTag } from '../runner/branch.ts';
+import { ensureIgnored } from '../runner/ignore.ts';
+import { pendingReleases } from '../runner/select.ts';
+import { bringMainUpToDate, commitTicketEdits } from '../runner/sync.ts';
+import { painter, useColor } from '../style.ts';
+import { writeBoard } from '../tickets/board.ts';
+import { loadTickets, readTicket, updateTicket } from '../tickets/store.ts';
+import { latestTickets } from '../unattended/records.ts';
+import { publish } from './modes.ts';
+import { noteMain } from './moves.ts';
+import { keptPull, mergesPull } from './pulls.ts';
+import { releasesInRun } from './when.ts';
+
+const clean = (ctx: Context) => ctx.git('status', '--porcelain', '--untracked-files=no') === '';
+
+/** The branch on top of main as it is now, checked if main brought more than tickets. Throws with the branch as it was. */
+function catchUp(ctx: Context, there: Context, id: string, branch: string, fresh: boolean): void {
+  const { git, config } = there;
+  const main = git('rev-parse', mainRef(ctx));
+  if (isBasedOn(git, main, 'HEAD')) return;
+  const tip = git('rev-parse', 'HEAD');
+  const news = git('diff', '--name-only', `${git('merge-base', main, tip)}..${main}`).split('\n').filter((path) => path && !isTicketEdit(ctx, path));
+  ctx.log(`${config.git.main} has moved since ${id} was built. Rebasing ${branch}${news.length && config.gate.length ? ' and running the gate again' : ''}.`);
+  const rebased = rebaseOntoMain(ctx, branch, main);
+  if (rebased.action === 'stop') throw new Error(rebased.message);
+  try {
+    if (rebased.version) updateTicket(there, readTicket(there, id).file, (ticket) => (ticket.version === undefined ? {} : { version: rebased.version }));
+    writeBoard(there);
+    if (!clean(there)) git('commit', '--quiet', '--all', '-m', `${id}: brought up to date with ${config.git.main}`);
+    if (!news.length || !config.gate.length) return;
+    if (fresh && config.install) execFileSync(config.install[0]!, config.install.slice(1), { cwd: there.root, env: ctx.env, stdio: 'inherit' });
+    const logs = join(ctx.root, config.paths.runs, 'merge');
+    ensureIgnored(ctx, join(ctx.root, config.paths.runs));
+    mkdirSync(logs, { recursive: true });
+    const gate = runGate(there, join(logs, `${id}.log`));
+    if (!gate.ok) throw new Error(`${id} was not merged: together with the newer ${config.git.main} it fails the gate at ${gate.step}.\n${gate.excerpt}\nMerge ${config.git.main} into ${branch}, fix it there, and try again: git switch ${branch} && git merge ${config.git.main}`);
+  } catch (error) {
+    // Nothing of a person's is here: the worktree was clean, and what came since is what this function made.
+    git('reset', '--quiet', '--hard', tip);
+    throw error;
+  }
+}
+
+async function mergeHere(ctx: Context, id: string, branch: string): Promise<string> {
+  const { main: mainBranch, mode, remote, push } = ctx.config.git;
+  const mainDir = worktreeOf(ctx.git, mainBranch);
+  if (mainDir) {
+    const main = createContext(mainDir, ctx.config, ctx.env);
+    if (!clean(main)) commitTicketEdits({ ...main, log: ctx.log });
+  }
+  let dir = worktreeOf(ctx.git, branch);
+  const fresh = !dir;
+  if (!dir) {
+    dir = join(dirname(worktreeDir(ctx.root)), 'merge');
+    ensureIgnored(ctx, dirname(dir));
+    // Left by a merge that was cut off. Without --force, so it stays if it holds uncommitted work.
+    if (existsSync(dir)) ctx.git('worktree', 'remove', dir);
+    ctx.git('worktree', 'prune');
+    ctx.git('worktree', 'add', '--quiet', dir, branch);
+  }
+  try {
+    const there = createContext(dir, ctx.config, ctx.env);
+    if (!clean(there)) throw new Error(`${branch} has uncommitted changes in ${dir}, so ${id} was not merged. Commit them there, then try again: ${ctx.commands.tickets} merge ${id}`);
+    catchUp(ctx, there, id, branch, fresh);
+    const ticket = readTicket(there, id);
+    const version = releasesInRun(ctx.config) ? ticket.version : undefined;
+    const result = await publish({
+      mode: 'merge', git: ctx.git, branch, mainBranch, remote, push: push && mode !== 'local', version, ticket, checkout: 'stay',
+      // With git.mode local, tags are the owner's own, as after a merge by hand.
+      tag: mode === 'merge' && version !== undefined ? releaseTag(ctx, version) : undefined,
+    });
+    return result.message;
+  } finally {
+    // Main may have moved even when the push after it failed.
+    noteMain(ctx);
+    if (fresh) {
+      // What an install or the gate left behind is the runner's own; the branch holds the work.
+      if (clean(createContext(dir, ctx.config, ctx.env))) ctx.git('worktree', 'remove', '--force', dir);
+    }
+  }
+}
+
+function mergePull(ctx: Context, id: string, branch: string): string {
+  const gh = findExecutable('gh', ctx.root, ctx.env);
+  if (!gh) throw new Error(`The gh CLI was not found, so the pull request of ${id} was not merged. Merge it on your Git host, or install gh (https://cli.github.com) and run gh auth login.`);
+  // Only what was built and checked here: a commit added since then has to be looked at first.
+  const args = ['pr', 'merge', branch, '--merge', '--match-head-commit', ctx.git('rev-parse', `refs/heads/${branch}`)];
+  try {
+    execFileSync(gh, args, { cwd: ctx.root, env: ctx.env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (error) {
+    const { stderr, message } = error as { stderr?: string; message: string };
+    throw new Error(`The pull request of ${id} was not merged: ${(stderr ?? '').trim() || message}\nOpen it on your Git host${keptPull(ctx, branch) ? ` (${keptPull(ctx, branch)})` : ''}, or retry with: gh ${args.join(' ')}`, { cause: error });
+  }
+  bringMainUpToDate(ctx);
+  return `Merged the pull request of ${id} into ${ctx.config.git.main}.`;
+}
+
+/** Merges each in the order given; one that cannot be merged stops the rest. */
+export async function mergeFinished(ctx: Context, ids: readonly string[]): Promise<void> {
+  const p = painter(useColor());
+  for (const id of ids) {
+    await withReleaseLock(ctx, async () => {
+      bringMainUpToDate(ctx);
+      // Main's own records: a worktree that has the branch checked out would say that it is done.
+      const dir = worktreeOf(ctx.git, ctx.config.git.main);
+      const branch = pendingReleases(ctx, dir ? loadTickets(createContext(dir, ctx.config, ctx.env)) : latestTickets(ctx)).get(id);
+      if (!branch) throw new Error(`${id} is not finished on a branch that waits to be merged. See where it stands with ${ctx.commands.tickets} show ${id}`);
+      ctx.log(p.ok(mergesPull(ctx, branch) ? mergePull(ctx, id, branch) : await mergeHere(ctx, id, branch)));
+    });
+  }
+}

@@ -1,0 +1,86 @@
+/**
+ * The board in the pieces a page asks for. A phone on a slow network first gets only what needs its owner; the rows of
+ * the ticket list, one whole ticket, and everything else come when they are opened.
+ */
+import { createHash } from 'node:crypto';
+import type { uiState } from './state.ts';
+
+export type State = ReturnType<typeof uiState>;
+export type FullTicket = State['tickets'][number];
+
+export type Group = 'needs' | 'building' | 'next' | 'later' | 'finished' | 'against';
+
+/** Written, Building, Checks, Your review, Released. */
+export function stepOf(ticket: FullTicket, done: string): 1 | 2 | 3 | 4 | 5 {
+  if (ticket.live) return /gate|check/.test(ticket.live) ? 3 : 2;
+  if (ticket.needs?.kind === 'merge' || ticket.needs?.kind === 'approve') return 4;
+  if (ticket.status === done) return 5;
+  return ticket.attempts ? 2 : 1;
+}
+
+function groupOf(state: State, ticket: FullTicket): Group {
+  if (ticket.live) return 'building';
+  if (ticket.needs || ticket.stopped) return 'needs';
+  const at = state.statuses.findIndex(({ id }) => id === ticket.status);
+  // The order `vocabulary` gives: waiting, in progress, ready, backlog, done, decided against.
+  return at === 4 ? 'finished' : at === 5 ? 'against' : at === 3 || ticket.draft ? 'later' : 'next';
+}
+
+/** One line of the ticket list. Everything longer than a line is in `/api/ticket`. */
+export function row(state: State, ticket: FullTicket) {
+  const { id, title, type, priority, epic, status, column, live, agent, waitingOn, draft, version, can, attempts, lastOutcome, owner, recommended } = ticket;
+  const run = state.runs.find((one) => one.ticket === id && one.state === 'running');
+  return {
+    id, title, type, priority, epic, status, column, group: groupOf(state, ticket), step: stepOf(ticket, state.statuses[4]!.id),
+    live, checking: run?.gate ? { step: run.gate.step, index: run.gate.index, of: run.gate.of } : null,
+    agent: owner ?? recommended?.agent ?? state.defaultAgent, model: recommended?.model ?? null, lastAgent: agent,
+    waitingOn, noDesign: ticket.missingDesigns.length > 0, draft, version, can, attempts, lastOutcome,
+    needs: ticket.needs?.kind ?? null, plan: ticket.plan !== null, stopped: ticket.stopped?.kind ?? null,
+  };
+}
+export type Row = ReturnType<typeof row>;
+
+const DAY_MS = 86_400_000;
+const FEW = 5;
+
+/** The first screen, and what every screen needs to know about the project. */
+export function today(state: State, now = Date.now()) {
+  const { tickets, runs, ...about } = state;
+  const rows = tickets.map((ticket) => row(state, ticket));
+  const titles = new Map(tickets.map(({ id, title }) => [id, title]));
+  const count = (group: Group) => rows.filter((one) => one.group === group).length;
+  return {
+    ...about,
+    counts: { needs: count('needs'), building: count('building'), next: count('next'), later: count('later'), finished: count('finished'), against: count('against') },
+    epics: [...new Set(rows.filter(({ group }) => group !== 'finished' && group !== 'against').map(({ epic }) => epic))].sort((a, b) => a.localeCompare(b)),
+    needs: tickets.flatMap((ticket, at) => rows[at]!.group === 'needs' ? [{
+      ...rows[at]!, needs: ticket.needs, stopped: ticket.stopped, planText: ticket.plan, at: ticket.lastAt, review: ticket.review.length, designs: ticket.designs,
+    }] : []),
+    drafts: rows.filter(({ draft, group }) => draft && group === 'later').map(({ id, title }) => ({ id, title })),
+    next: rows.filter(({ group }) => group === 'next').slice(0, FEW),
+    runs: runs.map((run) => ({ ...run, title: titles.get(run.ticket) ?? null })),
+    recent: tickets.filter(({ lastAt, lastOutcome, status }) => lastAt && now - Date.parse(lastAt) < DAY_MS && status === state.statuses[4]!.id && lastOutcome === 'Check passed')
+      .sort((a, b) => b.lastAt!.localeCompare(a.lastAt!)).slice(0, FEW).map(({ id, title, version, lastAt }) => ({ id, title, version, at: lastAt })),
+    /** Finished work that no release holds yet: on its branch, or already on main. */
+    unreleased: tickets.filter(({ needs, unreleased }) => needs?.kind === 'merge' || unreleased)
+      .map(({ id, title, needs }) => ({ id, title, merged: needs?.kind !== 'merge', link: needs?.kind === 'merge' ? needs.link ?? null : null })),
+  };
+}
+
+const KEEP_LISTS = 20;
+
+/** Answers with the rows that changed since the list a page already has, or with all of them when that is not known here. */
+export class Lists {
+  private kept = new Map<string, Map<string, string>>();
+
+  answer(rows: readonly Row[], have: string | null) {
+    const now = new Map(rows.map((one) => [one.id, JSON.stringify(one)]));
+    const mark = createHash('sha256').update([...now.values()].join('\n')).digest('base64url').slice(0, 16);
+    const before = have ? this.kept.get(have) : undefined;
+    this.kept.delete(mark);
+    this.kept.set(mark, now);
+    if (this.kept.size > KEEP_LISTS) this.kept.delete(this.kept.keys().next().value!);
+    if (!before) return { mark, all: true as const, rows };
+    return { mark, all: false as const, rows: rows.filter(({ id }) => before.get(id) !== now.get(id)), gone: [...before.keys()].filter((id) => !now.has(id)) };
+  }
+}

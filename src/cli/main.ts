@@ -6,11 +6,14 @@ import { findRoot, parseConfig } from '../config/load.ts';
 import { createContext, openProject, type Context } from '../context.ts';
 import { runGate } from '../gate/run.ts';
 import { releaseMerged } from '../release/after-merge.ts';
+import { mergeFinished } from '../release/merge-finished.ts';
+import { releasesInRun } from '../release/when.ts';
 import { verifyMain } from '../verify-main/verify.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
 import { LIMITED_MARK, PARALLEL_ENV, STOPPED_MARK } from '../runner/parallel.ts';
 import { LimitError } from '../runner/limits.ts';
 import { painter, useColor } from '../style.ts';
+import { readTicket } from '../tickets/store.ts';
 import { probePorts } from '../verify/ports.ts';
 import { runVerify } from '../verify/verify.ts';
 import { findCommand, friendlyArgError, parseOptionsOf, unknownCommand, type Cli, type Command } from './help.ts';
@@ -30,6 +33,11 @@ import { runTicketCommand, type TicketValues } from './tickets.ts';
 function contextFor(cwd: string, env: NodeJS.ProcessEnv, needsProject: boolean): Context {
   if (needsProject || findRoot(cwd)) return openProject(cwd, env);
   return createContext(cwd, parseConfig({ project: { ticketPrefix: 'T' } }), env);
+}
+
+async function releaseAndVerify(ctx: Context): Promise<number> {
+  if (await releaseMerged(ctx) === 0) return 0;
+  return verifyMain(ctx).some(({ ok }) => !ok) ? 1 : 0;
 }
 
 function gateCommand(ctx: Context): number {
@@ -92,8 +100,7 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
   if (command?.name === 'gate') return gateCommand(ctx);
   if (command?.name === 'release') {
     // What was just released is checked the way a run's releases are.
-    if (await releaseMerged(ctx) === 0) return 0;
-    return verifyMain(ctx).some(({ ok }) => !ok) ? 1 : 0;
+    return await releaseAndVerify(ctx);
   }
   if (command?.name === 'status') return showStatus(ctx, values.json === true);
   if (command?.name === 'notify') return notifyCommand(ctx);
@@ -102,6 +109,11 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
     console.error(painter(useColor()).fail(`Missing arguments for ${command.name}.`));
     showHelp(ctx, cli, command.name);
     return 1;
+  }
+  if (command?.name === 'merge') {
+    await mergeFinished(ctx, args.map((arg) => readTicket(ctx, arg).id));
+    if (values.release !== true || releasesInRun(ctx.config)) return 0;
+    return await releaseAndVerify(ctx);
   }
   if (command?.name === 'verify-main') return verifyMainCommand(ctx);
   if (command?.name === 'summary') return showSummary(ctx, values.json === true);

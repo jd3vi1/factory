@@ -4,7 +4,7 @@ import { allRuns } from '../cli/status.ts';
 import type { Context } from '../context.ts';
 import { factoryVersion, newerOnDisk } from '../factory-version.ts';
 import { mainRef, readTicketBranches } from '../git/branches.ts';
-import { pullLink } from '../release/pulls.ts';
+import { mergesPull, pullLink } from '../release/pulls.ts';
 import { unavailable } from '../runner/preflight.ts';
 import { endedOnLimit } from '../runner/limits.ts';
 import { INTERRUPTED, RUNNING } from '../runner/record.ts';
@@ -53,7 +53,7 @@ function needs(ctx: Context, ticket: Ticket, branch: string | undefined) {
   const { tickets: t } = ctx.commands;
   if (branch) {
     const pr = ctx.config.git.mode !== 'local';
-    return { kind: 'merge', question: `Finished on ${branch}. ${pr ? 'Review and merge its pull request' : `Review it, then merge it into ${ctx.config.git.main}`}.`, link: pr ? pullLink(ctx, branch) : null, commands: pr ? [] : [`git merge --no-ff ${branch}`] };
+    return { kind: 'merge', question: `Finished on ${branch}. ${pr ? 'Review and merge its pull request' : `Review it, then merge it into ${ctx.config.git.main}`}.`, link: pr ? pullLink(ctx, branch) : null, pull: mergesPull(ctx, branch), commands: pr ? [] : [`git merge --no-ff ${branch}`] };
   }
   if (ticket.status === status.needsHuman && !ticket.answer) {
     const plan = ticket.plan && !ticket.plan.approved;
@@ -187,12 +187,14 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
         draft: ticket.draft === true,
         spend: spend(ticket.agentUsage ?? []),
         attempts: attempts.length,
+        lastAt: last?.startedAt ?? null,
+        unreleased: ticket.unreleased === true,
         lastOutcome: last?.outcome ?? null,
       };
     }),
     runs,
     // A run that stops for an approval exits as a failure, but nothing failed when every ticket of it waits for a person.
-    jobs: jobs.map((job) => (job.state === 'failed' && job.ids.length && job.ids.every((id) => asking.has(id)) ? { ...job, state: 'needs you' as const } : job)),
+    jobs: jobs.map((job) => (job.kind === 'run' && job.state === 'failed' && job.ids.length && job.ids.every((id) => asking.has(id)) ? { ...job, state: 'needs you' as const } : job)),
     totals: spend(tickets.flatMap((ticket) => ticket.agentUsage ?? [])),
     unattended: headline(ctx),
   };

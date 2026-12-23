@@ -1,0 +1,76 @@
+/** Looking after the project from the page: its settings, the doctor, what runs cost, and a restart of the board. */
+import { z } from 'zod';
+import type { Context } from '../context.ts';
+import { loadConfig } from '../config/load.ts';
+import type { Check } from '../doctor/doctor.ts';
+import { Refused } from './actions.ts';
+import { askFactory } from './ask.ts';
+import { parsed, type Answer, type Host, type Read } from './host.ts';
+import { withoutRoot } from './jobs.ts';
+import { saveSettings, settings } from './settings.ts';
+import { usage } from './usage.ts';
+
+const NAMES: Record<string, string> = {
+  config: 'Settings file', tickets: 'Tickets', ids: 'Ticket ids', 'id-branches': 'Ids across branches', unreleased: 'Waiting for a release',
+  board: 'Ticket list', recommendations: 'Recommended agents', quality: 'Ticket criteria', depends: 'Dependencies', commands: 'Check commands',
+  git: 'Git and main branch', 'git-mode': 'Way of merging', release: 'Release setup', ports: 'Ports', managed: 'Guide for agents',
+  gitignore: 'Ignored folders', worktrees: 'Worktrees', 'stopped-runs': 'Stopped runs',
+};
+
+async function doctor(ctx: Context, fix = false): Promise<Check[]> {
+  try {
+    return await askFactory(ctx, ['doctor', '--json', ...fix ? ['--fix'] : []]) as Check[];
+  } catch (error) {
+    throw new Error(`The doctor could not run: ${(error as Error).message}\nRun it in a terminal: ${ctx.commands.tickets} doctor`, { cause: error });
+  }
+}
+
+const fixes = ({ ok, fix }: Check) => !ok && Boolean(fix?.includes('doctor --fix'));
+
+async function health({ ctx }: Host) {
+  const checks = await doctor(ctx);
+  return {
+    checks: checks.map((check) => ({
+      name: NAMES[check.id] ?? (check.id.startsWith('agent-') ? `${ctx.providers[check.id.slice(6)]?.name ?? check.id.slice(6)} agent` : check.id),
+      state: check.ok ? 'ok' as const : check.level === 'error' ? 'fail' as const : 'warn' as const,
+      text: withoutRoot(ctx, check.message),
+      fix: check.fix ? withoutRoot(ctx, check.fix) : null,
+    })),
+    fixable: checks.some(fixes),
+  };
+}
+
+async function repair({ ctx }: Host): Promise<Answer> {
+  const before = ctx.gitRaw('status', '--porcelain');
+  const left = (await doctor(ctx, true)).filter((check) => !check.ok);
+  const changed = ctx.gitRaw('status', '--porcelain') !== before;
+  return { message: `Repaired what could be.${left.length ? ` ${left.length} left to look at.` : ' Everything checks out.'}${changed ? ' Files changed: look with git status, then commit them.' : ''}` };
+}
+
+function restart({ ctx, jobs, restart: again }: Host): Answer {
+  if (!again) throw new Refused(`This board cannot restart itself. Stop it, then start it with: ${ctx.commands.tickets} ui`);
+  const running = jobs.running();
+  if (running) throw new Refused(`${running === 1 ? 'A run' : `${running} runs`} started from this board would keep going, but the board could no longer stop it or show its output. Wait for it to end.`);
+  try {
+    loadConfig(ctx.root);
+  } catch (error) {
+    throw new Refused(`The board would not start again. ${withoutRoot(ctx, (error as Error).message)}\nFix it, then check with: ${ctx.commands.tickets} doctor`);
+  }
+  again();
+  return { message: 'Restarting the board. This takes a few seconds.' };
+}
+
+const schema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('settings'), version: z.string().max(100), changes: z.record(z.string().max(100), z.union([z.null(), z.boolean(), z.number(), z.string().max(20_000), z.array(z.string().max(200)).max(20)])) }),
+  z.strictObject({ action: z.literal('doctor-fix') }),
+  z.strictObject({ action: z.literal('restart') }),
+]);
+
+export const actions: Record<string, z.ZodType> = { settings: schema, 'doctor-fix': schema, restart: schema };
+export const reads: Record<string, Read> = { '/api/settings': settings, '/api/doctor': health, '/api/usage': usage };
+
+export async function perform(host: Host, body: unknown): Promise<Answer> {
+  const act = parsed(schema, body);
+  if (act.action === 'settings') return saveSettings(host, act);
+  return act.action === 'doctor-fix' ? repair(host) : restart(host);
+}

@@ -27,13 +27,22 @@ export function rememberPull(ctx: Context, branch: string, url: string | undefin
   writeFileSync(file(ctx), JSON.stringify(pulls));
 }
 
+/** The address of the pull request a run opened for `branch`. */
+export function keptPull(ctx: Context, branch: string): string | undefined {
+  const kept = load(ctx)[branch];
+  return kept && /^https?:\/\//.test(kept) ? kept : undefined;
+}
+
+/** Whether `factory merge` merges the pull request of `branch`, rather than the branch here. */
+export const mergesPull = (ctx: Context, branch: string) => ctx.config.git.mode === 'pr' || (ctx.config.git.mode === 'merge' && keptPull(ctx, branch) !== undefined);
+
 /**
  * The pull request of `branch`; or, for one that was opened by hand or before addresses were kept, the Git host's
  * page that compares it with main, which leads to its pull request or offers to open one.
  */
 export function pullLink(ctx: Context, branch: string): { url: string; label: string } | null {
-  const kept = load(ctx)[branch];
-  if (kept && /^https?:\/\//.test(kept)) return { url: kept, label: 'Open the pull request' };
+  const kept = keptPull(ctx, branch);
+  if (kept) return { url: kept, label: 'Open the pull request' };
   const { remote, main } = ctx.config.git;
   if (!hasRemote(ctx) || !ctx.git('for-each-ref', '--format=%(refname)', `refs/remotes/${remote}/${branch}`)) return null;
   const url = compareUrl(ctx.git('remote', 'get-url', remote), main, branch);

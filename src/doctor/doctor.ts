@@ -9,7 +9,7 @@ import { appendManaged } from '../init/managed.ts';
 import { settingsFrom, type Settings } from '../init/settings.ts';
 import { findExecutable, readText, type Exec } from '../init/system.ts';
 import { lockHolder } from '../lock/lock.ts';
-import { guideBlock } from '../init/templates.ts';
+import { guideBlock, ticketsReadme } from '../init/templates.ts';
 import { managedFiles, upgrade } from '../init/upgrade.ts';
 import { ticketWarnings } from '../tickets/quality.ts';
 
@@ -309,6 +309,8 @@ function managedCheck(dir: string, settings: Settings, options: DoctorOptions, a
     upgrade(dir);
     const guide = managedFiles(dir, settings).find((file) => file.path === settings.guide);
     if (guide?.state === 'missing') writeFileSync(join(dir, settings.guide), appendManaged(readText(join(dir, settings.guide)) ?? '# Agent guide\n', guideBlock(settings)));
+    const readme = join(dir, settings.tickets, 'README.md');
+    if (existsSync(join(dir, settings.tickets)) && !existsSync(readme)) writeFileSync(readme, ticketsReadme(settings));
   }
   // A tickets README the project wrote itself has no block, and that is its choice.
   const wrong = managedFiles(dir, settings).filter((file) => file.state !== 'current'

@@ -215,6 +215,14 @@ describe('doctor', () => {
     expect(readFileSync(join(root, 'AGENTS.md'), 'utf8')).toBe(`${START}\n`);
   });
 
+  it('writes a tickets README that is not there', () => {
+    const { root, check } = setup();
+    rmSync(join(root, 'docs/tickets/README.md'));
+    failing(check('managed'), /docs\/tickets\/README\.md is missing its factory block/);
+    expect(check('managed', { fix: true }).ok).toBe(true);
+    expect(readFileSync(join(root, 'docs/tickets/README.md'), 'utf8')).toContain(START);
+  });
+
   it('accepts a tickets README the project wrote', () => {
     const { root, check } = setup();
     write(root, { 'docs/tickets/README.md': 'Ours.\n' });

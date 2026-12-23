@@ -5,11 +5,14 @@
  * elsewhere, and then looking needs the key too.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { gzipSync } from 'node:zlib';
-import type { Context } from '../context.ts';
+import { join } from 'node:path';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { CONFIG_FILE } from '../config/defaults.ts';
+import { loadConfig } from '../config/load.ts';
+import { createContext, type Context } from '../context.ts';
 import { factoryVersion } from '../factory-version.ts';
 import { fill } from '../init/templates.ts';
 import { watchLimits } from '../notify/limits.ts';
@@ -17,10 +20,15 @@ import { notifies } from '../notify/send.ts';
 import { perform, Refused } from './actions.ts';
 import { Agents } from './agents.ts';
 import { appFile, iconPath } from './app.ts';
+import { packing, readAssets, type Assets } from './assets.ts';
+import * as commands from './commands.ts';
+import type { Host } from './host.ts';
 import { Files } from './files.ts';
 import { keptKey } from './key.ts';
 import { Jobs, withoutRoot } from './jobs.ts';
+import * as setup from './setup.ts';
 import { projectName, uiBoard, uiChanges, uiDiff, uiState } from './state.ts';
+import { Lists, row, today, type State } from './views.ts';
 
 const DEFAULT_PORT = 4747;
 
@@ -28,7 +36,7 @@ const BODY_LIMIT = 200_000;
 
 export type Ui = { url: string; port: number; key: string | undefined; jobs: Jobs; close: () => Promise<void> };
 /** `key` is undefined for a read-only board on this computer. `allowHost` is the name a proxy serves the board under. */
-type Site = { ctx: Context; port: number; key: string | undefined; readOnly: boolean; allowHost: string | undefined; jobs: Jobs; agents: Agents; files: Files; html: string };
+type Site = { ctx: Context; port: number; key: string | undefined; readOnly: boolean; allowHost: string | undefined; jobs: Jobs; agents: Agents; files: Files; assets: Assets; lists: Lists; seen?: { at: number; state: State }; configAt: number; restart?: () => void };
 
 const listen = (server: Server, port: number) => new Promise<void>((resolve, reject) => {
   server.once('error', reject);
@@ -48,33 +56,55 @@ function send(response: ServerResponse, status: number, type: string, body: stri
 
 const json = (response: ServerResponse, status: number, data: unknown) => send(response, status, 'application/json; charset=utf-8', JSON.stringify(data));
 
+/** Requests that come together read the project once. Short enough that nobody sees the difference. */
+const SAME_LOOK_MS = 700;
+
+function stateNow(site: Site): State {
+  if (!site.seen || Date.now() - site.seen.at > SAME_LOOK_MS) site.seen = { state: uiState(site.ctx, site.jobs.list(site.ctx), site.readOnly), at: Date.now() };
+  return site.seen.state;
+}
+
+/** Settings changed since the start, on the board or by hand, count from the next request. Broken ones are not taken. */
+function refresh(site: Site): void {
+  const file = join(site.ctx.root, CONFIG_FILE);
+  try {
+    const at = statSync(file).mtimeMs;
+    if (at === site.configAt) return;
+    site.ctx = { ...createContext(site.ctx.root, loadConfig(site.ctx.root), site.ctx.env), log: site.ctx.log };
+    site.configAt = at;
+    site.seen = undefined;
+  } catch {
+    // The doctor's part of the page says what is wrong with it.
+  }
+}
+
 /** The page asks every few seconds, often from a phone: an answer it already has is not sent again, and a new one is packed. */
-function state(site: Site, request: IncomingMessage, response: ServerResponse): void {
+function answer(site: Site, request: IncomingMessage, response: ServerResponse, data: unknown): void {
   const { headers } = request;
-  const project = projectName(site.ctx);
-  const app = { manifest: manifestPath(site), icon: iconPath(project) };
-  const body = JSON.stringify({ ...uiState(site.ctx, site.jobs.list(site.ctx), site.readOnly), app });
+  const body = JSON.stringify(data);
   const mark = createHash('sha256').update(body).digest('base64url').slice(0, 22);
   // They have the key, so the next page they load may carry the project's name.
   if (!knowsName(site, request)) response.setHeader('Set-Cookie', `${appCookie(site)}=${appPass(site)}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${headers.host?.toLowerCase() === site.allowHost ? '; Secure' : ''}`);
   if (headers['x-factory-have'] === mark) return send(response, 204, 'application/json; charset=utf-8', '');
-  const packed = /\bgzip\b/.test(String(headers['accept-encoding'] ?? ''));
-  send(response, 200, 'application/json; charset=utf-8', packed ? gzipSync(body) : body, { 'X-Factory-State': mark, ...packed && { 'Content-Encoding': 'gzip' } });
+  const packed = packing(headers['accept-encoding']);
+  send(response, 200, 'application/json; charset=utf-8', packed === 'br' ? brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }) : packed ? gzipSync(body) : body, { 'X-Factory-State': mark, ...packed && { 'Content-Encoding': packed } });
 }
 
 const escaped = (text: string) => text.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
 
 /** A phone names an installed app after the page as it was sent, so the name is in it from the start for those who may know it. */
 function page(site: Site, request: IncomingMessage, response: ServerResponse): void {
-  // A new nonce each time: only the page's own style and script run.
-  const nonce = randomBytes(16).toString('base64');
+  // Only the page's own files run: not `self`, which would take in a ticket's files at /files/.
+  const own = `${originOf(site, request.headers.host!.toLowerCase())}/ui/`;
   const project = knowsName(site, request) ? projectName(site.ctx) : undefined;
-  const html = fill(site.html, {
-    nonce, app: escaped(project ?? 'Factory'), title: escaped(project === undefined ? 'Board' : `${project} board`),
+  const html = fill(site.assets.html, {
+    mark: site.assets.mark, app: escaped(project ?? 'Factory'), title: escaped(project === undefined ? 'Board' : `${project} board`),
     manifest: project === undefined ? '/manifest.webmanifest' : manifestPath(site), icon: iconPath(project),
   });
-  send(response, 200, 'text/html; charset=utf-8', html, {
-    'Content-Security-Policy': `default-src 'none'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; media-src 'self'; frame-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  const packed = packing(request.headers['accept-encoding']) && 'gzip';
+  send(response, 200, 'text/html; charset=utf-8', packed ? gzipSync(html) : html, {
+    ...packed && { 'Content-Encoding': packed },
+    'Content-Security-Policy': `default-src 'none'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; media-src 'self'; frame-src 'self'; style-src ${own}; script-src ${own}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   });
 }
 
@@ -162,8 +192,26 @@ async function act(site: Site, request: IncomingMessage, response: ServerRespons
   const no = denied(site, request);
   if (no) throw no;
   const body = await readBody(request);
-  // From here to the answer nothing else runs, so what is checked is what is changed.
-  json(response, 200, perform(ctx, jobs, uiBoard(ctx, jobs.list(ctx)), body));
+  const name = String((body as { action?: unknown } | null)?.action);
+  const more = [commands, setup].find(({ actions }) => Object.hasOwn(actions, name));
+  try {
+    // For the page's plain changes nothing else runs from here to the answer, so what is checked is what is changed.
+    json(response, 200, more ? await more.perform(host(site), body) : perform(ctx, jobs, uiBoard(ctx, jobs.list(ctx)), body));
+  } finally {
+    site.seen = undefined;
+  }
+}
+
+/** What the parts of the page beyond tickets work with. */
+const host = (site: Site): Host => ({ ctx: site.ctx, jobs: site.jobs, state: () => stateNow(site), restart: site.restart });
+
+/** A page's own file. Its address changes with its content, so a browser never asks for it again. */
+function asset({ assets }: Site, address: string, { headers }: IncomingMessage, response: ServerResponse): void {
+  const [mark, name = ''] = address.split('/');
+  const file = mark === assets.mark ? assets.files.get(name) : undefined;
+  if (!file) return json(response, 404, { error: 'This page is older than the board. Reload it.' });
+  const packed = packing(headers['accept-encoding']);
+  send(response, 200, file.type, packed ? file[packed] : file.body, { 'Cache-Control': 'public, max-age=31536000, immutable', Vary: 'Accept-Encoding', ...packed && { 'Content-Encoding': packed } });
 }
 
 const withPass = (found: ReturnType<Files['list']>, pass: string) =>
@@ -174,25 +222,39 @@ async function look(site: Site, path: string, query: URLSearchParams, request: I
   const id = query.get('id') ?? '';
   const orMissing = (data: unknown, error: string) => (data === undefined ? json(response, 404, { error }) : json(response, 200, data));
   const named = !allowHost || sameKey(query.get('pass'), appPass(site));
-  const app = appFile(path, Number(query.get('color')), named ? projectName(ctx) : undefined);
+  const app = appFile(path, Number(query.get('color')), named ? projectName(ctx) : undefined, site.assets);
+  const say = (data: unknown) => answer(site, request, response, data);
+  const more = [commands, setup].find(({ reads }) => Object.hasOwn(reads, path));
   if (path === '/') page(site, request, response);
   else if (app) send(response, 200, app.type, app.body, app.policy ? { 'Content-Security-Policy': app.policy } : {});
-  else if (path === '/api/state') state(site, request, response);
+  else if (path.startsWith('/ui/')) asset(site, path.slice('/ui/'.length), request, response);
+  else if (path === '/api/today') say(today(stateNow(site)));
+  else if (path === '/api/tickets') {
+    const state = stateNow(site);
+    say(site.lists.answer(state.tickets.map((ticket) => row(state, ticket)), query.get('have')));
+  } else if (path === '/api/ticket') {
+    const state = stateNow(site), ticket = state.tickets.find((one) => one.id === id);
+    if (ticket) say({ ...row(state, ticket), ...ticket });
+    else orMissing(undefined, `No such ticket. List them with ${ctx.commands.tickets} list.`);
+  } else if (path === '/api/state') say({ ...stateNow(site), app: { manifest: manifestPath(site), icon: iconPath(projectName(ctx)) } });
+  else if (more) say(await more.reads[path]!(host(site), query));
   else if (path === '/api/agents') json(response, 200, await agents.read(ctx, query.has('fresh')));
   else if (path === '/api/changes') orMissing(uiChanges(ctx, id), `No such ticket. List them with ${ctx.commands.tickets} list.`);
   else if (path === '/api/files') orMissing(allowHost ? withPass(files.list(ctx, id), filePass(site, id)) : files.list(ctx, id), `No such ticket. List them with ${ctx.commands.tickets} list.`);
   else if (path === '/api/diff') orMissing(uiDiff(ctx, id, query.get('branch') ?? '', query.get('path') ?? ''), 'That file is not among the changes any more.');
   else if (path === '/api/output') {
     const text = jobs.output(ctx, Number(id));
-    orMissing(text === undefined ? undefined : { text }, 'That run is no longer listed.');
+    if (text === undefined) orMissing(undefined, 'That run is no longer listed.');
+    else say({ text });
   } else json(response, 404, { error: 'Nothing here.' });
 }
 
 async function handle(site: Site, request: IncomingMessage, response: ServerResponse): Promise<void> {
+  refresh(site);
   const { ctx, port, allowHost } = site;
   // Another site's name pointed at 127.0.0.1 (DNS rebinding) arrives with that name as Host.
-  const host = request.headers.host?.toLowerCase();
-  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}` && (!host || host !== allowHost)) {
+  const name = request.headers.host?.toLowerCase();
+  if (name !== `127.0.0.1:${port}` && name !== `localhost:${port}` && (!name || name !== allowHost)) {
     return json(response, 403, { error: `Open http://127.0.0.1:${port}/ instead. To reach the board by another name through a proxy, start it with ${ctx.commands.tickets} ui --allow-host <name>.` });
   }
   const [path = '/', query] = (request.url ?? '/').split('?');
@@ -203,7 +265,7 @@ async function handle(site: Site, request: IncomingMessage, response: ServerResp
     // A proxy may send any Host, so with one in front no request counts as coming from this computer. The page itself holds nothing.
     if (allowHost && path.startsWith('/api/') && !sameKey(request.headers['x-factory-key'], site.key!)) throw noKey(ctx);
     if (acting) await act(site, request, response);
-    else if (path.startsWith('/files/')) ticketFile(site, path.slice('/files/'.length), host, response);
+    else if (path.startsWith('/files/')) ticketFile(site, path.slice('/files/'.length), name, response);
     else await look(site, path, new URLSearchParams(query), request, response);
   } catch (error) {
     const message = withoutRoot(ctx, (error as Error).message);
@@ -214,12 +276,12 @@ async function handle(site: Site, request: IncomingMessage, response: ServerResp
 }
 
 /** `port` is binding: taken means failure. Without it, `preferred` or else any free one. */
-export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, readOnly = false, allowHost }: { port?: number; preferred?: number; readOnly?: boolean; allowHost?: string } = {}): Promise<Ui> {
-  const key = allowHost ? keptKey(ctx, readOnly) : readOnly ? undefined : randomBytes(24).toString('base64url');
+export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, readOnly = false, allowHost, restart, key: handed }: { port?: number; preferred?: number; readOnly?: boolean; allowHost?: string; restart?: () => void; key?: string } = {}): Promise<Ui> {
+  // A board that starts itself again hands its key on, so that the open page keeps working.
+  const key = allowHost ? keptKey(ctx, readOnly) : readOnly ? undefined : handed ?? randomBytes(24).toString('base64url');
   // The page is kept with the version it belongs to: an update on disk must not pair a new page with this older server.
   factoryVersion();
-  const html = readFileSync(new URL('../../templates/ui.html', import.meta.url), 'utf8');
-  const site: Site = { ctx, port: 0, key, readOnly, allowHost, jobs: new Jobs(), agents: new Agents(), files: new Files(), html };
+  const site: Site = { ctx, port: 0, key, readOnly, allowHost, jobs: new Jobs(), agents: new Agents(), files: new Files(), assets: readAssets(), lists: new Lists(), configAt: statSync(join(ctx.root, CONFIG_FILE), { throwIfNoEntry: false })?.mtimeMs ?? 0, restart };
   const server = createServer((request, response) => void handle(site, request, response));
   try {
     await listen(server, port ?? preferred);

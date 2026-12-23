@@ -10,18 +10,22 @@ factory ui --allow-host board.example.com  # behind an HTTPS proxy, see below
 
 The port is 4747, or a free one when that is taken. With `--port`, a taken port is an error.
 
-## What it shows
+## The screens
 
-The project's name (`project.name` in `factory.config.json`, or else its folder's) and the version of factory are at the top. Below them are four tabs, with a count where something waits or runs; the page opens on **Needs you** when anything does, else on the board.
+The project's name (`project.name` in `factory.config.json`, or else its folder's) and the version of factory are at the top. On a phone the menu is at the bottom; on a wide screen it is at the side, with **Cost**, **Settings** and **All actions** as well, which a phone has under **Project**.
 
-- **Needs you:** questions, approvals, finished branches to merge, tickets whose last run stopped, with the reason, and drafts to read. Each says what is asked and has a button for the first step; the ticket has the whole question and the box to answer in.
-- **Runs:** what is running in this checkout and its worktrees, with what its agent is doing now or how far its checks are, what died, and what was started from the page. **Output** opens **At a glance**: what the agent said and changed, how commands and checks ended, and what needs you. **Full output** has every line: see [what a run prints](architecture.md#what-a-run-prints). Times are in your own time zone.
-- **Agents:** for each installed agent, how full its usage windows are, when they reset, and whether it is ready, filling up (`agents.limits.warnAt`), nearly out (`stopAt`) or out. This is asked of the agents' own CLIs, without a model request, at most every five minutes or on Refresh. When a CLI does not answer, its last run's reading is shown and dated.
-- **The board:** a column per status, by priority, with the newest first in the finished ones, which open on request. A long column shows its first 40 tickets (20 on a phone) and a button for more. A ticket being run sits in the in-progress column with its phase.
-- **Files:** **Review the files** opens everything to look at for a ticket in one place, with the arrow keys to step through: the files recorded for review (`factory review <id> add`), its designs, then each file the branch changes. Approving or asking for changes is at the bottom.
-- **A ticket:** what, criteria, dependencies, attempts and cost, notes, and the files its branch changes against main with their diffs. Only committed changes are listed.
+- **Today:** what needs you comes first, each with its first step: a question with a box to answer in, a plan or draft to read, work to review, a finished ticket to merge, or a run that stopped, with the reason. Then what is up next, what is being built now, what waits for a release and what was finished since yesterday.
+- **Tickets:** all of them, grouped by what happens next, with a search and filters. Finished ones open on request. Select several to build or move them together.
+- **A ticket:** how far it is (written, building, checks, your review, released) and what is asked of you, then what, criteria, dependencies, designs, attempts and cost, and notes. **More** holds the rest: edit it, have an agent revise a draft, choose the agent, add a note or a file to review, move it.
+- **Its files:** everything to look at in one place, a file at a time: the files recorded for review (`factory review <id> add`), its designs, then each file the branch changes, with its diff against main. Only committed changes are listed. Approving or asking for changes is at the bottom.
+- **New:** describe it in a line or two and have an agent write it up, write it yourself, or import GitHub issues (with `gh`).
+- **Runs:** what is running in this checkout and its worktrees, what died, and everything started from the board. A run opens **At a glance**: what the agent said and changed, how commands and checks ended, and what needs you. **Full output** has every line: see [what a run prints](architecture.md#what-a-run-prints). Times are in your own time zone.
+- **Project:** merge and release, run the checks here or on main, what the doctor says with a repair button, and for each installed agent how full its usage windows are and when they reset. That is asked of the agents' own CLIs, without a model request, at most every five minutes. When a CLI does not answer, its last run's reading is shown and dated.
+- **Cost:** what runs took, by agent and by week, the dearest tickets, and what the numbers suggest changing. Costs in different units are listed apart.
+- **Settings:** see [below](#settings-from-the-board).
+- **All actions:** everything the board can do, with a search. `/` opens it from any screen.
 
-Recorded cost and agent time are at the top; costs in different units are listed apart. The page refreshes every few seconds while its tab is visible. A ticket file that does not parse is named at the top until it is fixed. `/` jumps to the filter. The epic menu narrows the board and **Needs you** to one epic, and is preselected when you run the queue or add a ticket.
+The page refreshes every few seconds while its tab is visible. A ticket file that does not parse is named at the top until it is fixed.
 
 ## Designs
 
@@ -36,30 +40,58 @@ Files are read from the ticket's worktree or branch when it has one, else from t
 | Answer, approve a plan, accept a draft | `factory answer`, `accept` |
 | Approve, ask for changes | `factory approve`, `changes` |
 | New ticket, edit | `factory new`, and editing the ticket's file |
-| Move (also by dragging a card), agent, note | `factory move`, `recommend`, `note` |
-| Run a ticket, with an optional budget | `factory run <id> --rerun --parallel 1` |
-| Run it with another agent or model | the same with `--provider` and `--model`, or `--handoff` when another agent's work is on its branch |
-| **Select** several tickets and run them | `factory run <id> <id> --rerun --parallel <n>` |
-| Run the queue or one epic | `factory run --parallel <n>`, with `--epic` |
+| Have an agent write or revise a ticket | `factory draft`, with `--edit <id>` to revise |
+| Import issues | `factory import github <number>` |
+| Move, agent, note, file to review | `factory move`, `recommend`, `note`, `review <id> add` |
+| Build a ticket, with an optional budget | `factory run <id> --rerun --parallel 1` |
+| Build it with another agent or model | the same with `--provider` and `--model`, or `--handoff` when another agent's work is on its branch |
+| Build several | `factory run <id> <id> --rerun --parallel <n>` |
+| Build the queue or one epic | `factory run --parallel <n>`, with `--epic`; or `--unattended` |
+| Merge finished tickets, and release them | `factory merge <id> --release` |
+| Release what is merged | `factory release` |
+| Run the checks, one check, or those on main | `factory gate`, `verify`, `verify-main` |
+| Repair the setup | `factory doctor --fix` |
+| Send a test notice | `factory notify` |
+| Change a setting | editing `factory.config.json` |
+| Restart the board | Ctrl-C, then `factory ui` again |
+
+What cannot be undone, costs money or changes main is asked first, with what will happen.
+
+## Merging and releasing
+
+A finished ticket has **Review and merge**, which says what will happen before it does it. `factory merge` does the same from a terminal:
+
+- With `git.mode` set to `pr` it merges the ticket's pull request with `gh`, and only as it was built and checked here: when someone has added a commit since, look at that first. Your Git host's own rules, such as required reviews, still hold.
+- Otherwise it merges the branch into main here, and pushes unless `git.push` is off. In `local` mode nothing is pushed. When main has moved since the ticket was built, the branch is rebased first, and when more than tickets changed the gate runs again on the two together.
+
+A conflict, a failed gate or uncommitted work stops it with what to do, and leaves main and the branch as they were. It never forces anything. With `release.when: "after-merge"` you can release in the same step.
+
+## Settings from the board
+
+The settings people change often are on one screen, check commands included. A save checks the whole file first and changes nothing when something is wrong; everything else in the file stays as it was. The change is then committed on main by itself, since runs in worktrees read the settings from there. When main is not checked out, or the file already had changes, it is saved without a commit and says what to run.
+
+Ticket ids, folders and statuses are only named there: changing them would lose track of the tickets you have, so do that in the file.
+
+**A check is a command that runs on the computer with the board, as you.** That is why the board needs its key to change anything.
 
 ## When a run stops
 
-The ticket stays under **Needs you** with what happened: the agent ran out of usage and when that resets, it stopped on something it could not solve, a check failed, or the run was stopped. The work so far is kept, and there are two ways on:
+The ticket stays on **Today** with what happened: the agent ran out of usage and when that resets, it stopped on something it could not solve, a check failed, or the run was stopped. The work so far is kept, and there are two ways on:
 
-- **Continue** runs it again with the same agent. Running it from the page counts as the yes that a terminal asks for after a blocked run.
-- **Hand over** passes the branch, its commits and its uncommitted work to another installed agent. The one with the most room is suggested, and the dialog lets you choose another, and a model. The new agent is told what the last one left.
+- **Go on** runs it again with the same agent. Running it from the page counts as the yes that a terminal asks for after a blocked run.
+- **Choosing another agent** there hands the ticket over: it passes the branch, its commits and its uncommitted work to another installed agent. The new agent is told what the last one left.
 
 To have factory do this by itself, list the agents that may take over in `agents.limits.handoff` (see [settings](settings.md)).
 
 ## What is offered when
 
-It offers only what fits the ticket now. A ticket that is being run cannot be changed, and one with work on a branch keeps its criteria and agent. An edit is refused when the file changed after you opened it. Merging is left to you: a finished ticket under **Needs you** has a button that opens its pull request on your Git host. When factory did not open it itself, the button leads to the host's page for the branch instead.
+It offers only what fits the ticket now. A ticket that is being run cannot be changed, and one with work on a branch keeps its criteria and agent. An edit is refused when the file changed after you opened it. A finished ticket also links to its pull request on your Git host. When factory did not open it itself, the link leads to the host's page for the branch instead.
 
 A run works in a worktree, so your checkout is not switched; ticket edits on main are committed first, as with any parallel run. **With `git.mode` set to `merge`, a run started here merges into main by itself**, and the page says so before it starts. Stop does what Ctrl-C does: the work is kept. A run goes on when you close the page or stop `factory ui`, but only the `factory ui` that started it can stop it from the page. Output is kept in `ui/` in the runs folder.
 
 ## From your phone
 
-On a phone the tabs are at the bottom. The board shows one status at a time, chosen at the top; the filter looks into all of them. The back gesture closes an open ticket or dialog. To reach a board on a server, put an HTTPS proxy in front of it and name the proxy's host:
+The board is made for a phone on a slow network: the first visit loads about 25 KB, and later ones only what changed. The rest loads when you open it. To reach a board on a server, put an HTTPS proxy in front of it and name the proxy's host:
 
 ```sh
 factory ui --allow-host board.example.com
@@ -86,11 +118,13 @@ factory ui --port 4748 --allow-host <machine>.<tailnet>.ts.net:8443
 - **iPhone and iPad:** in Safari, Share, then Add to Home Screen.
 - **Android:** in Chrome, the menu, then Add to Home screen or Install app.
 
-The name is `project.name` in the config, or else the folder's. An app keeps the name it was installed with: to change it, remove the app and add it again. The app may have storage of its own: if it asks for the key, paste the printed address there once. It shows the board live and keeps no copy of it, so it needs the connection to your server; when the board is out of reach, it says what to check.
+The name is `project.name` in the config, or else the folder's. An app keeps the name it was installed with: to change it, remove the app and add it again. The app may have storage of its own: if it asks for the key, paste the printed address there once.
 
 On a public name, add a sign-in of the proxy's own in front. A proxy must pass on the `Host` it was asked for (Caddy does; nginx needs `proxy_set_header Host $host;`).
 
-After updating factory, restart the board: until then it goes on with the version it started with, and says so.
+**Without a connection,** the board opens with Today as it last was and says from when that is. An answer you write is kept on the phone and sent when the board can be reached again. Everything else, such as building and approving, needs the connection. The phone keeps this one screen and nothing else of the project; with `--allow-host` it stays until you clear the site's data, so do that on a phone you give away.
+
+After updating factory, restart the board: until then it goes on with the version it started with, and says so, with a button that restarts it. That waits until nothing it started is running.
 
 To keep it running, use a service under the user that owns the checkout and is signed in to the agents, never root. With systemd, `KillMode=process` lets runs go on when the board restarts:
 
@@ -109,8 +143,6 @@ With `--allow-host`:
 - `--read-only` has a key of its own (`factory-ui-key-read-only`).
 - A taken port is an error, since the proxy points at one.
 - The address of a design or review file opens that ticket's files without the key, so do not share it either.
-
-Merging stays with you: with `git.mode` set to `pr` you can review and merge from the phone on your Git host.
 
 ## Notices
 

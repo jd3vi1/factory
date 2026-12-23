@@ -40,7 +40,20 @@ function write(path, text) {
   writeFileSync(path, text);
 }
 
+/** A drafting run asks for a ticket in words, and writes nothing. */
+async function draft(prompt) {
+  const asked = (/^(?:The request|The change asked for): (.+)$/m.exec(prompt)?.[1] ?? 'A new page').trim();
+  if (cli === 'claude') say({ type: 'assistant', message: { content: [{ type: 'text', text: 'I read the project, then write the ticket.' }] } });
+  await wait(4000);
+  finish({
+    title: asked.slice(0, 80), type: 'feature', priority: 'P2', epic: 'Checkout', what: `Asked for: ${asked}`,
+    criteria: ['It works as asked', 'A test covers it'], startHere: ['src/price.js'], verify: ['node --test test'], dependsOn: [],
+    recommended: { agent: 'claude', model: 'sonnet', effort: 'medium', why: 'A clear, small change.' },
+  });
+}
+
 async function work(prompt) {
+  if (prompt.startsWith('You are writing one ticket')) return draft(prompt);
   // A resumed session is told only the ticket's number and what failed.
   const file = /Ticket file: (\S+\.json)/.exec(prompt)?.[1] ?? `docs/tickets/${readdirSync('docs/tickets').find((name) => name.startsWith(`${/ticket (\S+),/.exec(prompt)[1]}-`))}`;
   const read = () => JSON.parse(readFileSync(file, 'utf8'));

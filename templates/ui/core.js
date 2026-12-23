@@ -1,0 +1,486 @@
+/**
+ * What every screen shares: drawing, the way to the server, the parts they are built from, and the address bar.
+ *
+ * A screen is a module with `render({ today, rows, data, params })`, which returns nodes or `{ body, foot }` and changes
+ * nothing. It may also have `load(params)` for data of its own, `live` to load that again with every look at the server,
+ * and `needsRows` for the ticket list. `tab` names the menu entry it belongs to. `watch(today, params)` returns the part
+ * of `today` it is drawn from, when a redraw for anything else would disturb it.
+ */
+export const $ = (id) => document.getElementById(id);
+
+/** Ticket text may come from strangers, so it only ever becomes text nodes. */
+export function el(tag, props, ...children) {
+  const node = document.createElement(tag);
+  const { key: name, since, aria, data, ...rest } = props || {};
+  Object.assign(node, rest);
+  if (name) node.dataset.key = name;
+  if (aria) node.setAttribute('aria-label', aria);
+  if (data) Object.assign(node.dataset, data);
+  if (since) { node.dataset.since = since; node.textContent = ago(since); }
+  node.append(...children.flat(4).filter((child) => child !== null && child !== undefined && child !== false && child !== '' && child !== true));
+  return node;
+}
+const SVG = 'http' + '://www.w3.org/2000/svg';
+const ICONS = {
+  today: 'M4 11l8-7 8 7v9H4z', tickets: 'M5 5h14v4H5zM5 13h14v6H5z', new: 'M12 5v14M5 12h14', runs: 'M7 5l12 7-12 7z',
+  project: 'M4 7h16M4 12h16M4 17h16M9 5v4M15 10v4M8 15v4', back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', check: 'M5 12.5l4.5 4.5L19 7.5',
+  warn: 'M12 4l9 16H3zM12 10v4M12 17v.5', open: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', bad: 'M6 6l12 12M18 6L6 18',
+};
+export function icon(name, className = '') {
+  const svg = document.createElementNS(SVG, 'svg'), path = document.createElementNS(SVG, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'icon ' + className);
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+// Words and numbers.
+export const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
+export function ago(iso) {
+  const total = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)) || 0, minutes = Math.floor(total / 60), hours = Math.floor(minutes / 60);
+  return total < 60 ? total + 's' : minutes < 60 ? minutes + 'm' : hours < 48 ? hours + 'h ' + (minutes % 60) + 'm' : Math.floor(hours / 24) + ' days';
+}
+/** A time in this browser's zone, with the day when that is not today. */
+export function clock(at) {
+  const time = new Date(at);
+  return time.toLocaleString(undefined, { ...(time.toDateString() !== new Date().toDateString() && { day: 'numeric', month: 'short' }), hour: '2-digit', minute: '2-digit' });
+}
+export const agentName = (id) => (app.today.agents.find((one) => one.id === id) || { name: id }).name;
+
+// The parts screens are built from.
+export const button = (label, onclick, props) => el('button', { type: 'button', onclick, ...props }, label);
+export const go = (label, route, props) => el('a', { href: '#/' + route, className: 'button', ...props }, label);
+export const link = (label, route, props) => el('a', { href: '#/' + route, ...props }, label);
+export const bar = (...children) => el('div', { className: 'bar' }, ...children);
+export const text = (value, className = '') => el('p', { className: 'text ' + className }, value);
+export const dim = (...children) => el('p', { className: 'dim small' }, ...children);
+/** tone: '', 'info', 'warn', 'bad' or 'good' */
+export const tag = (label, tone = '') => el('span', { className: 'tag ' + tone }, label);
+export const card = (...children) => el('div', { className: 'card' }, ...children);
+/** A titled part of a screen. Nothing at all when it has no content. */
+export function part(title, ...children) {
+  const found = children.flat(4).filter(Boolean);
+  return found.length ? el('section', null, title && el('h2', null, title), ...found) : null;
+}
+/** Rows in one box, each a node or a list of nodes. */
+export const list = (rows) => el('ul', { className: 'list' }, rows.filter(Boolean).map((row) => el('li', null, row)));
+/** A row that opens another screen. */
+export const openRow = (title, below, route, props) => el('a', { className: 'open', href: '#/' + route, ...props }, el('span', { className: 'grow' }, el('strong', null, title), below && el('span', { className: 'dim small' }, below)), icon('next'));
+export const checked = (done, ...children) => el('div', { className: 'checked ' + (done ? 'good' : 'dim') }, icon(done ? 'check' : 'open'), el('span', null, el('span', { className: 'hide' }, done ? 'Done: ' : 'Open: '), ...children));
+export const meter = (value, tone = '', aria = '') => el('progress', { max: 100, value, className: tone, aria });
+export const back = (label, route) => el('a', { className: 'back', href: '#/' + route }, icon('back'), label);
+
+const STEPS = ['Written', 'Building', 'Checks', 'Your review', 'Released'];
+/** Where a ticket is on its way. `words` say more than the step's name. */
+export function track(step, tone = 'info', words) {
+  return el('div', { className: 'track ' + tone }, el('div', { className: 'steps', ariaHidden: 'true' }, STEPS.map((name, at) => el('span', { className: (at < step ? 'on' : '') + (at === step - 1 ? ' now' : '') }, name))),
+    el('p', null, el('span', { className: 'hide' }, 'Step ' + step + ' of 5: '), words || STEPS[step - 1]));
+}
+/** How far a running gate is. The share is an estimate, from the time each check took in earlier runs. */
+export function checking({ step, index, of, usual, startedAt }) {
+  const spent = (Date.now() - new Date(startedAt)) / 1000;
+  const share = usual ? Math.min(99, Math.round(100 * (usual.before + Math.min(spent, usual.step * 0.95)) / usual.all)) : Math.round(100 * (index - 1) / of);
+  const left = usual ? Math.max(0, usual.all - usual.before - spent) : null;
+  const rest = left === null ? '' : spent > usual.step * 1.5 + 5 ? ', longer than usual' : left < 60 ? ', less than a minute left' : ', about ' + count(Math.round(left / 60), 'minute') + ' left';
+  return { share, words: 'Check ' + index + ' of ' + of + ': ' + step + rest };
+}
+/** The progress of a gate, which moves by itself between two looks at the server. */
+export function checkMeter(gate) {
+  const node = el('div', { className: 'gate', data: { gate: JSON.stringify(gate) } }, el('p', null), meter(0, '', 'Checks done'));
+  moveGate(node);
+  return node;
+}
+function moveGate(node) {
+  const { share, words } = checking(JSON.parse(node.dataset.gate));
+  node.children[0].textContent = words;
+  node.children[1].value = share;
+}
+
+/**
+ * A labelled field. `key` keeps what is typed when the screen is redrawn. `options` ([value, label] or a word) makes a
+ * menu, `type: 'textarea'` a box, `type: 'checkbox'` a switch with its hint beside it.
+ */
+export function field({ key, label, value = '', type = 'text', options, hint, rows = 4, ...rest }) {
+  const props = { key, name: key, ...rest };
+  if (type === 'checkbox') return el('label', { className: 'switch' }, el('span', { className: 'grow' }, el('strong', null, label), hint && el('span', { className: 'dim small' }, hint)), el('input', { type, checked: Boolean(value), ...props }));
+  const input = options ? el('select', props, options.map((one) => { const [id, shown] = Array.isArray(one) ? one : [one, one]; return el('option', { value: id }, shown); }))
+    : type === 'textarea' ? el('textarea', { rows, ...props }) : el('input', { type, ...props });
+  input.value = value;
+  return el('label', null, el('strong', null, label), input, hint && el('span', { className: 'dim small' }, hint));
+}
+/** One of a few, all in view: options are [value, label, hint]. */
+export const choices = ({ key, label, value, options, onchange }) => el('fieldset', null, el('legend', null, label), list(options.map(([id, shown, hint]) =>
+  el('label', { className: 'switch' }, el('input', { type: 'radio', name: key, key: key + ':' + id, value: id, checked: id === value, onchange: () => onchange(id) }), el('span', { className: 'grow' }, el('strong', null, shown), hint && el('span', { className: 'dim small' }, hint))))));
+/** What stands in a field of the screen or the open dialog now. */
+export const valueOf = (key) => { const node = [...document.querySelectorAll('[data-key]')].find((one) => one.dataset.key === key); return node ? (node.type === 'checkbox' ? node.checked : node.value.trim()) : ''; };
+export const lines = (value) => value.split('\n').map((line) => line.trim().replace(/^[-*]\s+(\[[ xX]\]\s+)?/, '')).filter(Boolean);
+
+let toastTimer;
+export function toast(message, ...extra) {
+  clearTimeout(toastTimer);
+  $('toast').replaceChildren(message, ...extra);
+  if ($('toast').matches(':popover-open')) $('toast').hidePopover();
+  $('toast').showPopover(); // Above an open dialog.
+  toastTimer = setTimeout(() => $('toast').hidePopover(), 6000);
+}
+
+/**
+ * Asks before something, or for a few words. `fields` are given to `field`; `submit` gets their values by key and may
+ * throw, and the dialog then stays open and says why.
+ */
+export function ask({ title, note, fields = [], label, danger = false, submit }) {
+  const problem = el('p', { className: 'bad text', role: 'alert', hidden: true });
+  const yes = el('button', { type: 'submit', className: danger ? 'danger' : 'primary' }, label);
+  const form = el('form', { onsubmit: async (event) => {
+    event.preventDefault();
+    yes.disabled = true;
+    problem.hidden = true;
+    try {
+      await submit(Object.fromEntries(fields.map(({ key }) => { const node = form.elements.namedItem(key); return [key, node.type === 'checkbox' ? node.checked : node.value.trim()]; })));
+      $('dialog').close();
+    } catch (error) {
+      problem.textContent = error.message;
+      problem.hidden = false;
+    }
+    yes.disabled = false;
+  } }, el('h2', { id: 'dialog-title' }, title), typeof note === 'string' ? text(note) : note, fields.map(field), problem, el('div', { className: 'bar end' }, button('Cancel', () => $('dialog').close()), yes));
+  $('dialog').replaceChildren(form);
+  if (!$('dialog').open) $('dialog').showModal();
+}
+
+// The key comes after the # of the printed address. Keep it for later visits, and out of the address bar.
+let key = null;
+// Behind a proxy the name is this board's alone, and a phone closes tabs by itself, so there it is kept for good. On
+// this computer another program may get the port next, and must not find it.
+const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
+const store = () => local ? sessionStorage : localStorage;
+const keep = { get: (name) => { try { return JSON.parse(store().getItem(name)); } catch { return null; } }, set: (name, value) => { try { if (value === null) store().removeItem(name); else store().setItem(name, JSON.stringify(value)); } catch { /* Kept until the page closes. */ } } };
+const keyIn = (value) => /^(?:.*#key=)?([\w-]{20,})$/.exec(value.trim());
+function useKey(value) {
+  key = value;
+  try { store().setItem('factory-key', key); } catch { /* Kept until the page closes. */ }
+}
+
+/** What is known of the project. `today` is the first screen's data and the project's settings; `rows` the ticket list. */
+export const app = { today: null, rows: null, online: true, busy: false, savedAt: null };
+export const canAct = () => Boolean(app.today) && !app.today.readOnly && Boolean(key) && app.online;
+export const can = (ticket, action) => canAct() && ticket.can.includes(action);
+
+export class Offline extends Error {}
+/** Reads JSON. Throws `Offline` when the server cannot be reached, or what the server said is wrong. */
+export async function read(path, { have, signal } = {}) {
+  let response;
+  try {
+    response = await fetch(path, { headers: { ...(key && { 'X-Factory-Key': key }), ...(have && { 'X-Factory-Have': have }) }, signal: signal || AbortSignal.timeout(30000) });
+  } catch { throw new Offline('There is no connection to the board.'); }
+  if (response.status === 204) return { same: true };
+  const type = response.headers.get('Content-Type') || '';
+  // A proxy that is up while the board is down answers with a page of its own.
+  if (response.status >= 502 || !type.includes('json')) {
+    if (response.ok && path.startsWith('/files/')) return { data: await response.text() };
+    throw new Offline('The board does not answer.');
+  }
+  const data = await response.json();
+  if (!response.ok) throw Object.assign(new Error(data.error), { status: response.status });
+  return { data, mark: response.headers.get('X-Factory-State') };
+}
+/** A file or a diff, as text. */
+export const readFile = async (path) => (await read(path)).data;
+
+/** Sends one change and looks again. Returns the answer, or throws with what to tell the person. */
+export async function send(body, { quiet = false } = {}) {
+  let response, answer;
+  app.busy = true;
+  redraw();
+  try {
+    response = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Factory-Key': key || '' }, body: JSON.stringify(body) });
+    answer = await response.json();
+  } catch {
+    throw new Offline('The board did not answer. Nothing may have changed.');
+  } finally {
+    app.busy = false;
+    redraw();
+  }
+  if (!response.ok) throw new Error(answer.error);
+  if (!quiet) toast(answer.message);
+  await poll();
+  return answer;
+}
+/** For a plain button: a failure is shown in the toast. `then` gets the answer. */
+export const act = (body, then) => async () => {
+  try {
+    const answer = await send(typeof body === 'function' ? body() : body);
+    if (then) then(answer);
+  } catch (error) { toast(error.message); }
+};
+
+/** Words for a ticket that could not be sent wait here, and go when the board can be reached. */
+export const outbox = () => keep.get('factory-outbox') || [];
+export const unsend = (id) => { keep.set('factory-outbox', outbox().filter((one) => one.id !== id)); redraw(); };
+/** Sends an answer or asked-for changes, now or when there is a connection. True when it was sent. */
+export async function sendWords(action, id, value) {
+  try {
+    if (!app.online) throw new Offline();
+    await send({ action, id, text: value });
+    return true;
+  } catch (error) {
+    if (!(error instanceof Offline)) throw error;
+    keep.set('factory-outbox', [...outbox().filter((one) => one.id !== id), { action, id, text: value }]);
+    redraw();
+    return false;
+  }
+}
+let emptying = false;
+async function emptyOutbox() {
+  if (emptying || !canAct()) return;
+  emptying = true;
+  for (const one of outbox()) {
+    if (one.problem) continue;
+    try {
+      const response = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Factory-Key': key }, body: JSON.stringify({ action: one.action, id: one.id, text: one.text }) });
+      const answer = await response.json();
+      if (response.ok) { unsend(one.id); toast(answer.message); }
+      // Not thrown away: they are a person's words.
+      else keep.set('factory-outbox', outbox().map((other) => (other.id === one.id ? { ...other, problem: answer.error } : other)));
+    } catch { break; }
+  }
+  emptying = false;
+}
+
+// Drawing. A part is redrawn only when its data changed, and what is typed, the focus and the caret stay.
+const drawn = {}, memory = {};
+/** What a screen remembers while the page is open, such as what is selected. Change it, then `redraw()`. */
+export const remember = (name, first) => (memory[name] ??= first);
+const editable = (node) => /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName) && node.dataset.key;
+const dirty = new Set();
+addEventListener('input', ({ target }) => { if (editable(target)) dirty.add(target.dataset.key); }, true);
+/** Forget what was typed in these fields, once it is sent. */
+export const clear = (...keys) => { for (const name of keys) dirty.delete(name); drawn.screen = drawn.foot = ''; };
+function draw(id, data, render) {
+  const next = JSON.stringify(data);
+  if (drawn[id] === next) return;
+  drawn[id] = next;
+  const box = $(id), active = document.activeElement, name = box.contains(active) && active.dataset.key;
+  const caret = name && /^(textarea|text|search)$/.test(active.type) ? [active.selectionStart, active.selectionEnd] : null;
+  const typed = new Map([...box.querySelectorAll('[data-key]')].filter((node) => editable(node) && node.type !== 'radio' && dirty.has(node.dataset.key)).map((node) => [node.dataset.key, node.type === 'checkbox' ? node.checked : node.value]));
+  const scrolled = [...box.querySelectorAll('[data-scroll]')].map((node) => [node.dataset.scroll, node.scrollTop, node.scrollHeight - node.scrollTop - node.clientHeight < 60]);
+  const open = new Set([...box.querySelectorAll('details[open][data-key]')].map((node) => node.dataset.key));
+  box.replaceChildren(...[render()].flat(4).filter(Boolean));
+  for (const node of box.querySelectorAll('[data-key]')) {
+    const own = node.dataset.key;
+    if (typed.has(own) && editable(node)) { if (node.type === 'checkbox') node.checked = typed.get(own); else node.value = typed.get(own); }
+    if (node.tagName === 'DETAILS' && open.has(own)) node.open = true;
+    if (own === name) { node.focus({ preventScroll: true }); if (caret) node.setSelectionRange(...caret); }
+  }
+  for (const [own, top, atEnd] of scrolled) { const node = [...box.querySelectorAll('[data-scroll]')].find((one) => one.dataset.scroll === own); if (node) node.scrollTop = atEnd ? node.scrollHeight : top; }
+}
+
+let screens, current = { name: '', params: {}, module: null, data: null, problem: null };
+/** `#/ticket/T-001?file=2` is the screen `ticket`, with `{ id: 'T-001', file: '2' }`. */
+function address() {
+  const [path, query] = location.hash.replace(/^#\/?/, '').split('?');
+  const [name, ...rest] = path.split('/').map(decodeURIComponent);
+  return { name: Object.hasOwn(screens, name) ? name : 'today', params: { ...Object.fromEntries(new URLSearchParams(query)), ...(rest.length && { id: rest.join('/') }) } };
+}
+export const navigate = (route, { replace = false } = {}) => { if (replace) location.replace('#/' + route); else location.hash = '#/' + route; };
+
+const MENU = [['today', 'Today'], ['tickets', 'Tickets'], ['new', 'New'], ['runs', 'Runs'], ['project', 'Project']];
+/** Shown where there is room for a menu at the side. */
+const MORE = [['cost', 'Cost'], ['settings', 'Settings'], ['actions', 'All actions']];
+function menu() {
+  const { counts, drafts } = app.today || {}, badge = counts && { today: counts.needs + (drafts.length ? 1 : 0), runs: counts.building };
+  const at = current.module?.tab || current.name;
+  draw('nav', [at, badge], () => [...MENU, ...MORE].map(([name, label]) => el('a', { href: '#/' + name, key: 'nav:' + name, className: 'to-' + name + (MORE.some(([one]) => one === name) ? ' wide' : ''), ariaCurrent: name === at || (name === 'project' && MORE.some(([one]) => one === at)) && !matchMedia('(min-width: 900px)').matches ? 'page' : null },
+    ICONS[name] && icon(name), label, badge?.[name] ? el('span', { className: 'count' }, String(badge[name])) : '')));
+}
+function about() {
+  const { today } = app;
+  $('offline').hidden = app.online;
+  $('offline').textContent = app.online ? '' : 'No connection. ' + (app.savedAt ? 'This is from ' + clock(app.savedAt) + '. ' : '') + 'Trying again by itself.';
+  if (!today) return;
+  $('project').textContent = today.project;
+  $('version').textContent = 'factory ' + today.factory;
+  document.title = (current.module?.title ? current.module.title + ', ' : '') + today.project;
+  firstVersion ||= today.factory;
+  const news = today.installed ? 'factory ' + today.installed + ' is installed, but this board still runs ' + today.factory + '. '
+    : firstVersion !== today.factory ? 'This board now runs factory ' + today.factory + '. ' : '';
+  $('update').hidden = !news;
+  draw('update', news + canAct(), () => [news, today.installed ? go('Restart the board', 'project') : button('Reload', () => location.reload())]);
+}
+let firstVersion = '';
+
+export function redraw() {
+  about();
+  menu();
+  if (!app.today || !current.module) return;
+  const { module, params, data, problem } = current;
+  let shown;
+  const make = () => (shown ??= module.needsRows && !app.rows && !problem ? waiting(module.title)
+    : problem ? { body: [el('h1', null, module.title || 'Board'), el('div', { className: 'banner bad' }, problem), button('Try again', () => loadScreen())] }
+    : module.load && data === null ? waiting(module.title)
+    : module.render({ today: app.today, rows: app.rows, data, params }));
+  // A screen with something playing or open in it names what it is drawn from, so that nothing else starts it over.
+  const inputs = [current.name, params, module.needsRows ? rowsMark : '', data, problem, module.watch ? module.watch(app.today, params) : [app.today, app.busy], app.online, memory, outbox()];
+  draw('screen', inputs, () => { const made = make(); return made.body || made; });
+  draw('foot', inputs, () => make().foot || []);
+  $('foot').hidden = !$('foot').children.length;
+}
+const waiting = (title) => ({ body: [el('h1', null, title || 'Loading'), el('div', { className: 'card blank', ariaHidden: 'true' }, el('i'), el('i'), el('i')), el('p', { className: 'hide', role: 'status' }, 'Loading')] });
+
+let rowsMark = '';
+async function loadRows() {
+  const { data } = await read('/api/tickets' + (rowsMark ? '?have=' + rowsMark : ''));
+  if (data.all) app.rows = new Map(data.rows.map((one) => [one.id, one]));
+  else {
+    for (const id of data.gone) app.rows.delete(id);
+    for (const one of data.rows) app.rows.set(one.id, one);
+  }
+  rowsMark = data.mark;
+}
+/** The screen's own data. `Offline` leaves what is on it. */
+async function loadScreen() {
+  const mine = current;
+  try {
+    if (mine.module.needsRows) await loadRows();
+    const data = mine.module.load ? await mine.module.load(mine.params) : null;
+    if (mine !== current) return;
+    Object.assign(mine, { data, problem: null });
+  } catch (error) {
+    if (mine !== current) return;
+    if (mine.data === null || !(error instanceof Offline)) mine.problem = error.message;
+  }
+  redraw();
+}
+/** Load the screen's own data again, after something changed it. */
+export const reload = () => loadScreen();
+
+const places = {};
+async function route() {
+  if (location.hash.startsWith('#key=')) return takeKey();
+  const { name, params } = address(), was = current;
+  if (was.name) places[was.name + JSON.stringify(was.params)] = scrollY;
+  current = { name, params, module: null, data: null, problem: null };
+  const mine = current;
+  if ($('dialog').open) $('dialog').close();
+  let module;
+  try { module = await screens[name](); } catch {
+    if (mine === current) $('screen').replaceChildren(el('h1', null, 'This screen could not be loaded'), text('Check the connection. After an update of the board, the page has to be loaded again.'), button('Reload', () => location.reload(), { className: 'primary' }));
+    drawn.screen = '';
+    return;
+  }
+  if (mine !== current) return;
+  current.module = module;
+  dirty.clear();
+  redraw();
+  if (was.name) {
+    scrollTo(0, places[name + JSON.stringify(params)] || 0);
+    $('main').focus({ preventScroll: true });
+  }
+  if (app.today && (module.load || module.needsRows)) await loadScreen();
+}
+
+let timer, mark, pause = 3000;
+async function poll() {
+  clearTimeout(timer);
+  if (document.hidden) return;
+  const started = Date.now();
+  try {
+    const { same, data, mark: now } = await read('/api/today', { have: app.today && mark });
+    const first = !mark;
+    app.online = true;
+    if (!same) {
+      app.today = data;
+      mark = now;
+      keep.set('factory-today', { at: Date.now(), data });
+    }
+    app.savedAt = Date.now();
+    $('notice').hidden = true;
+    if (first && loadedAgain()) return;
+    if (first) install();
+    const { module } = current;
+    if (module && (module.live || (!same && (module.needsRows || module.load)) || (first && (module.needsRows || module.load)))) await loadScreen();
+    emptyOutbox();
+  } catch (error) {
+    if (error.status === 401) { keep.set('factory-today', null); return signIn(); }
+    if (error instanceof Offline) app.online = false;
+    else { $('notice').textContent = error.message; $('notice').hidden = false; }
+  }
+  redraw();
+  // On a slow network, asking less leaves room for what the person opens.
+  const took = Date.now() - started;
+  pause = navigator.connection?.saveData ? 15000 : Math.min(15000, Math.max(3000, took * 4));
+  clearTimeout(timer);
+  timer = setTimeout(poll, pause);
+}
+
+const appName = () => document.querySelector('meta[name=apple-mobile-web-app-title]');
+/**
+ * A phone names an installed app after the page as it was sent, and the first one is sent before the server knows that
+ * this browser has the key. True when the page was loaded again for its name: once, and only if the key is kept.
+ */
+function loadedAgain() {
+  try {
+    if (appName().content === app.today.project) { sessionStorage.removeItem('factory-named'); return false; }
+    if (store().getItem('factory-key') !== key || sessionStorage.getItem('factory-named')) return false;
+    sessionStorage.setItem('factory-named', 'yes');
+  } catch { return false; }
+  location.reload();
+  return true;
+}
+/** Only for a board that is served to other devices, and once the page has its name: the worker keeps the page. */
+function install() {
+  if (location.protocol === 'https:' && navigator.serviceWorker) navigator.serviceWorker.register('/worker.js').catch(() => {});
+}
+
+/** The way in on a device where the full address was not opened, such as a home screen app with storage of its own. */
+function signIn() {
+  if ($('dialog').open) return;
+  $('screen').replaceChildren(el('h1', null, 'Open the board'), text('This board needs its key.'), button('Enter the key', signIn, { className: 'primary' }));
+  drawn.screen = '';
+  ask({
+    title: 'Open the board', label: 'Open',
+    note: 'Paste the address that the ui command printed on your server, or only the part after #key=.',
+    fields: [{ key: 'key', label: 'Address or key', type: 'password', required: true, autocomplete: 'current-password' }],
+    submit: async (values) => {
+      const found = keyIn(values.key), old = key;
+      if (!found) throw new Error('That holds no key. It is the long text after #key= in the printed address.');
+      key = found[1];
+      try { await read('/api/today'); } catch (error) { key = old; throw error; }
+      useKey(found[1]);
+      poll();
+    },
+  });
+}
+function takeKey() {
+  const found = keyIn(location.hash);
+  if (found) useKey(found[1]);
+  history.replaceState(null, '', location.pathname + '#/today');
+  mark = undefined;
+  route();
+  poll();
+}
+
+export function start(all) {
+  screens = all;
+  try { key = store().getItem('factory-key'); } catch { /* Asked for again, then. */ }
+  // What was known at the last visit, at once; the server's answer replaces it.
+  const saved = key && keep.get('factory-today');
+  if (saved) { app.today = saved.data; app.savedAt = saved.at; }
+  addEventListener('hashchange', route);
+  document.addEventListener('visibilitychange', poll);
+  addEventListener('online', poll);
+  setInterval(() => {
+    for (const node of document.querySelectorAll('[data-since]')) node.textContent = ago(node.dataset.since);
+    for (const node of document.querySelectorAll('[data-gate]')) moveGate(node);
+  }, 1000);
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== '/' || event.metaKey || event.ctrlKey || editable(event.target) || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || $('dialog').open) return;
+    event.preventDefault();
+    navigate('actions');
+  });
+  if (location.hash.startsWith('#key=')) return takeKey();
+  route();
+  poll();
+}

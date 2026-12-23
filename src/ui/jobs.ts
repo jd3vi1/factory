@@ -1,6 +1,6 @@
 /**
- * Runs started from the page: each is a `factory run --parallel` process of its own, so the checkout is never
- * switched, and it goes on when the page or its server stops. Only what this server started can be stopped here.
+ * Commands started from the page: each is a `factory` process of its own, which goes on when the page or its server
+ * stops. Runs use `--parallel`, so the checkout is never switched. Only what this server started can be stopped here.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
@@ -12,13 +12,18 @@ import { ensureIgnored } from '../runner/ignore.ts';
 import { CLI_PATH } from '../runner/reload.ts';
 import { TIMES_ENV } from '../times.ts';
 
-type Job = { id: number; ids: string[]; epic?: string; command: string; startedAt: string; log: string; child: ChildProcess; stopping: boolean; exitCode?: number | null; error?: string };
-export type JobView = { id: number; ids: string[]; epic?: string; command: string; startedAt: string; state: 'running' | 'stopping' | 'finished' | 'needs you' | 'budget reached' | 'stopped' | 'failed'; last: string | null };
+/** `run`, or the name of the command. */
+export type JobKind = 'run' | 'draft' | 'import' | 'merge' | 'release' | 'gate' | 'verify' | 'verify-main';
+type Job = { id: number; kind: JobKind; ids: string[]; epic?: string; command: string; startedAt: string; log: string; child: ChildProcess; stopping: boolean; exitCode?: number | null; error?: string };
+export type JobView = { id: number; kind: JobKind; ids: string[]; epic?: string; command: string; startedAt: string; state: 'running' | 'stopping' | 'finished' | 'needs you' | 'budget reached' | 'stopped' | 'failed'; last: string | null };
 export type RunRequest = { ids: string[]; parallel: number; budget?: number;
   /** For the queue: only epics whose name contains this, as `--epic` matches them. */
   epic?: string;
   /** For one ticket: options that choose its agent, as `agentArgs` makes them. */
-  agent?: string[] };
+  agent?: string[];
+  wait?: boolean; retries?: number;
+  /** Asks nothing and works in a worktree of its own, so it takes neither `--parallel` nor `--rerun`. */
+  unattended?: boolean };
 
 const KEEP_FINISHED = 20;
 
@@ -35,9 +40,20 @@ export class Jobs {
   private jobs: Job[] = [];
   private next = 1;
 
-  start(ctx: Context, { ids, parallel, budget, epic, agent = [] }: RunRequest): JobView {
+  start(ctx: Context, { ids, parallel, budget, epic, agent = [], wait, retries, unattended }: RunRequest): JobView {
     // Whoever presses Run on a stopped ticket has read why it stopped: the question a terminal would ask is answered.
-    const args = ['run', ...ids, ...ids.length ? ['--rerun'] : [], ...agent, ...epic === undefined ? [] : [`--epic=${epic}`], '--parallel', String(parallel), ...budget === undefined ? [] : ['--budget', String(budget)]];
+    const args = ['run', ...ids, ...ids.length && !unattended ? ['--rerun'] : [], ...agent, ...epic === undefined ? [] : [`--epic=${epic}`],
+      ...unattended ? ['--unattended'] : ['--parallel', String(parallel)], ...budget === undefined ? [] : ['--budget', String(budget)],
+      ...retries === undefined ? [] : ['--retries', String(retries)], ...wait ? ['--wait'] : []];
+    return this.spawn(ctx, { kind: 'run', args, ids, epic, words: [ctx.commands.run, ...args.slice(1)] });
+  }
+
+  /** Any other command, such as `['draft', 'A dark theme']`. While it goes, the tickets in `ids` are taken. */
+  command(ctx: Context, kind: Exclude<JobKind, 'run'>, args: string[], ids: string[] = []): JobView {
+    return this.spawn(ctx, { kind, args, ids, words: [ctx.commands.tickets, ...args] });
+  }
+
+  private spawn(ctx: Context, { kind, args, ids, epic, words }: { kind: JobKind; args: string[]; ids: string[]; epic?: string; words: string[] }): JobView {
     const runs = join(ctx.root, ctx.config.paths.runs);
     ensureIgnored(ctx, runs);
     mkdirSync(join(runs, 'ui'), { recursive: true });
@@ -56,7 +72,7 @@ export class Jobs {
     });
     closeSync(fd);
     child.unref();
-    const job: Job = { id, ids, epic, command: [ctx.commands.run, ...args.slice(1).map((arg) => (/\s/.test(arg) ? JSON.stringify(arg) : arg))].join(' '), startedAt, log, child, stopping: false };
+    const job: Job = { id, kind, ids, epic, command: [words[0], ...words.slice(1).map((arg) => (/\s/.test(arg) ? JSON.stringify(arg) : arg))].join(' '), startedAt, log, child, stopping: false };
     child.once('error', (error) => { job.error = error.message; job.exitCode = 1; });
     child.once('exit', (code) => { job.exitCode = code; });
     this.jobs.push(job);
@@ -98,12 +114,12 @@ export class Jobs {
   }
 
   private view(ctx: Context, job: Job): JobView {
-    const { id, ids, epic, command, startedAt } = job;
+    const { id, kind, ids, epic, command, startedAt } = job;
     const now = state(job);
     // While it works, each run's phase says more than its last line.
-    const quiet = now === 'running' || now === 'stopping' || now === 'finished';
+    const quiet = now === 'running' || now === 'stopping' || (now === 'finished' && kind === 'run');
     // Not the runner's closing pointer to a summary that is not on the page.
     const last = quiet ? null : this.output(ctx, id)!.trim().split('\n').findLast((line) => line.trim() && !line.includes('summary above')) ?? null;
-    return { id, ids, epic, command, startedAt, state: now, last };
+    return { id, kind, ids, epic, command, startedAt, state: now, last };
   }
 }

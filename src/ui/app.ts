@@ -46,21 +46,40 @@ const offline = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name
 <style>:root{color-scheme:light dark}body{font:17px/1.6 system-ui,sans-serif;max-width:26em;margin:20vh auto;padding:0 24px}a{display:inline-block;padding:10px 20px;border:1px solid;border-radius:8px;color:inherit}</style>
 <h1>The board cannot be reached</h1><p>Check that this device is online, that its private network (such as Tailscale) is on, and that the board is running on the server.</p><p><a href="/">Try again</a></p></html>`;
 
-/** Keeps nothing: the board is only right when it is live. It just explains a board that cannot be reached. */
-const worker = `const offline = ${JSON.stringify(offline)};
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+/**
+ * Keeps the page and its own files, so that it opens at once on a slow network, and never what the server says about
+ * the project. The page is shown as it was kept and fetched again behind it, for the next time.
+ */
+const worker = (mark: string, files: readonly string[]) => `const name = ${JSON.stringify(`factory-${mark}`)}, files = ${JSON.stringify(files.map((file) => `/ui/${mark}/${file}`))};
+const offline = ${JSON.stringify(offline)};
+const page = async () => {
+  const response = await fetch('/', { cache: 'no-store' });
+  // Not the page of a newer board, whose files its own worker keeps, nor a proxy's.
+  if (response.ok && (await response.clone().text()).includes('/ui/${mark}/')) await (await caches.open(name)).put('/', response.clone());
+  return response;
+};
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+  event.waitUntil(caches.open(name).then((cache) => cache.addAll(files)).then(page));
+});
+self.addEventListener('activate', (event) => event.waitUntil(caches.keys()
+  .then((names) => Promise.all(names.filter((one) => one.startsWith('factory-') && one !== name).map((one) => caches.delete(one)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (event) => {
-  if (event.request.mode !== 'navigate' || new URL(event.request.url).pathname !== '/') return;
-  event.respondWith(fetch(event.request).catch(() => new Response(offline, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } })));
+  const { pathname } = new URL(event.request.url);
+  if (event.request.method !== 'GET') return;
+  if (pathname.startsWith('/ui/')) return event.respondWith(caches.match(event.request).then((kept) => kept || fetch(event.request)));
+  if (event.request.mode !== 'navigate' || pathname !== '/') return;
+  const fresh = page();
+  event.waitUntil(fresh.catch(() => {}));
+  event.respondWith(caches.match('/').then((kept) => kept || fresh).catch(() => new Response(offline, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } })));
 });
 `;
 
 /** `project` is undefined for someone who has not shown that they may know it. */
-export function appFile(path: string, color: number, project?: string): AppFile | undefined {
+export function appFile(path: string, color: number, project: string | undefined, assets: { mark: string; files: Map<string, unknown> }): AppFile | undefined {
   if (path === '/manifest.webmanifest') return { type: 'application/manifest+json; charset=utf-8', body: manifest(project) };
   if (path === '/icon.png') return { type: 'image/png', body: icon(color) };
   // A worker's requests go by its own policy, not the page's.
-  if (path === '/worker.js') return { type: 'text/javascript; charset=utf-8', body: worker, policy: "default-src 'none'; connect-src 'self'" };
+  if (path === '/worker.js') return { type: 'text/javascript; charset=utf-8', body: worker(assets.mark, [...assets.files.keys()]), policy: "default-src 'none'; connect-src 'self'" };
   return undefined;
 }

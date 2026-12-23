@@ -9,6 +9,7 @@ import { writeStatus } from '../src/runner-status/status.ts';
 import { uiCommand } from '../src/cli/ui.ts';
 import { Agents, stateOf } from '../src/ui/agents.ts';
 import { agentArgs } from '../src/ui/actions.ts';
+import { readAssets } from '../src/ui/assets.ts';
 import { startUi, type Ui } from '../src/ui/server.ts';
 import { uiState } from '../src/ui/state.ts';
 import { tempRepo, type Repo } from './helpers/repo.ts';
@@ -88,7 +89,7 @@ describe('ui jobs', () => {
     project();
     repo.ticket(1, { status: 'in-progress', criteria: [{ checked: false, text: 'The owner approved it' }] });
     repo.ticket(2);
-    const job = (ids: string[]) => ({ id: 1, ids, command: 'factory run', startedAt: '2026-01-01T10:00:00.000Z', state: 'failed' as const, last: null });
+    const job = (ids: string[]) => ({ id: 1, kind: 'run' as const, ids, command: 'factory run', startedAt: '2026-01-01T10:00:00.000Z', state: 'failed' as const, last: null });
     expect(uiState(repo.context(), [job(['T-001']), job(['T-001', 'T-002']), job([])]).jobs.map(({ state }) => state)).toEqual(['needs you', 'failed', 'failed']);
   });
 });
@@ -101,9 +102,8 @@ describe('ui server', () => {
     const ui = await serve();
     const page = await get(ui, '/');
     expect(page.status).toBe(200);
-    const nonce = /script-src 'nonce-([^']+)'/.exec(String(page.headers['content-security-policy']))![1]!;
-    expect(page.body).toContain(`<script nonce="${nonce}">`);
-    expect(page.body).toContain(`<style nonce="${nonce}">`);
+    // Not 'self': a ticket's own files are served from here too.
+    expect(page.headers['content-security-policy']).toContain(`style-src http://127.0.0.1:${ui.port}/ui/; script-src http://127.0.0.1:${ui.port}/ui/;`);
     expect(page.headers['content-security-policy']).toContain("default-src 'none'; connect-src 'self'");
     expect(page.headers['content-security-policy']).not.toContain('unsafe');
     const state = await get(ui, '/api/state', { host: `localhost:${ui.port}` });
@@ -126,6 +126,8 @@ describe('ui server', () => {
     const mark = first.headers.get('x-factory-state')!;
     expect((await ask(mark)).status).toBe(204);
     repo.ticket(2);
+    // Requests that come together share one look at the project.
+    await new Promise((resolve) => setTimeout(resolve, 750));
     expect((await ask(mark)).status).toBe(200);
   });
 
@@ -556,8 +558,9 @@ describe('ui behind a proxy', () => {
     expect((await via(ui, '/api/state', { key: own.manifest.split('=')[1] })).status).toBe(401);
     const worker = await via(ui, '/worker.js');
     expect(worker.headers).toMatchObject({ 'content-type': 'text/javascript; charset=utf-8', 'content-security-policy': "default-src 'none'; connect-src 'self'" });
-    // Nothing of the board is kept on the phone.
-    expect(worker.body).not.toMatch(/caches|\/api\//);
+    // It keeps the page and its files, and never an answer about the project.
+    expect(worker.body).toMatch(/files = \["\/ui\/\w+\/actions\.js"/);
+    expect(worker.body).not.toContain('/api/');
     expect((await via(ui, '/')).headers['content-security-policy']).toContain("manifest-src 'self'; worker-src 'self'");
     for (const body of [manifest.body, worker.body]) expect(body).not.toContain(ui.key!);
     expect((await via(ui, '/manifest.webmanifest', { host: 'evil.test' })).status).toBe(403);
@@ -595,7 +598,7 @@ describe('ui behind a proxy', () => {
     expect(page.body).not.toContain(ui.key!);
     // A proxy may rewrite Host, so this computer's own names get no exception.
     for (const host of [allowHost, `127.0.0.1:${ui.port}`]) {
-      for (const path of ['/api/state', '/api/agents', '/api/changes?id=T-001', '/api/files?id=T-001', '/api/diff?id=T-001', '/api/output?id=1', '/files/T-001/a.png', '/files/x/T-001/a.png']) {
+      for (const path of ['/api/state', '/api/today', '/api/tickets', '/api/ticket?id=T-001', '/api/settings', '/api/commands', '/api/agents', '/api/changes?id=T-001', '/api/files?id=T-001', '/api/diff?id=T-001', '/api/output?id=1', '/files/T-001/a.png', '/files/x/T-001/a.png']) {
         expect((await via(ui, path, { host })).status, `${host} ${path}`).toBe(401);
         expect((await via(ui, path, { host, key: path.startsWith('/api/') ? 'wrong' : undefined })).status).toBe(401);
       }
@@ -659,9 +662,27 @@ describe('ui after an update', () => {
 describe('ui page', () => {
   it('never parses text as HTML and asks nothing of other hosts', () => {
     project();
-    const page = readFileSync(new URL('../templates/ui.html', import.meta.url), 'utf8');
-    expect(page).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
-    expect(page).not.toMatch(/https?:\/\/|['"(]\/\/|@import|\ssrc=|\sstyle=/);
-    expect(page.match(/<link[^>]*href="[^"]*"/g)?.map((link) => /href="(.*)"/.exec(link)![1])).toEqual(['{{manifest}}', '{{icon}}', '{{icon}}']);
+    const { html, files } = readAssets();
+    for (const [name, text] of [['index.html', html], ...[...files].map(([name, { body }]) => [name, body.toString()])]) {
+      expect(text, name).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|srcdoc/);
+      expect(text, name).not.toMatch(/https?:\/\/|['"(]\/\/|@import|\sstyle=/);
+      expect(text!.match(/\ssrc="(?!\/ui\/\{\{mark\}\}\/)/), name).toBeNull();
+    }
+    expect(html.match(/<link[^>]*href="[^"]*"/g)?.map((link) => /href="(.*)"/.exec(link)![1])).toEqual(['{{manifest}}', '{{icon}}', '{{icon}}', '/ui/{{mark}}/app.css', '/ui/{{mark}}/core.js', '/ui/{{mark}}/today.js']);
+  });
+
+  it('is small to begin with, packed, and kept by the browser until it changes', async () => {
+    project();
+    const ui = await serve(), { mark, files } = readAssets();
+    const packed = await Promise.all(['/', ...['app.css', 'main.js', 'core.js', 'today.js'].map((name) => `/ui/${mark}/${name}`)].map(async (path) => (await fetch(`http://127.0.0.1:${ui.port}${path}`)).headers));
+    expect(packed.map((headers) => headers.get('content-encoding'))).toEqual(packed.map(() => 'gzip'));
+    // About three seconds of a slow mobile network.
+    expect(packed.reduce((sum, headers) => sum + Number(headers.get('content-length')), 0)).toBeLessThan(25_000);
+    expect(packed.map((headers) => headers.get('cache-control'))).toEqual(['no-store', ...Array<string>(4).fill('public, max-age=31536000, immutable')]);
+    for (const [name, { body }] of files) {
+      const plain = await get(ui, `/ui/${mark}/${name}`);
+      expect([plain.status, plain.headers['content-encoding'], plain.body], name).toEqual([200, undefined, body.toString()]);
+    }
+    for (const path of ['/ui/older/core.js', `/ui/${mark}/none.js`, `/ui/${mark}/index.html`, `/ui/${mark}/../ui.html`]) expect((await get(ui, path)).status, path).toBe(404);
   });
 });
