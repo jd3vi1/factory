@@ -35,6 +35,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
+    "example": "node demo/board/run.mjs",
     "prepare": "npm run build",
     "prepublishOnly": "npm run check"
   },

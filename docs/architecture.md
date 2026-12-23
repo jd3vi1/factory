@@ -8,7 +8,7 @@
 | `src/context.ts` | `Context`: `{ root, config, git, gitRaw, commands, log, providers, env }`, made once by the CLI and passed down |
 | `src/git/` | branches and main sync, parking and rebasing, the batch worktree, `withSnapshotWorktree` for read-only agents |
 | `src/runner-status/` | `status.json` and the `factory status` view |
-| `src/ui/` | `factory ui`: `server.ts` (local; changes need the printed key), `state.ts` (what the page shows, read only), `actions.ts` (what it may change, through the commands' own code), `jobs.ts` (runs it started), `agents.ts` (usage limits, kept for five minutes); the page is `templates/ui.html` |
+| `src/ui/` | `factory ui`: `server.ts` (local; changes need the printed key, and behind a proxy everything does), `state.ts` (what the page shows, read only), `actions.ts` (what it may change, through the commands' own code), `jobs.ts` (runs it started), `agents.ts` (usage limits, kept for five minutes), `files.ts` (review files and designs: which may be served, and from where), `key.ts` (the key kept for a proxied board); the page is `templates/ui.html` |
 | `src/tickets/` | store, schema, queue selection, board, views |
 | `src/runner/` | the stages `checkout`, `select`, `branch`, `prepare`, `build` (with `attempt`, `gate` and `gaps`), `publish`, and `run.ts` which only calls them; `batch`, `handoff`, `reload` |
 | `src/gate/` | steps and `reporters/` |

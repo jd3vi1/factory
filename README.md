@@ -82,7 +82,7 @@ In `pr` and `local` mode, release after merging instead (`release.when: "after-m
 | `factory gate` | Run the gate alone |
 | `factory release` | Release finished tickets that have reached main |
 | `factory status` | What each run is doing |
-| `factory ui [--open]` | The [board in the browser](docs/ui.md): answer, edit and run tickets, on this computer only |
+| `factory ui [--open]` | The [board in the browser](docs/ui.md): answer, review, edit and run tickets, also from a [phone](docs/ui.md#from-your-phone) |
 | `factory init` | Set up a repository |
 | `factory upgrade` | Refresh the managed guide blocks |
 | `factory doctor` | Check the setup |
@@ -107,7 +107,7 @@ Claude Code plugin:
 - [Installing and undoing](docs/install.md)
 - [For agents](docs/agents.md)
 - [Importing GitHub issues](docs/import.md)
-- [The board in a browser](docs/ui.md)
+- [The board in a browser](docs/ui.md). Try it on a made-up project: `npm run example` in a clone
 - [Demo: five tickets in a throwaway project](docs/demo.md)
 - [Settings](docs/settings.md)
 - [Unattended runs, budgets and checks on main](docs/unattended.md)

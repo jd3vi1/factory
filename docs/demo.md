@@ -1,5 +1,7 @@
 # Demo
 
+To click through the board instead, with a ticket in every state, run `npm run example` ([docs/ui.md](ui.md#an-example-to-try)).
+
 `demo/run.mjs` makes a throwaway project, has the real CLI run five small tickets on it, and prints what happened. It needs a clone of this repository (the npm package does not ship it), Git and `npm ci`.
 
 ```sh

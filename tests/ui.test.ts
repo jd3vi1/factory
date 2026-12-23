@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -69,6 +69,16 @@ describe('ui state', () => {
     expect(state.tickets[0]).toMatchObject({ status: 'ready', column: 'in-progress', live: 'gate' });
     expect(state.runs).toMatchObject([{ ticket: 'T-001', state: 'running', phase: 'gate' }]);
     expect(JSON.stringify(state)).not.toContain(repo.dir);
+  });
+});
+
+describe('ui jobs', () => {
+  it('call a run that only stopped for a person that, not a failure', () => {
+    project();
+    repo.ticket(1, { status: 'in-progress', criteria: [{ checked: false, text: 'The owner approved it' }] });
+    repo.ticket(2);
+    const job = (ids: string[]) => ({ id: 1, ids, command: 'factory run', startedAt: '2026-01-01T10:00:00.000Z', state: 'failed' as const, last: null });
+    expect(uiState(repo.context(), [job(['T-001']), job(['T-001', 'T-002']), job([])]).jobs.map(({ state }) => state)).toEqual(['needs you', 'failed', 'failed']);
   });
 });
 
@@ -279,6 +289,31 @@ describe('ui actions', () => {
     expect(ui.jobs.list(ctx)).toEqual([]);
   });
 
+  it('keep a ticket open, and what depends on it waiting, when an answered one finished on its branch', () => {
+    repo = tempRepo({ remote: false, config: { git: { mode: 'local' }, release: { when: 'after-merge' } } });
+    repo.ticket(1, { status: 'needs-human', question: 'Which one?' });
+    repo.ticket(2, { dependsOn: ['T-001'] });
+    repo.git('checkout', '--quiet', '-b', 'stub/T-001');
+    repo.ticket(1, { status: 'done', answer: 'The first.', criteria: [{ checked: true, text: 'Works' }] });
+    repo.git('checkout', '--quiet', 'main');
+    expect(cardOf('T-001')).toMatchObject({ status: 'needs-human', needs: { kind: 'merge' }, can: ['move'] });
+    expect(cardOf('T-002').waitingOn).toEqual(['T-001']);
+  });
+
+  it('run the queue for one epic only', async () => {
+    repo = tempRepo({ remote: false, config: { git: { mode: 'local' }, release: { when: 'after-merge' } }, files: { '.gitignore': '.cache/\n.claude/\n' } });
+    repo.ticket(1, { epic: 'Shop' });
+    repo.ticket(2, { epic: 'Mail room' });
+    repo.plan({ 'T-002': [{ write: { 'two.txt': 'two' } }] });
+    const ui = await serve();
+    const ctx = repo.context();
+    expect((await post(ui, { action: 'run', ids: [], parallel: 1, epic: 'Mail room' })).message).toBe('Started the queue for Mail room.');
+    expect(ui.jobs.list(ctx)[0]).toMatchObject({ epic: 'Mail room', command: expect.stringContaining('"--epic=Mail room"') as string });
+    await expect.poll(() => ui.jobs.list(ctx)[0]!.state, { timeout: 45_000, interval: 100 }).toBe('finished');
+    expect(cardOf('T-002').needs?.kind).toBe('merge');
+    expect(cardOf('T-001')).toMatchObject({ attempts: 0, needs: null });
+  });
+
   it('stop a run and keep its work', async () => {
     repo = tempRepo({ remote: false, config: { git: { mode: 'local' }, release: { when: 'after-merge' } }, files: { '.gitignore': '.cache/\n.claude/\n' } });
     repo.ticket(1);
@@ -292,6 +327,77 @@ describe('ui actions', () => {
     await expect.poll(() => ui.jobs.list(ctx)[0]!.state, { timeout: 45_000, interval: 100 }).toBe('stopped');
     expect(repo.exists('.claude/worktrees/ticket-T-001/half.txt')).toBe(true);
     expect((await post(ui, { action: 'stop', job: 1 })).status).toBe(409);
+  });
+});
+
+describe('ui files', () => {
+  type Listed = { files: { group: string; path: string; kind: string; url: string | null; problem?: string }[] };
+  const listed = async (ui: Ui, id: string) => (JSON.parse((await get(ui, `/api/files?id=${id}`)).body) as Listed).files;
+  const raw = (ui: Ui, path: string) => fetch(`http://127.0.0.1:${ui.port}${path}`);
+
+  it('shows review files from the ticket branch, and only what the ticket lists', async () => {
+    project();
+    repo.ticket(1, { status: 'in-progress' });
+    repo.write('secret.txt', 'no');
+    repo.commit('more');
+    repo.git('checkout', '--quiet', '-b', 'stub/T-001');
+    const path = 'docs/tickets/T-001-sample.json';
+    const review = [{ path: 'out/new page.txt', what: 'The text' }, { path: 'gone.png', what: 'The picture' }, { path: '/etc/hosts', what: 'x' }, { path: '../up.txt', what: 'x' }, { path: '.env.local', what: 'x' }];
+    repo.write(path, JSON.stringify({ ...JSON.parse(repo.read(path)) as object, criteria: [{ checked: false, text: 'The owner approved it.' }], review }, null, 2));
+    repo.write('out/new page.txt', 'from the branch');
+    repo.write('.env.local', 'KEY=1');
+    repo.git('add', '-f', '.env.local');
+    repo.commit('work');
+    repo.git('checkout', '--quiet', 'main');
+    const ui = await serve();
+    const files = await listed(ui, 'T-001');
+    expect(files.map(({ url }) => url)).toEqual(['/files/T-001/out/new%20page.txt', null, null, null, null]);
+    expect(files[1]!.problem).toContain('does not exist');
+    expect(files[2]!.problem).toContain('review T-001 --open');
+    const file = await raw(ui, files[0]!.url!);
+    expect(await file.text()).toBe('from the branch');
+    expect(file.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    for (const other of ['secret.txt', 'package.json', '.env.local', '%2e%2e%2fup.txt', '%2fetc%2fhosts', '.git/config', 'out/other.txt', '%E0%A4%A']) {
+      expect((await raw(ui, `/files/T-001/${other}`)).status, other).toBe(404);
+    }
+    expect((await raw(ui, '/files/T-999/secret.txt')).status).toBe(404);
+  });
+
+  it('finds the designs a ticket names, and keeps a mock-up away from the board', async () => {
+    project();
+    repo.ticket(1, { what: 'Build designs/home.png and designs/shop/ as drawn, see https://example.com/designs/web.png and designs/none.png. Edit index.html.' });
+    repo.write('designs/home.png', 'png');
+    repo.write('designs/web.png', 'png');
+    repo.write('designs/shop/cart.html', '<script src="cart.js"></script>');
+    repo.write('designs/shop/cart.js', '1');
+    repo.write('designs/shop/notes.txt', 'n');
+    repo.write('index.html', '<p>');
+    repo.write('app.js', '1');
+    symlinkSync('/etc/hosts', join(repo.dir, 'designs/shop/link.png'));
+    const ui = await serve();
+    const files = await listed(ui, 'T-001');
+    expect(files.filter(({ url }) => url).map(({ path, kind }) => [path, kind])).toEqual([['designs/home.png', 'image'], ['designs/shop/cart.html', 'page'], ['designs/shop/link.png', 'image'], ['index.html', 'page']]);
+    expect(cardOf('T-001').designs).toBe(true);
+    const page = await raw(ui, '/files/T-001/designs/shop/cart.html');
+    const policy = page.headers.get('content-security-policy')!;
+    expect(policy).toMatch(/^sandbox allow-scripts;/);
+    expect(policy).not.toContain('allow-same-origin');
+    expect(policy).toContain("connect-src 'none'");
+    expect((await raw(ui, '/files/T-001/designs/shop/cart.js')).status).toBe(200);
+    // Outside the project through a link; beside a page at the root; not something a page loads.
+    for (const other of ['designs/shop/link.png', 'app.js', 'designs/shop/notes.txt', 'designs/web.png']) expect((await raw(ui, `/files/T-001/${other}`)).status, other).toBe(404);
+    // What a sandboxed page would send: no origin of its own.
+    expect((await post(ui, { action: 'note', id: 'T-001', text: 'x' }, { origin: 'null' })).status).toBe(403);
+  });
+
+  it('does not offer to run a ticket whose design is not exported', () => {
+    repo = tempRepo({ remote: false, config: { designs: { folder: 'designs', command: 'make-it' } } });
+    repo.ticket(1, { criteria: [{ checked: false, text: 'Make it with /design and export it to designs/shop/.' }] });
+    expect(cardOf('T-001')).toMatchObject({ missingDesigns: ['designs/shop/'] });
+    expect(cardOf('T-001').can).not.toContain('run');
+    repo.write('designs/shop/cart.html', '<p>');
+    expect(cardOf('T-001')).toMatchObject({ missingDesigns: [], designs: true });
+    expect(cardOf('T-001').can).toContain('run');
   });
 });
 
@@ -326,6 +432,82 @@ describe('ui agents', () => {
   it('calls an agent ready, filling or out by the windows all its models share', () => {
     const at = (usedPercent: number, name = '5h') => stateOf({ warnAt: 60, stopAt: 95 }, [{ name, usedPercent, resetsAt: null }]);
     expect([at(10), at(60), at(95), at(100), at(100, 'weekly sonnet'), stateOf({ warnAt: 60, stopAt: 95 }, [])]).toEqual(['ready', 'filling', 'nearly out', 'out', 'ready', 'unknown']);
+  });
+});
+
+describe('ui behind a proxy', () => {
+  const allowHost = 'board.example.test';
+  /** As the proxy passes it on: its name as Host, HTTPS outside. */
+  const via = (ui: Ui, path: string, { key, host = allowHost, method = 'GET', body, origin }: { key?: string; host?: string; method?: string; body?: string; origin?: string } = {}) =>
+    new Promise<{ status: number; headers: Record<string, unknown>; body: string }>((resolve, reject) => {
+      const headers = { host, ...key && { 'x-factory-key': key }, ...origin && { origin }, ...body && { 'content-type': 'application/json' } };
+      request({ host: '127.0.0.1', port: ui.port, path, method, headers }, (response) => {
+        let text = '';
+        response.on('data', (chunk) => { text += chunk; });
+        response.on('end', () => resolve({ status: response.statusCode!, headers: response.headers, body: text }));
+      }).on('error', reject).end(body);
+    });
+
+  it('shows nothing without the key, under any name, and takes changes from its own HTTPS page only', async () => {
+    project();
+    repo.ticket(1);
+    const ui = await serve({ port: 0, allowHost });
+    expect(ui.url).toBe(`https://${allowHost}/#key=${ui.key}`);
+    const page = await via(ui, '/');
+    expect(page.status).toBe(200);
+    expect(page.body).not.toContain(ui.key!);
+    // A proxy may rewrite Host, so this computer's own names get no exception.
+    for (const host of [allowHost, `127.0.0.1:${ui.port}`]) {
+      for (const path of ['/api/state', '/api/agents', '/api/changes?id=T-001', '/api/files?id=T-001', '/api/diff?id=T-001', '/api/output?id=1', '/files/T-001/a.png', '/files/x/T-001/a.png']) {
+        expect((await via(ui, path, { host })).status, `${host} ${path}`).toBe(401);
+        expect((await via(ui, path, { host, key: path.startsWith('/api/') ? 'wrong' : undefined })).status).toBe(401);
+      }
+      expect((await via(ui, '/api/state', { host, key: ui.key })).status).toBe(200);
+    }
+    expect((await via(ui, '/api/state', { host: 'evil.test', key: ui.key })).status).toBe(403);
+    const note = { method: 'POST', body: JSON.stringify({ action: 'note', id: 'T-001', text: 'Hi' }), key: ui.key };
+    for (const origin of [undefined, 'null', `http://${allowHost}`, 'https://evil.test']) expect((await via(ui, '/api/action', { ...note, origin })).status).toBe(403);
+    expect((await via(ui, '/api/action', { ...note, origin: `https://${allowHost}` })).status).toBe(200);
+  });
+
+  it('gives each ticket a pass for its own files only', async () => {
+    project();
+    repo.ticket(1, { what: 'As in designs/one/' });
+    repo.ticket(2, { what: 'As in designs/two.png' });
+    repo.write('designs/one/page.html', '<script src="a.js"></script>');
+    repo.write('designs/one/a.js', '1');
+    repo.write('designs/two.png', 'png');
+    const ui = await serve({ port: 0, allowHost });
+    const url = async (id: string) => (JSON.parse((await via(ui, `/api/files?id=${id}`, { key: ui.key })).body) as { files: { url: string }[] }).files[0]!.url;
+    const [one, two] = [await url('T-001'), await url('T-002')];
+    expect(one).not.toContain(ui.key!);
+    const page = await via(ui, one);
+    expect(page.status).toBe(200);
+    expect(page.headers['content-security-policy']).toContain(`default-src https://${allowHost}${one.replace('designs/one/page.html', '')} `);
+    expect((await via(ui, one.replace('page.html', 'a.js'))).status).toBe(200);
+    expect((await via(ui, two)).status).toBe(200);
+    expect((await via(ui, one.replace('T-001/designs/one/page.html', 'T-002/designs/two.png'))).status).toBe(401);
+  });
+
+  it('keeps its key between starts, private and apart from the read-only one', async () => {
+    project();
+    repo.ticket(1);
+    const first = await serve({ port: 0, allowHost });
+    const again = await serve({ port: 0, allowHost });
+    const reading = await serve({ port: 0, allowHost, readOnly: true });
+    expect(again.key).toBe(first.key);
+    expect(reading.key).not.toBe(first.key);
+    if (process.platform !== 'win32') expect(statSync(join(repo.dir, '.git/factory-ui-key')).mode & 0o777).toBe(0o600);
+    expect((await via(reading, '/api/state', { key: reading.key })).status).toBe(200);
+    expect((await via(reading, '/api/action', { method: 'POST', body: '{}', key: reading.key, origin: `https://${allowHost}` })).status).toBe(403);
+    expect(repo.git('status', '--porcelain')).not.toContain('key');
+    // Without a proxy nothing is kept.
+    expect((await serve()).key).not.toBe(first.key);
+  });
+
+  it('refuses a name with a scheme or a path', async () => {
+    project();
+    for (const name of ['https://board.example.test', 'board.example.test/x', '']) await expect(uiCommand(repo.context(), { 'allow-host': name })).rejects.toThrow('without https:// or a path');
   });
 });
 

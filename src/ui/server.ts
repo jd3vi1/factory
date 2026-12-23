@@ -1,9 +1,10 @@
 /**
  * The HTTP side of `factory ui`, on 127.0.0.1, reading the project anew for every request. Looking needs only the
  * address. Changing something needs the key printed with it, which other sites and other users of this computer
- * do not have: an action can start an agent that has a shell.
+ * do not have: an action can start an agent that has a shell. With `allowHost` a proxy may pass on requests from
+ * elsewhere, and then looking needs the key too.
  */
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -11,6 +12,8 @@ import type { Context } from '../context.ts';
 import { fill } from '../init/templates.ts';
 import { perform, Refused } from './actions.ts';
 import { Agents } from './agents.ts';
+import { Files } from './files.ts';
+import { keptKey } from './key.ts';
 import { Jobs, withoutRoot } from './jobs.ts';
 import { uiBoard, uiChanges, uiDiff, uiState } from './state.ts';
 
@@ -19,8 +22,8 @@ const DEFAULT_PORT = 4747;
 const BODY_LIMIT = 200_000;
 
 export type Ui = { url: string; port: number; key: string | undefined; jobs: Jobs; close: () => Promise<void> };
-/** `key` is undefined for a read-only board. */
-type Site = { ctx: Context; port: number; key: string | undefined; jobs: Jobs; agents: Agents };
+/** `key` is undefined for a read-only board on this computer. `allowHost` is the name a proxy serves the board under. */
+type Site = { ctx: Context; port: number; key: string | undefined; readOnly: boolean; allowHost: string | undefined; jobs: Jobs; agents: Agents; files: Files };
 
 const listen = (server: Server, port: number) => new Promise<void>((resolve, reject) => {
   server.once('error', reject);
@@ -30,22 +33,46 @@ const listen = (server: Server, port: number) => new Promise<void>((resolve, rej
   });
 });
 
-function send(response: ServerResponse, status: number, type: string, body: string, headers: Record<string, string> = {}): void {
+function send(response: ServerResponse, status: number, type: string, body: string | Buffer, headers: Record<string, string> = {}): void {
   response.writeHead(status, {
-    'Content-Type': `${type}; charset=utf-8`, 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+    'Content-Type': type, 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
     'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', ...headers,
   });
   response.end(body);
 }
 
-const json = (response: ServerResponse, status: number, data: unknown) => send(response, status, 'application/json', JSON.stringify(data));
+const json = (response: ServerResponse, status: number, data: unknown) => send(response, status, 'application/json; charset=utf-8', JSON.stringify(data));
 
 function page(response: ServerResponse): void {
   // A new nonce each time: only the page's own style and script run.
   const nonce = randomBytes(16).toString('base64');
   const html = fill(readFileSync(new URL('../../templates/ui.html', import.meta.url), 'utf8'), { nonce });
-  send(response, 200, 'text/html', html, {
-    'Content-Security-Policy': `default-src 'none'; connect-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  send(response, 200, 'text/html; charset=utf-8', html, {
+    'Content-Security-Policy': `default-src 'none'; connect-src 'self'; img-src 'self'; media-src 'self'; frame-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  });
+}
+
+/**
+ * A ticket's file. A mock-up is a page with scripts an agent may have written, on this board's own address: `sandbox`
+ * without allow-same-origin gives it an origin of its own, so it can reach neither the key nor the answers here, and
+ * the rest keeps it to files of the same ticket.
+ */
+function ticketFile(site: Site, address: string, host: string, response: ServerResponse): void {
+  const { ctx, files, allowHost } = site;
+  let [own, pass] = [address, ''];
+  if (allowHost) {
+    [pass = '', own] = [address.split('/')[0], address.slice(address.indexOf('/') + 1)];
+    if (!sameKey(pass, filePass(site, own.split('/')[0]!))) return json(response, 401, { error: 'Open this file from the board.' });
+    pass += '/';
+  }
+  const file = files.serve(ctx, own);
+  if (!file) return json(response, 404, { error: 'That file is not listed on the ticket, or is gone.' });
+  const from = `${originOf(site, host)}/files/${pass}${own.split('/')[0]}/`;
+  send(response, 200, file.type, file.body, {
+    'Content-Security-Policy': file.page
+      ? `sandbox allow-scripts; default-src ${from} data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`
+      : "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'",
+    'Referrer-Policy': 'no-referrer',
   });
 }
 
@@ -70,13 +97,25 @@ function sameKey(given: unknown, key: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/** The proxy is where HTTPS ends, so a browser only ever knows its name with https. */
+const originOf = ({ allowHost }: Site, host: string) => `${host === allowHost ? 'https' : 'http'}://${host}`;
+
+/**
+ * An image or a frame cannot send the key, and a mock-up's scripts can read their own address. So with `allowHost`
+ * a file's address holds a pass made from the key that opens this one ticket's files and nothing else.
+ */
+const filePass = ({ key }: Site, id: string) => createHmac('sha256', key!).update(`files of ${id}`).digest('base64url');
+
+const noKey = (ctx: Context) => new Refused(`This page has no key, or an old one. Open the address that ${ctx.commands.tickets} ui printed.`, 401);
+
 /** Why this request may not change anything, or undefined. */
-function denied({ ctx, key }: Site, { headers }: IncomingMessage): Refused | undefined {
-  if (key === undefined) return new Refused(`This board is read-only. Start it without --read-only to make changes: ${ctx.commands.tickets} ui`, 403);
+function denied(site: Site, { headers }: IncomingMessage): Refused | undefined {
+  const { ctx, key, readOnly } = site;
+  if (readOnly || key === undefined) return new Refused(`This board is read-only. Start it without --read-only to make changes: ${ctx.commands.tickets} ui`, 403);
   // A browser names the page a POST comes from; only this one may.
-  if (headers.origin !== `http://${headers.host}`) return new Refused('Changes are accepted from this page only.', 403);
+  if (headers.origin !== originOf(site, headers.host!.toLowerCase())) return new Refused('Changes are accepted from this page only.', 403);
   if (!/^application\/json\b/.test(headers['content-type'] ?? '')) return new Refused('Expected JSON.', 415);
-  if (!sameKey(headers['x-factory-key'], key)) return new Refused(`This page has no key, or an old one. Open the address that ${ctx.commands.tickets} ui printed.`, 403);
+  if (!sameKey(headers['x-factory-key'], key)) return new Refused(noKey(ctx).message, 403);
   return undefined;
 }
 
@@ -89,13 +128,18 @@ async function act(site: Site, request: IncomingMessage, response: ServerRespons
   json(response, 200, perform(ctx, jobs, uiBoard(ctx, jobs.list(ctx)), body));
 }
 
-async function look({ ctx, key, jobs, agents }: Site, path: string, query: URLSearchParams, response: ServerResponse): Promise<void> {
+const withPass = (found: ReturnType<Files['list']>, pass: string) =>
+  found && { ...found, files: found.files.map((file) => ({ ...file, url: file.url && file.url.replace('/files/', `/files/${pass}/`) })) };
+
+async function look(site: Site, path: string, query: URLSearchParams, response: ServerResponse): Promise<void> {
+  const { ctx, readOnly, allowHost, jobs, agents, files } = site;
   const id = query.get('id') ?? '';
   const orMissing = (data: unknown, error: string) => (data === undefined ? json(response, 404, { error }) : json(response, 200, data));
   if (path === '/') page(response);
-  else if (path === '/api/state') json(response, 200, uiState(ctx, jobs.list(ctx), key === undefined));
+  else if (path === '/api/state') json(response, 200, uiState(ctx, jobs.list(ctx), readOnly));
   else if (path === '/api/agents') json(response, 200, await agents.read(ctx, query.has('fresh')));
   else if (path === '/api/changes') orMissing(uiChanges(ctx, id), `No such ticket. List them with ${ctx.commands.tickets} list.`);
+  else if (path === '/api/files') orMissing(allowHost ? withPass(files.list(ctx, id), filePass(site, id)) : files.list(ctx, id), `No such ticket. List them with ${ctx.commands.tickets} list.`);
   else if (path === '/api/diff') orMissing(uiDiff(ctx, id, query.get('branch') ?? '', query.get('path') ?? ''), 'That file is not among the changes any more.');
   else if (path === '/api/output') {
     const text = jobs.output(ctx, Number(id));
@@ -104,16 +148,21 @@ async function look({ ctx, key, jobs, agents }: Site, path: string, query: URLSe
 }
 
 async function handle(site: Site, request: IncomingMessage, response: ServerResponse): Promise<void> {
-  const { ctx, port } = site;
+  const { ctx, port, allowHost } = site;
   // Another site's name pointed at 127.0.0.1 (DNS rebinding) arrives with that name as Host.
   const host = request.headers.host?.toLowerCase();
-  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return json(response, 403, { error: `Open http://127.0.0.1:${port}/ instead.` });
+  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}` && (!host || host !== allowHost)) {
+    return json(response, 403, { error: `Open http://127.0.0.1:${port}/ instead. To reach the board by another name through a proxy, start it with ${ctx.commands.tickets} ui --allow-host <name>.` });
+  }
   const [path = '/', query] = (request.url ?? '/').split('?');
   const acting = path === '/api/action';
   const method = acting ? 'POST' : 'GET';
-  if (request.method !== method) return send(response, 405, 'text/plain', `${method} only.\n`, { Allow: method });
+  if (request.method !== method) return send(response, 405, 'text/plain; charset=utf-8', `${method} only.\n`, { Allow: method });
   try {
+    // A proxy may send any Host, so with one in front no request counts as coming from this computer. The page itself holds nothing.
+    if (allowHost && path.startsWith('/api/') && !sameKey(request.headers['x-factory-key'], site.key!)) throw noKey(ctx);
     if (acting) await act(site, request, response);
+    else if (path.startsWith('/files/')) ticketFile(site, path.slice('/files/'.length), host, response);
     else await look(site, path, new URLSearchParams(query), response);
   } catch (error) {
     const message = withoutRoot(ctx, (error as Error).message);
@@ -124,21 +173,23 @@ async function handle(site: Site, request: IncomingMessage, response: ServerResp
 }
 
 /** `port` is binding: taken means failure. Without it, `preferred` or else any free one. */
-export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, readOnly = false }: { port?: number; preferred?: number; readOnly?: boolean } = {}): Promise<Ui> {
-  const site: Site = { ctx, port: 0, key: readOnly ? undefined : randomBytes(24).toString('base64url'), jobs: new Jobs(), agents: new Agents() };
+export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, readOnly = false, allowHost }: { port?: number; preferred?: number; readOnly?: boolean; allowHost?: string } = {}): Promise<Ui> {
+  const key = allowHost ? keptKey(ctx, readOnly) : readOnly ? undefined : randomBytes(24).toString('base64url');
+  const site: Site = { ctx, port: 0, key, readOnly, allowHost, jobs: new Jobs(), agents: new Agents(), files: new Files() };
   const server = createServer((request, response) => void handle(site, request, response));
   try {
     await listen(server, port ?? preferred);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
-    if (port !== undefined) throw new Error(`Port ${port} is taken. Choose another with ${ctx.commands.tickets} ui --port <n>, or run ${ctx.commands.tickets} ui to take a free one.`, { cause: error });
+    // The proxy points at one port.
+    if (port !== undefined || allowHost) throw new Error(`Port ${port ?? preferred} is taken. Choose another with ${ctx.commands.tickets} ui --port <n>, or run ${ctx.commands.tickets} ui to take a free one.`, { cause: error });
     await listen(server, 0);
   }
   site.port = (server.address() as AddressInfo).port;
-  const { port: bound, key, jobs } = site;
+  const { port: bound, jobs } = site;
   return {
     // After the #, so a browser keeps the key to itself: it is in no request line and no Referer.
-    url: `http://127.0.0.1:${bound}/${key ? `#key=${key}` : ''}`,
+    url: `${allowHost ? `https://${allowHost}` : `http://127.0.0.1:${bound}`}/${key ? `#key=${key}` : ''}`,
     port: bound,
     key,
     jobs,

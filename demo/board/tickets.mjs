@@ -1,0 +1,151 @@
+/** An invented shop whose tickets stand in every state the board can show, and what the scripted agent does with them. */
+
+const DAY = 86_400_000;
+const day = (ago) => new Date(Date.now() - ago * DAY).toISOString().slice(0, 10);
+
+const page = (title, body, extra = '') => `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>${title}</title>
+<link rel="stylesheet" href="shop.css">
+<style>body { font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 32px; color: #1c2430; background: #faf7f2; } main { max-width: 560px; margin: auto; } .line { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #ddd3c4; } button { font: inherit; padding: 10px 18px; border: 0; border-radius: 6px; background: #7a3b1d; color: #fff; }</style>
+<main><h1>${title}</h1>${body}</main>
+${extra}
+</html>
+`;
+const basket = (note) => page('Your basket', `
+<div class="line"><span>Blue mug</span><span>12.00</span></div>
+<div class="line"><span>Tea towel, two</span><span>9.50</span></div>
+<div class="line"><strong>Total</strong><strong id="total">21.50</strong></div>
+<p>${note}</p>
+<button id="add">Add another mug</button>`, `<script>
+let total = 21.5;
+document.getElementById('add').onclick = () => { total += 12; document.getElementById('total').textContent = total.toFixed(2); };
+</script>`);
+const MOCKUP = basket('Delivery is worked out at the next step.');
+/** After changes are asked for. */
+export const MOCKUP_V2 = basket('Free delivery from 30.00. <em>Changed after your review.</em>');
+
+const phone = (title, colour, rows) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 560" font-family="system-ui, sans-serif">
+<rect width="320" height="560" rx="28" fill="${colour}"/><rect x="12" y="12" width="296" height="536" rx="20" fill="#fffdf9"/>
+<text x="32" y="64" font-size="24" font-weight="700" fill="#1c2430">${title}</text>
+${rows.map((row, i) => `<rect x="32" y="${92 + i * 72}" width="256" height="56" rx="8" fill="#efe6d8"/><text x="48" y="${126 + i * 72}" font-size="16" fill="#1c2430">${row}</text>`).join('\n')}
+<rect x="32" y="476" width="256" height="48" rx="8" fill="${colour}"/><text x="160" y="506" font-size="16" text-anchor="middle" fill="#fff">Continue</text>
+</svg>
+`;
+
+/** Files on main besides the tickets. */
+export const FILES = {
+  'README.md': '# Corner shop\n\nAn invented project for trying out the board. Nothing here is real.\n',
+  'src/price.js': "export const price = (cents) => (cents / 100).toFixed(2);\n",
+  'test/price.test.js': "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { price } from '../src/price.js';\n\ntest('price', () => assert.equal(price(1250), '12.50'));\n",
+  'designs/checkout/address.svg': phone('Address', '#7a3b1d', ['Name', 'Street', 'Town']),
+  'designs/checkout/payment.svg': phone('Payment', '#25506b', ['Card', 'Voucher', 'Pay in the shop']),
+  'designs/checkout/prototype.html': page('Checkout prototype', '<p>This mock-up runs its own script, in a sandbox.</p><p>Step <strong id="step">1</strong> of 3</p><button id="next">Next step</button>',
+    '<script src="steps.js"></script>'),
+  'designs/checkout/steps.js': "const step = document.getElementById('step');\ndocument.getElementById('next').onclick = () => { step.textContent = String(Number(step.textContent) % 3 + 1); };\n",
+  'designs/checkout/shop.css': 'h1 { color: #7a3b1d; }\n',
+  'designs/sign-in.svg': phone('Sign in', '#2f5d3a', ['Email', 'Password']),
+};
+
+/** What T-003's run left on its branch for the owner to look at. */
+const REVIEW_FILES = {
+  'review/basket.html': MOCKUP,
+  'review/basket-phone.svg': phone('Basket', '#7a3b1d', ['Blue mug 12.00', 'Tea towel 9.50', 'Total 21.50']),
+  'review/wording.txt': 'Button: Add another mug\nEmpty basket: Your basket is empty. Shall we look at mugs?\nToo many: We only have 6 of these.\n',
+  'src/basket.js': "export const total = (lines) => lines.reduce((sum, { cents, count }) => sum + cents * count, 0);\n",
+};
+
+const MODELS = { claude: { sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6' }, codex: { sol: 'gpt-5.6-sol' }, agy: { helium: 'gemini-helium' } };
+const NAMES = { claude: 'Claude Code', codex: 'Codex CLI', agy: 'Antigravity CLI' };
+const attempt = (ago, outcome, stopReason, { provider = 'claude', model = 'sonnet', seconds = 240, ...rest } = {}) => ({
+  startedAt: new Date(Date.now() - ago * DAY).toISOString(), provider, agent: NAMES[provider], model: MODELS[provider][model], effort: 'medium', outcome, stopReason, seconds, gateSeconds: 9, promptBytes: 5200,
+  tokens: { input: 410_000, cachedInput: 360_000, output: 9_000 },
+  cost: provider === 'claude' ? { amount: 0.41, unit: 'usd', source: 'reported', basis: 'Example' } : null, ...rest,
+});
+const by = (agent, model, why) => ({ agent, model, effort: 'medium', why });
+const open = (...texts) => texts.map((text) => ({ checked: false, text }));
+const ticked = (...texts) => texts.map((text) => ({ checked: true, text }));
+const OWNER = 'The owner approved the basket page';
+
+const TICKETS = [
+  { slug: 'refund-rounding', title: 'Choose how refunds are rounded', epic: 'Checkout', status: 'needs-human', priority: 'P1', type: 'feature',
+    what: 'Refund part of an order. **Try it:** answer the question on the board, then run the ticket.',
+    criteria: open('A partial refund adds up to the amount paid', 'Refunding twice never exceeds the order total'),
+    question: 'A refund of one item out of three does not divide evenly. Round each line, or only the total?', agentUsage: [attempt(0.2, 'Blocked', 'needs-human')] },
+  { slug: 'voucher-codes', title: 'Accept voucher codes', epic: 'Checkout', status: 'needs-human', priority: 'P2', type: 'feature',
+    what: 'Take one voucher code per order. Try it: read the plan and approve it, or answer with what to do instead.',
+    criteria: open('A valid code lowers the total', 'An expired code says when it expired'),
+    question: 'Is this plan right?', plan: { approved: false, text: '1. Keep codes in src/vouchers.js with an end date.\n2. Check the code when the basket total is worked out.\n3. Show one message each for unknown, expired and used codes.\n\nNot included: more than one code per order.' } },
+  { slug: 'basket-page', title: 'Show a basket with a running total', epic: 'Checkout', status: 'in-progress', priority: 'P1', type: 'feature',
+    what: 'A basket page with a total that follows every change. Try it: press "Review the files", step through them with the arrow keys, then approve or ask for changes and run it again.',
+    criteria: open('The total changes with every line', 'Removing the last line shows the empty basket', OWNER),
+    branch: { files: REVIEW_FILES, record: {
+      criteria: [...ticked('The total changes with every line', 'Removing the last line shows the empty basket'), ...open(OWNER)],
+      review: [
+        { path: 'review/basket.html', what: 'Press the button: the total should follow.' },
+        { path: 'review/basket-phone.svg', what: 'The same page on a phone.' },
+        { path: 'review/wording.txt', what: 'Is this how we talk to customers?' },
+        { path: 'review/empty-basket.png', what: 'Missing on purpose: this is how a lost file looks.' },
+      ],
+      agentUsage: [attempt(0.1, 'Blocked', 'needs-human', { model: 'opus', seconds: 610 })] } } },
+  { slug: 'checkout-steps', title: 'Checkout in three steps', epic: 'Checkout', status: 'ready', priority: 'P1', type: 'feature',
+    what: 'Build the steps as drawn in designs/checkout/. Try it: open the designs in this ticket, then run it.',
+    criteria: open('Address, payment and overview each have a page', 'Going back keeps what was typed'), recommended: by('claude', 'opus', 'Several pages that share state.') },
+  { slug: 'order-mail', title: 'Send a confirmation after an order', epic: 'Checkout', status: 'ready', priority: 'P2', type: 'feature', dependsOn: ['T-004'],
+    what: 'Send one mail for each order. It waits until T-004 is closed.', criteria: open('One order sends exactly one mail') },
+  { slug: 'gift-wrap', title: 'Offer gift wrapping', epic: 'Checkout', status: 'ready', priority: 'P3', type: 'feature',
+    what: 'Its design is not made yet, so it cannot be run.', criteria: open('Make the canvas with /design and export it to designs/gift-wrap/', 'Wrapping adds 3.00 to the total') },
+  { slug: 'sign-in', title: 'Sign in with email and password', epic: 'Accounts', status: 'ready', priority: 'P1', type: 'feature',
+    what: 'Build it as in designs/sign-in.svg. Try it: this run asks a question of its own.', criteria: open('A wrong password says so without saying which part was wrong', 'Five wrong tries lock the account for ten minutes') },
+  { slug: 'password-reset', title: 'Reset a forgotten password', epic: 'Accounts', status: 'ready', priority: 'P2', type: 'feature',
+    what: 'Try it: the first attempt fails the checks, and the retry puts it right. Watch it under Output.', criteria: open('A reset link works once', 'A link older than an hour is refused') },
+  { slug: 'delete-account', title: 'Delete an account and its data', epic: 'Accounts', status: 'ready', priority: 'P2', type: 'feature',
+    what: 'Try it: this run takes two minutes, long enough to press Stop. Its work is kept, and Continue picks it up.', criteria: open('Orders stay, without a name', 'The person gets a last mail') },
+  { slug: 'session-length', title: 'Stay signed in for thirty days', epic: 'Accounts', status: 'in-progress', priority: 'P3', type: 'feature',
+    what: 'Its run died when the computer restarted. Try it: Continue.', criteria: [...ticked('A session lasts thirty days'), ...open('Changing the password ends every session')],
+    branch: { files: { 'src/session.js': 'export const DAYS = 30;\n' }, record: { agentUsage: [attempt(0.05, 'Interrupted', 'interrupted', { seconds: 95 })] } }, died: true },
+  { slug: 'sales-export', title: 'Export the month as CSV', epic: 'Reports', status: 'in-progress', priority: 'P2', type: 'feature',
+    what: 'Finished on its branch. Try it: review the changed files, then copy the merge command and run it in the example folder.',
+    criteria: open('One row per order', 'Text with a comma is quoted'),
+    branch: { files: { 'src/export.js': "const quote = (text) => (/[\",]/.test(text) ? `\"${text.replaceAll('\"', '\"\"')}\"` : text);\nexport const row = (order) => [order.id, order.name, order.total].map(String).map(quote).join(',');\n",
+      'test/export.test.js': "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { row } from '../src/export.js';\n\ntest('quotes a comma', () => assert.equal(row({ id: 1, name: 'Mug, blue', total: 12 }), '1,\"Mug, blue\",12'));\n" },
+    record: { status: 'done', unreleased: true, criteria: ticked('One row per order', 'Text with a comma is quoted'), logText: { built: 'A CSV export of the month.', checked: 'The example gate.' }, agentUsage: [attempt(0.3, 'Check passed', 'passed', { seconds: 380 })] } } },
+  { slug: 'stock-report', title: 'List what is nearly sold out', epic: 'Reports', status: 'ready', priority: 'P2', type: 'feature', recommended: by('codex', 'sol', 'A small query and a table.'),
+    what: 'Its agent is nearly out of usage. Try it: the run dialog warns, and the run stops with the reset time. Then choose another agent under Agent.', criteria: open('Items under five are listed, fewest first') },
+  { slug: 'slow-report', title: 'Make the yearly report faster', epic: 'Reports', status: 'ready', priority: 'P3', type: 'chore', recommended: by('agy', 'helium', 'One slow loop to replace.'),
+    what: 'Try it: edit this ticket, move it, or drag its card to another column.', criteria: open('Ten thousand orders take under a second'), notes: [{ date: day(2), text: 'Measured 14 seconds with last year\'s orders.' }],
+    agentUsage: [attempt(2, 'Check failed', 'gate', { provider: 'agy', model: 'helium', gateFailure: 'test' })] },
+  { slug: 'time-zones', title: 'Orders near midnight show the wrong day', epic: 'Reports', status: 'backlog', priority: 'P1', type: 'bug', draft: true, source: { kind: 'github', url: 'https://github.com/example/corner-shop/issues/12' },
+    what: 'Imported from an issue, so anyone may have written this. Try it: read it, then accept or edit it.\n\n<b>This tag stays text.</b>', criteria: open('An order at 23:59 is listed on its own day') },
+  { slug: 'dark-mode', title: 'A dark theme', epic: 'Look and feel', status: 'backlog', priority: 'P3', type: 'feature', draft: true,
+    what: 'Follow the setting of the device.', criteria: open('Every text keeps a contrast of 4.5 to 1') },
+  { slug: 'nicer-buttons', title: 'Nicer buttons', epic: 'Look and feel', status: 'backlog', priority: 'P3', type: 'chore',
+    what: 'Its criterion is too vague, and the ticket says so. Try it: edit it into something that can be checked.', criteria: open('It works.') },
+  { slug: 'prices', title: 'Show prices with two decimals', epic: 'Checkout', status: 'done', priority: 'P1', type: 'feature', version: '0.1.1',
+    what: 'Finished and released.', criteria: ticked('1250 cents shows as 12.50'), agentUsage: [attempt(6, 'Check passed', 'passed')] },
+  { slug: 'shop-name', title: 'Put the shop name in the header', epic: 'Look and feel', status: 'done', priority: 'P2', type: 'feature', version: '0.1.0',
+    what: 'Finished on the second attempt.', criteria: ticked('The name links to the first page'), agentUsage: [attempt(8, 'Check failed', 'gate', { gateFailure: 'test' }), attempt(7.9, 'Check passed', 'passed')] },
+  { slug: 'fax-orders', title: 'Take orders by fax', epic: 'Reports', status: 'wontfix', priority: 'P3', type: 'feature', what: 'Decided against.', criteria: open('A fax becomes an order') },
+];
+
+/** What the scripted agent does differently for a ticket. Any other, also one made on the board, is simply built. */
+export const STEPS = {
+  'T-007': { asks: 'Should someone who signs in on a new device get a mail about it?' },
+  'T-008': { wrongFirst: true },
+  'T-009': { seconds: 120 },
+};
+
+export const tickets = TICKETS.map(({ slug, branch, died, ...data }, index) => {
+  const id = `T-${String(index + 1).padStart(3, '0')}`;
+  const ticket = { id, created: day(10), recommended: by('claude', 'sonnet', 'Clear and small.'), ...data };
+  return { id, died, file: `docs/tickets/${id}-${slug}.json`, ticket, branch: branch && { files: branch.files, ticket: { ...ticket, ...branch.record } } };
+});
+
+/** The heading left by the last unattended run. */
+export const SUMMARY = {
+  startedAt: new Date(Date.now() - DAY).toISOString(), finishedAt: new Date(Date.now() - DAY + 3_600_000).toISOString(), exitCode: 2,
+  tickets: [['T-017', 'released'], ['T-011', 'waiting-merge'], ['T-001', 'needs-person'], ['T-003', 'needs-person'], ['T-013', 'failed']]
+    .map(([id, outcome]) => ({ id, title: tickets.find((t) => t.id === id).ticket.title, outcome, costs: { usd: { amount: 0.41, estimated: false } }, seconds: 240, attempts: 1 })),
+  checks: [], firstPassRate: 0.5, untouchedRate: 1, medianReleaseSeconds: 600,
+};
