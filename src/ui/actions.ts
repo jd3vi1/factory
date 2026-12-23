@@ -5,7 +5,8 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { createContext, type Context } from '../context.ts';
-import { mainRef } from '../git/branches.ts';
+import { mainRef, readTicketBranches } from '../git/branches.ts';
+import { parseHandoff } from '../runner/handoff.ts';
 import { unavailable } from '../runner/preflight.ts';
 import { acceptTicket } from '../tickets/accept.ts';
 import { writeBoard } from '../tickets/board.ts';
@@ -55,6 +56,26 @@ function hasBranch(ctx: Context, id: string): boolean {
   return Object.keys(ctx.providers).some((provider) => heads.includes(`${provider}/${id}`));
 }
 
+/** The agent whose branch holds the ticket's work so far: checked out in a worktree, or with commits main lacks. */
+export function ownerOf(ctx: Context, ticketId: string): string | null {
+  if (!hasBranch(ctx, ticketId)) return null;
+  const place = ticketWorktrees(ctx).get(ticketId);
+  return place ? place.branch.split('/')[0]!
+    : readTicketBranches(ctx.git, Object.keys(ctx.providers), ticketId, mainRef(ctx)).find(({ ahead }) => ahead > 0)?.provider ?? null;
+}
+
+/** The options that run a ticket with this agent: a handoff when another one's work is there to be taken over. */
+export function agentArgs(ctx: Context, ticketId: string, { agent, model = '', effort = '' }: { agent: string; model?: string; effort?: string }): string[] {
+  const spec = [agent, model, effort].join('/');
+  try {
+    parseHandoff(ctx.providers, spec);
+  } catch (error) {
+    throw new Refused((error as Error).message, 400);
+  }
+  const owner = ownerOf(ctx, ticketId);
+  return owner && owner !== agent ? ['--handoff', spec] : ['--provider', agent, ...model ? ['--model', model] : [], ...effort ? ['--effort', effort] : []];
+}
+
 /** Changes when the ticket file does, so an edit begun on an older copy is refused rather than overwriting it. */
 export const fingerprint = (ticket: Ticket) => createHash('sha256').update(JSON.stringify(ticket)).digest('hex').slice(0, 16);
 
@@ -76,7 +97,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('recommend'), id, agent: line, model: line, effort: line.optional(), why: line }),
   z.strictObject({ action: z.literal('create'), ...fields, ready: z.boolean() }),
   z.strictObject({ action: z.literal('edit'), id, version: line, ...fields }),
-  z.strictObject({ action: z.literal('run'), ids: z.array(id).max(50), parallel: z.number().int().min(1).max(32), budget: z.number().positive().optional(), epic: line.optional() }),
+  z.strictObject({ action: z.literal('run'), ids: z.array(id).max(50), parallel: z.number().int().min(1).max(32), budget: z.number().positive().optional(), epic: line.optional(), agent: line.optional(), model: line.optional(), effort: line.optional() }),
   z.strictObject({ action: z.literal('stop'), job: z.number().int() }),
   z.strictObject({ action: z.literal('dismiss'), job: z.number().int() }),
 ]);
@@ -108,7 +129,7 @@ function move(ctx: Context, ticket: Ticket, current: Ticket, status: string, pen
 
 export type Board = { tickets: Ticket[]; standing: (ticketId: string) => Standing };
 
-function start(ctx: Context, jobs: Jobs, { ids, parallel, budget, epic }: RunRequest): string {
+function start(ctx: Context, jobs: Jobs, { ids, parallel, budget, epic, agent }: RunRequest): string {
   const problems = unavailable(ctx);
   if (problems.length) throw new Refused(problems.join('\n'));
   try {
@@ -117,7 +138,7 @@ function start(ctx: Context, jobs: Jobs, { ids, parallel, budget, epic }: RunReq
     throw new Refused(`There is no ${ctx.config.git.main} branch. Commit on it first.`);
   }
   if (!ids.length && jobs.list(ctx).some((job) => !job.ids.length && (job.state === 'running' || job.state === 'stopping'))) throw new Refused('The queue is already running.');
-  jobs.start(ctx, { ids, parallel, budget, epic });
+  jobs.start(ctx, { ids, parallel, budget, epic, agent });
   return ids.length ? `Started ${ids.join(', ')}.` : epic ? `Started the queue for ${epic}.` : 'Started the queue.';
 }
 
@@ -149,7 +170,9 @@ export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown): 
   if (act.action === 'run') {
     const ids = [...new Set(act.ids)];
     for (const one of ids) check(one, 'run');
-    return { message: start(ctx, jobs, { ...act, ids }) };
+    const { agent, model, effort, parallel, budget, epic } = act;
+    if (agent && ids.length !== 1) throw new Refused('Choose an agent for one ticket at a time.', 400);
+    return { message: start(ctx, jobs, { ids, parallel, budget, epic, agent: agent ? agentArgs(ctx, ids[0]!, { agent, model, effort }) : undefined }) };
   }
   if (act.action === 'create') {
     checkWords(ctx, act);

@@ -10,6 +10,7 @@ import type { Context } from '../context.ts';
 import { CONFIG_FILE } from '../config/defaults.ts';
 import { isBasedOn, mainRef } from '../git/branches.ts';
 import { agentFor } from '../providers/index.ts';
+import { resolveCommand } from '../providers/process.ts';
 import { ensureBatchWorktree, gitIn, removeWorktree, worktreeDir } from '../git/worktree.ts';
 import type { Lock } from '../lock/lock.ts';
 import { LOCKS_ENV, lockTicket, Taken, withReleaseLock } from '../lock/runner.ts';
@@ -22,6 +23,7 @@ import { loadTickets, parseTicket, readTicket, ticketPath } from '../tickets/sto
 import { WORKTREE_ENV } from './batch.ts';
 import { agentSettings } from './branch.ts';
 import { Interrupted } from './errors.ts';
+import type { Handoff } from './handoff.ts';
 import { ensureIgnored } from './ignore.ts';
 import { resetTime } from './limits.ts';
 import { CLI_PATH } from './reload.ts';
@@ -40,7 +42,9 @@ export const LIMITED_MARK = 'factory-limited: ';
 /** How long children get to stop after Ctrl-C before they are killed. */
 const STOP_GRACE_MS = 15_000;
 
-export type ParallelOptions = { limit: number; ids?: string[]; epic?: string; choice: AgentChoice; retries: number; rerun: boolean };
+export type ParallelOptions = { limit: number; ids?: string[]; epic?: string; choice: AgentChoice; retries: number; rerun: boolean;
+  /** Pass the one named ticket to this agent, with the work on its branch. */
+  handoff?: Handoff };
 
 type Outcome = { state: 'released' | 'merged' | 'finished' | 'needs you' | 'waiting' | 'stopped' | 'taken' | 'interrupted' | 'not run' | 'skipped'; detail: string; code?: number | null };
 
@@ -107,7 +111,7 @@ function keepRecords(ctx: Context, dir: string, id: string): void {
 }
 
 export async function runParallel(ctx: Context, options: ParallelOptions): Promise<void> {
-  const { limit, choice, retries, rerun } = options;
+  const { limit, choice, retries, rerun, handoff } = options;
   const { git } = ctx;
   const { main: mainBranch, mode } = ctx.config.git;
   const p = painter(useColor());
@@ -162,16 +166,25 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
     const branch = Object.keys(ctx.providers).find((provider) => git('branch', '--list', `${provider}/${ticket.id}`));
     return agentFor(agentSettings(ctx), ticket.recommended, choice, branch).provider.id;
   };
+  const isOut = (agent: string) => {
+    const until = limited.get(agent);
+    return until !== undefined && (until === null || until * 1000 > Date.now());
+  };
   /** Why no ticket should start on this ticket's agent now. */
   const outOfUsage = (ticket: Ticket) => {
     if (!limited.size) return undefined;
     const agent = agentOf(ticket);
-    const until = limited.get(agent);
-    if (until === undefined || (until !== null && until * 1000 <= Date.now())) return undefined;
+    if (!isOut(agent)) return undefined;
+    const until = limited.get(agent)!;
     return `${agent} is out of usage${until === null ? '' : ` until ${resetTime(until)}`}`;
   };
+  /** The next agent of `agents.limits.handoff` that is installed and not out of usage itself. */
+  const standIn = (tried?: ReadonlySet<string>): Handoff | undefined => {
+    const provider = ctx.config.agents.limits.handoff.find((id) => !isOut(id) && !tried?.has(id) && resolveCommand(id, ctx.env));
+    return provider && { provider };
+  };
 
-  async function runOne(ticket: Ticket): Promise<Outcome> {
+  async function runOne(ticket: Ticket, first?: Handoff): Promise<Outcome> {
     const { id } = ticket;
     const say = (line: string) => ctx.log(`${p.dim(`[${id}]`)} ${line}`);
     let lock: Lock | undefined;
@@ -188,32 +201,50 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
       await installOnce(ctx, dir, { ...ctx.env, ...ports.env }, say, track);
       if (interrupted) return { state: 'interrupted', detail: `stopped before it started; ${dir} is kept` };
       // Under the lock, so main, its version and its tags are read between releases, not during one.
-      const branch = await withReleaseLock(ctx, () => branchInWorktree(ctx, tree.dir, ticket, choice));
-      const args = [...process.execArgv, CLI_PATH, 'run', '--once', '--retries', String(retries)];
-      if (choice.provider) args.push('--provider', choice.provider);
-      if (choice.model) args.push('--model', choice.model);
-      if (choice.effort) args.push('--effort', choice.effort);
-      if (rerun) args.push('--rerun');
-      if (ctx.config.agents.limits.wait) args.push('--wait');
-      const child = spawn(process.execPath, args, {
-        cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
-        env: { ...ctx.env, ...ports.env, [WORKTREE_ENV]: '1', [PARALLEL_ENV]: '1', [LOCKS_ENV]: `${lock.name}:${lock.token}` },
-      });
-      track(child);
-      let why = '';
-      const code = await lines(child, (line) => {
-        if (line.startsWith(STOPPED_MARK)) why = line.slice(STOPPED_MARK.length);
-        else if (line.startsWith(LIMITED_MARK)) {
-          const [agent, resetsAt] = line.slice(LIMITED_MARK.length).split(' ');
-          limited.set(agent!, Number(resetsAt) || null);
-        } else say(line);
-      });
-      keepRecords(ctx, dir, id);
-      const kept = `; ${dir} is kept on ${branch}`;
-      if (interrupted) return { state: 'interrupted', detail: `stopped${kept}` };
-      if (code === 4) return { state: 'taken', detail: why };
-      if (code !== 0) return { state: 'stopped', code, detail: `${why || `the runner ended with ${code ?? 'a signal'}`}${kept}` };
-      return settle(ticket, dir, branch);
+      // With a handoff the child renames the branch itself, so it knows whom it takes over from.
+      let branch = await withReleaseLock(ctx, () => branchInWorktree(ctx, tree.dir, ticket, first ? {} : choice));
+      const tried = new Set<string>();
+      for (let handoff = first; ;) {
+        const args = [...process.execArgv, CLI_PATH, 'run', '--once', '--retries', String(retries)];
+        if (handoff) args.push('--handoff', [handoff.provider, handoff.model ?? '', handoff.effort ?? ''].join('/'));
+        else {
+          if (choice.provider) args.push('--provider', choice.provider);
+          if (choice.model) args.push('--model', choice.model);
+          if (choice.effort) args.push('--effort', choice.effort);
+        }
+        if (rerun) args.push('--rerun');
+        if (ctx.config.agents.limits.wait) args.push('--wait');
+        const child = spawn(process.execPath, args, {
+          cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
+          env: { ...ctx.env, ...ports.env, [WORKTREE_ENV]: '1', [PARALLEL_ENV]: '1', [LOCKS_ENV]: `${lock.name}:${lock.token}` },
+        });
+        track(child);
+        let why = '';
+        let out: string | undefined;
+        const code = await lines(child, (line) => {
+          if (line.startsWith(STOPPED_MARK)) why = line.slice(STOPPED_MARK.length);
+          else if (line.startsWith(LIMITED_MARK)) {
+            const [agent, resetsAt] = line.slice(LIMITED_MARK.length).split(' ');
+            limited.set(out = agent!, Number(resetsAt) || null);
+          } else say(line);
+        });
+        keepRecords(ctx, dir, id);
+        const now = gitIn(dir)('branch', '--show-current');
+        if (now.endsWith(`/${id}`)) branch = now;
+        else if (handoff && !now) branch = `${handoff.provider}/${id}`;
+        if (out) tried.add(out);
+        const next = code !== 0 && !interrupted && out ? standIn(tried) : undefined;
+        if (next) {
+          say(p.warn(`${out} is out of usage; handing ${id} to ${next.provider}.`));
+          handoff = next;
+          continue;
+        }
+        const kept = `; ${dir} is kept on ${branch}`;
+        if (interrupted) return { state: 'interrupted', detail: `stopped${kept}` };
+        if (code === 4) return { state: 'taken', detail: why };
+        if (code !== 0) return { state: 'stopped', code, detail: `${why || `the runner ended with ${code ?? 'a signal'}`}${kept}` };
+        return settle(ticket, dir, branch);
+      }
     } catch (error) {
       if (error instanceof Taken) return { state: 'taken', detail: error.message };
       say(p.fail((error as Error).message));
@@ -257,7 +288,9 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
     for (;;) {
       for (const ticket of [...pending]) {
         if (interrupted || running.size >= limit) break;
-        if ((ticket.dependsOn ?? []).some((id) => !landed(id)) || outOfUsage(ticket)) continue;
+        if ((ticket.dependsOn ?? []).some((id) => !landed(id))) continue;
+        const instead = handoff ?? (outOfUsage(ticket) ? standIn() : undefined);
+        if (!instead && outOfUsage(ticket)) continue;
         const other = clash(ticket);
         if (other) {
           if (!held.has(ticket.id)) ctx.log(p.dim(`${ticket.id} waits for ${other.id}: both start from ${other.path}.`));
@@ -265,7 +298,7 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
           continue;
         }
         pending.splice(pending.indexOf(ticket), 1);
-        running.set(ticket.id, runOne(ticket).then((outcome) => {
+        running.set(ticket.id, runOne(ticket, instead).then((outcome) => {
           outcomes.set(ticket.id, outcome);
           running.delete(ticket.id);
         }));

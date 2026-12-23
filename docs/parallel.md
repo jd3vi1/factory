@@ -13,7 +13,7 @@ It helps when the open tickets touch different parts of the project and the time
 
 When two tickets name the same source file in `startHere`, the later one waits for the first to finish, so list the files a ticket will edit. This applies in `merge` mode.
 
-A ticket waits until what it `dependsOn` is in main. In `pr` and `local` mode that means you have merged it, so the dependent is reported as not run. It does not combine with `--unattended`, `--worktree`, `--once` or `--handoff`.
+A ticket waits until what it `dependsOn` is in main. In `pr` and `local` mode that means you have merged it, so the dependent is reported as not run. It does not combine with `--unattended`, `--worktree` or `--once`. With one named ticket it takes `--handoff`: `factory run T-004 --parallel 1 --handoff codex`.
 
 ## Ports
 
@@ -32,7 +32,7 @@ With releases made during the run, each gets the next version as it lands. With 
 ## When something goes wrong
 
 - **Conflict or failed gate:** the ticket goes back to in progress on its branch and keeps its worktree. The others go on.
-- **Usage limit:** no more tickets start on that agent until the reset; tickets on other agents still do. With `--wait`, a running ticket waits the limit out.
+- **Usage limit:** no more tickets start on that agent until the reset; tickets on other agents still do. With `--wait`, a running ticket waits the limit out. With `agents.limits.handoff`, the ticket goes to the next agent in that list instead, with its work, and so do the tickets after it that were meant for the agent that is out.
 - **Budget:** all tickets share the one `--budget`. A ticket it cannot cover is stopped before its agent runs.
 - **Ctrl-C:** every child stops and keeps its work. The exit status is 130.
 - **Resuming:** run the ticket again with `--parallel`. `factory doctor` lists worktrees left this way.

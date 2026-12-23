@@ -57,7 +57,8 @@ export async function runCommand(ctx: Context, args: string[], values: RunValues
   const limit = values.parallel === undefined ? undefined : Number(values.parallel);
   if (limit !== undefined) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 32) throw new Error('--parallel must be a whole number from 1 to 32.');
-    if (handoff || values.worktree || values.once) throw new Error('--parallel cannot be combined with --handoff, --worktree or --once.');
+    if (values.worktree || values.once) throw new Error('--parallel cannot be combined with --worktree or --once.');
+    if (handoff && list === undefined) throw new Error(`--handoff with --parallel needs a ticket: ${ctx.commands.run} <id> --parallel 1 --handoff ${handoff.provider}`);
     if (inWorktree) throw new Error('--parallel is already in effect for this run.');
   }
   const budget = values.budget === undefined ? undefined : Number(values.budget);
@@ -112,7 +113,8 @@ async function runChosen(ctx: Context, { list, ids, epic, rerun, retries, handof
 
   if (limit !== undefined) {
     try {
-      await runParallel(ctx, { limit, ids: list === undefined ? undefined : (ids as string[]), epic, choice, retries, rerun });
+      await runParallel(ctx, { limit, ids: list === undefined ? undefined : (ids as string[]), epic, choice, retries, rerun,
+        handoff: handoff && { ...handoff, model: handoff.model ?? choice.model, effort: handoff.effort ?? choice.effort } });
     } catch (error) {
       checkReleases();
       throw error;

@@ -12,12 +12,12 @@ The port is 4747, or a free one when that is taken. With `--port`, a taken port 
 
 ## What it shows
 
-The project's name (`project.name` in `factory.config.json`, or else its folder's) and the version of factory are at the top.
+The project's name (`project.name` in `factory.config.json`, or else its folder's) and the version of factory are at the top. Below them are four tabs, with a count where something waits or runs; the page opens on **Needs you** when anything does, else on the board.
 
-- **Needs you:** questions, approvals, finished branches to merge and drafts to read.
+- **Needs you:** questions, approvals, finished branches to merge, tickets whose last run stopped, with the reason, and drafts to read. Each says what is asked and has a button for the first step; the ticket has the whole question and the box to answer in.
 - **Runs:** what is running in this checkout and its worktrees, what died, and what was started from the page.
 - **Agents:** for each installed agent, how full its usage windows are, when they reset, and whether it is ready, filling up (`agents.limits.warnAt`), nearly out (`stopAt`) or out. This is asked of the agents' own CLIs, without a model request, at most every five minutes or on Refresh. When a CLI does not answer, its last run's reading is shown and dated.
-- **The board:** a column per status. Finished ones open on request. A ticket being run sits in the in-progress column with its phase.
+- **The board:** a column per status, by priority, with the newest first in the finished ones, which open on request. A long column shows its first 40 tickets (20 on a phone) and a button for more. A ticket being run sits in the in-progress column with its phase.
 - **Files:** **Review the files** opens everything to look at for a ticket in one place, with the arrow keys to step through: the files recorded for review (`factory review <id> add`), its designs, then each file the branch changes. Approving or asking for changes is at the bottom.
 - **A ticket:** what, criteria, dependencies, attempts and cost, notes, and the files its branch changes against main with their diffs. Only committed changes are listed.
 
@@ -37,7 +37,21 @@ Files are read from the ticket's worktree or branch when it has one, else from t
 | Approve, ask for changes | `factory approve`, `changes` |
 | New ticket, edit | `factory new`, and editing the ticket's file |
 | Move (also by dragging a card), agent, note | `factory move`, `recommend`, `note` |
-| Run a ticket, the queue or one epic, with an optional budget | `factory run <id> --parallel 1`, `factory run --parallel <n>`, with `--epic` |
+| Run a ticket, with an optional budget | `factory run <id> --rerun --parallel 1` |
+| Run it with another agent or model | the same with `--provider` and `--model`, or `--handoff` when another agent's work is on its branch |
+| **Select** several tickets and run them | `factory run <id> <id> --rerun --parallel <n>` |
+| Run the queue or one epic | `factory run --parallel <n>`, with `--epic` |
+
+## When a run stops
+
+The ticket stays under **Needs you** with what happened: the agent ran out of usage and when that resets, it stopped on something it could not solve, a check failed, or the run was stopped. The work so far is kept, and there are two ways on:
+
+- **Continue** runs it again with the same agent. Running it from the page counts as the yes that a terminal asks for after a blocked run.
+- **Hand over** passes the branch, its commits and its uncommitted work to another installed agent. The one with the most room is suggested, and the dialog lets you choose another, and a model. The new agent is told what the last one left.
+
+To have factory do this by itself, list the agents that may take over in `agents.limits.handoff` (see [settings](settings.md)).
+
+## What is offered when
 
 It offers only what fits the ticket now. A ticket that is being run cannot be changed, and one with work on a branch keeps its criteria and agent. An edit is refused when the file changed after you opened it. Merging is left to you: a finished ticket under **Needs you** has a button that opens its pull request on your Git host. When factory did not open it itself, the button leads to the host's page for the branch instead.
 
@@ -45,7 +59,7 @@ A run works in a worktree, so your checkout is not switched; ticket edits on mai
 
 ## From your phone
 
-The page fits a phone: one column, large buttons, and a bar at the bottom to jump between the sections. To reach a board on a server, put an HTTPS proxy in front of it and name the proxy's host:
+On a phone the tabs are at the bottom. The board shows one status at a time, chosen at the top; the filter looks into all of them. The back gesture closes an open ticket or dialog. To reach a board on a server, put an HTTPS proxy in front of it and name the proxy's host:
 
 ```sh
 factory ui --allow-host board.example.com

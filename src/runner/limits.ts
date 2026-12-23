@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Context } from '../context.ts';
-import type { ModelSpec, Provider, RunOutput } from '../providers/types.ts';
+import { OUT_OF_USAGE, type ModelSpec, type Provider, type RunOutput } from '../providers/types.ts';
 import { painter, useColor } from '../style.ts';
 import { loadTickets } from '../tickets/store.ts';
 import type { LimitSnapshot, LimitWindow } from '../usage/usage.ts';
@@ -74,6 +74,22 @@ export function recordedLimits(ctx: Context, provider: string): LimitSnapshot | 
     if (reading) found.push(reading);
   }
   return found.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt)).at(-1);
+}
+
+/** Said outright, for when the account gives no reading to compare with. */
+const SAYS_OUT = /usage limit (?:was |is |has been )?(?:reached|hit)|(?:reached|hit) (?:the|my|its|your) usage limit|out of usage/i;
+
+/**
+ * An agent told that its account is out may wrap up and return blocked by itself. That is a limit stop, not a blocker
+ * for a person: it passes at the reset. A ticket that only talks about limits is told apart by the account's reading.
+ */
+export function endedOnLimit(ctx: Context, { result, limits }: Pick<RunOutput, 'result' | 'limits'>, now = Date.now()): RunOutput['limit'] {
+  if (result?.status !== 'blocked' || result.question) return undefined;
+  const said = result.handoff.slice(0, 300);
+  const windows = ((limits?.after ?? limits?.before)?.windows ?? []).filter(({ resetsAt }) => resetsAt === null || resetsAt * 1000 > now);
+  const full = windows.filter(({ usedPercent }) => usedPercent >= Math.min(95, ctx.config.agents.limits.stopAt)).sort((a, b) => (b.resetsAt ?? Infinity) - (a.resetsAt ?? Infinity))[0];
+  if (windows.length ? !full || !OUT_OF_USAGE.test(said) && !SAYS_OUT.test(said) : !SAYS_OUT.test(said)) return undefined;
+  return { resetsAt: full?.resetsAt ?? null, message: 'it wrapped up by itself' };
 }
 
 /** Why `provider` should not be launched now, after warning about windows that are filling. */

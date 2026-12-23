@@ -7,6 +7,7 @@ import { rememberPull } from '../src/release/pulls.ts';
 import { writeStatus } from '../src/runner-status/status.ts';
 import { uiCommand } from '../src/cli/ui.ts';
 import { Agents, stateOf } from '../src/ui/agents.ts';
+import { agentArgs } from '../src/ui/actions.ts';
 import { startUi, type Ui } from '../src/ui/server.ts';
 import { uiState } from '../src/ui/state.ts';
 import { tempRepo, type Repo } from './helpers/repo.ts';
@@ -104,6 +105,20 @@ describe('ui server', () => {
     expect((JSON.parse(state.body) as { tickets: unknown[] }).tickets).toHaveLength(1);
     await get(ui, '/api/changes?id=T-001');
     expect(repo.git('status', '--porcelain', '--ignored')).toBe(before);
+  });
+
+  it('sends the state again only when it changed, and packed', async () => {
+    project();
+    repo.ticket(1);
+    const ui = await serve();
+    const ask = (have?: string) => fetch(`http://127.0.0.1:${ui.port}/api/state`, { headers: { ...have && { 'X-Factory-Have': have } } });
+    const first = await ask();
+    expect(first.headers.get('content-encoding')).toBe('gzip');
+    expect(await first.json()).toMatchObject({ tickets: [{ id: 'T-001' }] });
+    const mark = first.headers.get('x-factory-state')!;
+    expect((await ask(mark)).status).toBe(204);
+    repo.ticket(2);
+    expect((await ask(mark)).status).toBe(200);
   });
 
   it('refuses another host, another method and unknown ids', async () => {
@@ -334,6 +349,48 @@ describe('ui actions', () => {
     await expect.poll(() => ui.jobs.list(ctx)[0]!.state, { timeout: 45_000, interval: 100 }).toBe('finished');
     expect(cardOf('T-002').needs?.kind).toBe('merge');
     expect(cardOf('T-001')).toMatchObject({ attempts: 0, needs: null });
+  });
+
+  it('say why a ticket stands still, and run it again although it stopped blocked', async () => {
+    repo = tempRepo({ remote: false, config: { git: { mode: 'local' }, release: { when: 'after-merge' } }, files: { '.gitignore': '.cache/\n.claude/\n' } });
+    repo.ticket(1);
+    repo.plan({ 'T-001': [{ status: 'blocked', handoff: 'The test server is down.' }, { write: { 'one.txt': 'one' } }] });
+    const ui = await serve();
+    const ctx = repo.context();
+    const ended = (n: number) => expect.poll(() => ui.jobs.list(ctx).at(-1), { timeout: 45_000, interval: 100 }).toMatchObject({ id: n, state: expect.stringMatching(/failed|finished/) as string });
+    await post(ui, { action: 'run', ids: ['T-001'], parallel: 1 });
+    await ended(1);
+    expect(cardOf('T-001')).toMatchObject({ needs: null, owner: 'stub', stopped: { kind: 'stopped', outcome: 'Blocked', agent: 'stub', why: 'The test server is down.' } });
+    expect((await post(ui, { action: 'run', ids: ['T-001'], parallel: 1 })).status).toBe(200);
+    await ended(2);
+    expect(cardOf('T-001')).toMatchObject({ needs: { kind: 'merge' }, stopped: null });
+  });
+
+  it('hand a ticket to another agent only when there is work to take over', async () => {
+    project();
+    repo.ticket(1);
+    repo.ticket(2);
+    repo.git('worktree', 'add', '--quiet', '-b', 'stub/T-002', join(repo.dir, '.claude/worktrees/ticket-T-002'));
+    const ctx = repo.context();
+    expect(agentArgs(ctx, 'T-001', { agent: 'codex' })).toEqual(['--provider', 'codex']);
+    expect(agentArgs(ctx, 'T-002', { agent: 'claude', model: 'opus' })).toEqual(['--handoff', 'claude/opus/']);
+    expect(agentArgs(ctx, 'T-002', { agent: 'stub', model: 'echo', effort: 'low' })).toEqual(['--provider', 'stub', '--model', 'echo', '--effort', 'low']);
+    const ui = await serve();
+    expect((await post(ui, { action: 'run', ids: ['T-001'], parallel: 1, agent: 'nobody' })).status).toBe(400);
+    expect((await post(ui, { action: 'run', ids: ['T-001'], parallel: 1, agent: 'claude', model: 'opsu' })).status).toBe(400);
+    expect((await post(ui, { action: 'run', ids: ['T-001', 'T-002'], parallel: 1, agent: 'claude' })).status).toBe(400);
+    expect(ui.jobs.list(ctx)).toEqual([]);
+  });
+
+  it('run the selected tickets together', async () => {
+    repo = tempRepo({ remote: false, config: { git: { mode: 'local' }, release: { when: 'after-merge' } }, files: { '.gitignore': '.cache/\n.claude/\n' } });
+    for (const n of [1, 2, 3]) repo.ticket(n);
+    repo.plan({ 'T-001': [{ write: { 'one.txt': '1' } }], 'T-003': [{ write: { 'three.txt': '3' } }] });
+    const ui = await serve();
+    const ctx = repo.context();
+    expect((await post(ui, { action: 'run', ids: ['T-001', 'T-003'], parallel: 2 })).message).toBe('Started T-001, T-003.');
+    await expect.poll(() => ui.jobs.list(ctx)[0]!.state, { timeout: 45_000, interval: 100 }).toBe('finished');
+    expect(['T-001', 'T-002', 'T-003'].map((id) => cardOf(id).needs?.kind)).toEqual(['merge', undefined, 'merge']);
   });
 
   it('stop a run and keep its work', async () => {

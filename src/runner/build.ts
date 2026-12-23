@@ -176,6 +176,8 @@ async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, re
     const { failure, result } = attempt;
     if (attempt.limit) {
       addNote(ctx, run.ticket, `The run stopped on a ${run.agent.provider.id} usage limit; the work so far is kept on ${run.branch}.`);
+      // What it wrote on its way out is what the next agent starts from.
+      if (result?.handoff.trim()) addNote(ctx, run.ticket, result.handoff.trim().slice(0, 3000));
       reopen(ctx, run);
       recordUsage(ctx, run, run.ticket, 'Usage limit', attempt);
       waits = await afterLimit(ctx, run, attempt.limit, waits);

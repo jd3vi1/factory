@@ -608,6 +608,18 @@
             "wait": {
               "default": false,
               "type": "boolean"
+            },
+            "handoff": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "codex",
+                  "claude",
+                  "agy"
+                ]
+              }
             }
           },
           "additionalProperties": false

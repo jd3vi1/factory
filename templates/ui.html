@@ -12,15 +12,18 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, sans-serif; overflow-wrap: anywhere; }
-main { padding: 0 20px 32px; }
-h1 { font-size: 19px; line-height: 1.3; margin: 0; }
-.version { font-size: 13px; font-weight: 400; white-space: nowrap; }
-h2 { font-size: 18px; line-height: 1.3; margin: 0 0 10px; }
-h3 { font-size: 15px; margin: 0 0 6px; }
+main { padding: 0 24px 40px; }
+h1 { font-size: 20px; line-height: 1.3; margin: 0; }
+h2 { font-size: 20px; line-height: 1.3; margin: 0 0 16px; }
+h3 { font-size: 15px; line-height: 1.4; margin: 0 0 8px; }
 p { margin: 0; }
-ul { margin: 0; padding-left: 18px; }
-main > section { margin-top: 28px; }
-header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+ul { margin: 0; padding-left: 20px; }
+li + li { margin-top: 6px; }
+main > section { margin-top: 24px; }
+header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 12px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+#about { min-width: 0; }
+#about p { display: flex; flex-wrap: wrap; gap: 0 16px; }
+#about p > :empty { display: none; }
 .grow { flex: 1 1 180px; min-width: 0; }
 .dim { color: var(--dim); }
 .small { font-size: 13px; }
@@ -28,7 +31,7 @@ header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; g
 .bad { color: var(--bad); }
 .good { color: var(--good); }
 span.warn, span.bad, span.good { font-weight: 600; }
-.banner { border: 1px solid var(--line); background: var(--panel); padding: 8px 12px; border-radius: 6px; margin-top: 12px; white-space: pre-wrap; }
+.banner { border: 1px solid var(--line); background: var(--panel); padding: 12px 16px; border-radius: 8px; margin-top: 16px; white-space: pre-wrap; }
 .banner.bad { border-color: var(--bad); }
 button, input, select, textarea { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; max-width: 100%; }
 a.button { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; text-decoration: none; }
@@ -43,50 +46,66 @@ textarea { width: 100%; min-height: 64px; resize: vertical; display: block; }
 code { font: 13px/1.55 ui-monospace, monospace; background: var(--sunk); border-radius: 4px; padding: 2px 5px; }
 pre { font: 13px/1.55 ui-monospace, monospace; background: var(--sunk); border-radius: 6px; padding: 8px 10px; margin: 6px 0; overflow: auto; max-height: 420px; white-space: pre; overflow-wrap: normal; }
 .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.row { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; display: grid; gap: 8px; }
+.row { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; align-items: stretch; gap: 12px; min-width: 0; }
+/* Rows of equal cards on the same edges, each with its buttons at the bottom. */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 16px; }
+.cards .row > .bar:last-child:not(:first-child) { margin-top: auto; padding-top: 4px; }
+.cards + p, .cards + .more { margin-top: 16px; }
+.row .title { font-size: 16px; font-weight: 650; line-height: 1.4; color: var(--text); }
+.head { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .text { white-space: pre-wrap; }
-.agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
-.agents .row { margin: 0; align-content: start; }
-.meter { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; }
+.meter { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+.meter + .meter { margin-top: 4px; }
 .meter .small { grid-column: 1 / -1; }
-.agents-head { margin-bottom: 10px; }
+.agents-head { justify-content: space-between; margin-bottom: 16px; }
 .agents-head h2 { margin: 0; }
 .meter progress { grid-column: 1 / -1; width: 100%; height: 8px; accent-color: var(--accent); }
 .meter progress.warn { accent-color: var(--warn); }
 .meter progress.bad { accent-color: var(--bad); }
 #board { display: flex; gap: 16px; align-items: flex-start; overflow-x: auto; padding-bottom: 8px; }
-.column { flex: 1 0 250px; min-width: 0; background: var(--sunk); border: 1px solid transparent; border-radius: 8px; padding: 12px; }
-.column h2 { font-size: 15px; margin: 0; }
+.column { flex: 1 0 280px; min-width: 0; background: var(--sunk); border: 1px solid transparent; border-radius: 10px; padding: 16px 12px 12px; }
+.column h2 { display: flex; justify-content: space-between; font-size: 16px; margin: 0 4px 12px; }
+.column h2 .count { font-weight: 400; color: var(--dim); }
 .column.over { border-color: var(--accent); }
-.collapsed { flex: 0 0 auto; }
-.card { position: relative; display: grid; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; margin-top: 10px; padding: 11px 13px; }
+.collapsed { flex: 0 0 auto; padding: 12px; }
+.collapsed h2 { margin: 0; }
+.card { position: relative; display: grid; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+.card + .card { margin-top: 12px; }
+.state { font-size: 14px; font-weight: 600; line-height: 1.45; }
 .card:hover { border-color: var(--dim); }
 .card .title { border: 0; background: none; padding: 0; text-align: left; font-weight: 650; line-height: 1.4; }
 /* The whole card opens the ticket; its own buttons sit above that. */
 .card .title::after { content: ''; position: absolute; inset: 0; border-radius: 6px; }
 .card .title:focus-visible { outline: 0; }
 .card .title:focus-visible::after { outline: 2px solid var(--accent); }
-.card .bar button { position: relative; z-index: 1; padding: 2px 10px; }
+.card .head { align-items: flex-start; }
+.card .head button { position: relative; z-index: 1; padding: 2px 12px; margin: -4px -4px 0 0; color: var(--text); font-size: 14px; }
 dialog { border: 0; background: var(--panel); color: var(--text); padding: 0; }
 dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 #panel { margin: 0 0 0 auto; height: 100%; max-height: 100%; width: min(680px, 100%); max-width: 100%; border-left: 1px solid var(--line); overflow-y: auto; }
-#panel .top { position: sticky; top: 0; background: var(--panel); border-bottom: 1px solid var(--line); padding: 14px 20px; display: grid; gap: 10px; }
+#panel .top { position: sticky; top: 0; z-index: 1; background: var(--panel); border-bottom: 1px solid var(--line); padding: 20px 24px; display: grid; gap: 16px; }
 #panel .top > .bar:first-child { flex-wrap: nowrap; align-items: flex-start; }
-#panel .body { padding: 20px 20px 36px; display: grid; gap: 24px; }
-#panel .body li + li { margin-top: 4px; }
+#panel .body { padding: 24px 24px 40px; display: grid; gap: 32px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 12px 16px; margin: 0; }
+.facts dt { font-size: 13px; color: var(--dim); }
+.facts dd { margin: 0; font-weight: 600; }
+#panel h3 { font-size: 16px; }
 #panel h2 { font-size: 20px; margin: 0; flex: 1; }
-#form, #output { width: min(560px, calc(100% - 24px)); max-height: calc(100% - 24px); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; overflow-y: auto; }
+#form, #output { width: min(560px, calc(100% - 24px)); max-height: calc(100% - 24px); border: 1px solid var(--line); border-radius: 12px; padding: 24px; overflow-y: auto; }
 #output { width: min(860px, calc(100% - 24px)); }
-#form form { display: grid; gap: 12px; }
-#form h2 { font-size: 18px; margin: 0; }
-label { display: grid; gap: 4px; font-weight: 600; }
+#form form { display: grid; gap: 20px; }
+#form h2 { margin: 0; }
+#form form > div:not(.pair, .bar) > * + * { margin-top: 8px; }
+#form form > div:not(.pair, .bar) > :empty { display: none; }
+label { display: grid; gap: 6px; font-weight: 600; }
 label { min-width: 0; align-content: start; }
 label > input, label > select { width: 100%; }
 label > * { font-weight: 400; }
-.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px; }
 .end { justify-content: flex-end; }
 #toast button { background: none; border-color: currentColor; margin-left: 8px; padding: 2px 10px; }
-#epic { max-width: 220px; }
+#epic { max-width: 200px; }
+#filter { width: 200px; }
 #viewer { width: calc(100% - 32px); height: calc(100% - 32px); max-width: none; max-height: none; border: 1px solid var(--line); border-radius: 10px; }
 #viewer[open] { display: flex; flex-direction: column; }
 #viewer .head { padding: 12px 16px; border-bottom: 1px solid var(--line); }
@@ -112,38 +131,86 @@ label > * { font-weight: 400; }
 .thumbs img { width: 100%; height: 96px; object-fit: contain; background: var(--sunk); border-radius: 4px; }
 ::placeholder { color: var(--dim); opacity: 1; }
 #toast { position: fixed; inset: auto auto 20px 50%; transform: translateX(-50%); margin: 0; max-width: calc(100% - 24px); border: 1px solid var(--line); border-radius: 8px; background: var(--text); color: var(--bg); padding: 9px 14px; }
-#jump { display: none; }
+#chips { display: none; }
+#quiet { margin-top: 24px; }
+/* One section at a time, chosen in the header, or on a phone at the bottom. */
+body:not([data-view=needs]) #needs, body:not([data-view=board]) #board, body:not([data-view=board]) #chips, body:not([data-view=board]) #tools,
+body:not([data-view=board]) #picked, body:not([data-view=runs]) #runs, body:not([data-view=runs]) #summary, body:not([data-view=agents]) #agents { display: none; }
+#jump { flex: 1 1 100%; display: flex; gap: 24px; margin-bottom: -12px; }
+#jump button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 6px 0 9px; font-weight: 600; color: var(--dim); white-space: nowrap; }
+#jump button:hover { color: var(--text); }
+#jump button[aria-current=true] { color: var(--accent); border-bottom-color: var(--accent); }
+#jump .count { background: var(--accent); color: var(--on-accent); border-radius: 99px; padding: 1px 8px; margin-left: 6px; font-size: 13px; }
+#tools { display: flex; gap: 8px; align-items: center; flex: none; }
+.tag { flex: none; font-size: 13px; font-weight: 600; border: 1px solid currentColor; border-radius: 99px; padding: 1px 10px; white-space: nowrap; }
+.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.clamp.long { -webkit-line-clamp: 9; }
+.pick { position: relative; z-index: 1; width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.card.picking { grid-template-columns: auto 1fr; column-gap: 12px; }
+.card.picking > * { grid-column: 2; }
+.card.picking > .pick { grid-column: 1; grid-row: 1; align-self: center; }
+.card.picked { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.card.off { opacity: 0.6; }
+.more { width: 100%; }
+.column .more { margin-top: 12px; }
+#picked { position: sticky; bottom: 0; z-index: 2; margin: 24px -24px 0; padding: 12px 24px; background: var(--panel); border-top: 1px solid var(--line); }
+#panel .dock { display: none; }
 /* Fingers need room, and iOS zooms the page into any field with smaller text. */
 @media (pointer: coarse), (max-width: 640px) {
   button, a.button, input, select, textarea { min-height: 44px; font-size: 16px; }
   button.link { min-width: 44px; }
-  .card .bar button { padding: 5px 18px; }
   summary { padding: 10px 0; }
 }
+@media (max-width: 1000px) {
+  #tools { flex: 1 1 100%; flex-wrap: wrap; }
+  #filter { flex: 1 1 160px; }
+}
 @media (max-width: 640px) {
-  main { padding: 0 12px calc(84px + env(safe-area-inset-bottom)); }
-  main > section { scroll-margin-top: 12px; }
-  header { position: static; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; gap: 8px; }
-  header h1 { flex: 1 1 100%; }
-  #filter, #epic { flex: 1 1 140px; min-width: 0; max-width: none; }
-  #queue, #create { flex: 1 1 140px; }
-  #board { flex-direction: column; align-items: stretch; overflow: visible; }
-  .column { flex: none; }
-  .collapsed > h2 > button { width: 100%; }
+  body { font-size: 16px; }
+  main { padding: 0 16px calc(96px + env(safe-area-inset-bottom)); }
+  header { position: static; display: block; padding: calc(16px + env(safe-area-inset-top)) 16px 16px; }
+  /* What was spent is with the agents: on the other tabs it is only in the way. */
+  body:not([data-view=agents]) #spend { display: none; }
+  #tools { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px 8px; margin-top: 16px; }
+  #filter { grid-column: span 6; width: 100%; }
+  #filter:has(+ #epic:not([hidden])) { grid-column: span 3; }
+  #epic { grid-column: span 3; min-width: 0; max-width: none; }
+  #select, #queue, #create { grid-column: span 2; padding: 5px 4px; }
+  #chips { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; position: sticky; top: 0; z-index: 1; margin: 0 -16px; padding: calc(12px + env(safe-area-inset-top)) 16px 12px; background: var(--bg); scrollbar-width: none; }
+  #chips button { flex: none; border-radius: 99px; padding: 5px 14px; font-size: 15px; }
+  #chips button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  #board { flex-direction: column; align-items: stretch; gap: 24px; overflow: visible; margin-top: 4px; }
+  .column { flex: none; padding: 0; background: none; border: 0; }
+  .column h2 { margin: 0 0 12px; }
+  .card .title { min-height: 0; font-size: 17px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .pick { width: 24px; height: 24px; }
+  .cards .row { gap: 8px; }
+  .row .title { min-height: 32px; font-size: 17px; }
   .row > .bar > button:not(.link), .row > .bar > a.button { flex: 1 1 auto; }
-  #jump { position: fixed; inset: auto 0 0; z-index: 2; display: flex; background: var(--panel); border-top: 1px solid var(--line); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); }
-  #jump button { flex: 1 1 0; min-width: 0; min-height: 48px; padding: 4px; border: 0; background: none; font-size: 14px; font-weight: 600; }
+  #picked { position: fixed; inset: auto 0 calc(57px + env(safe-area-inset-bottom)); margin: 0; padding: 12px 16px; }
+  #picked button { flex: 1 1 auto; padding: 5px 8px; }
+  #jump { position: fixed; inset: auto 0 0; z-index: 2; gap: 0; margin: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 0 4px calc(4px + env(safe-area-inset-bottom)); }
+  #jump button { flex: 1 1 0; min-width: 0; min-height: 52px; padding: 4px; border-width: 3px 0 0; border-top: 3px solid transparent; font-size: 14px; }
+  #jump button[aria-current=true] { border-top-color: var(--accent); }
+  #jump .count { padding: 1px 7px; margin-left: 5px; }
   #panel { width: 100%; border: 0; }
   /* Only the title and Close stay in view: the actions would take a third of the screen. */
   #panel .top { display: contents; }
-  #panel .top > * { padding: 0 14px; margin-top: 12px; }
-  #panel .top > .bar:first-child { position: sticky; top: 0; z-index: 1; margin: 0; background: var(--panel); border-bottom: 1px solid var(--line); padding: calc(10px + env(safe-area-inset-top)) 14px 10px; }
-  #panel h2 { font-size: 18px; }
-  #panel .top > .bar + .bar > *, #panel .top > p ~ .bar > * { flex: 1 1 auto; }
-  #panel .body { padding: 20px 14px calc(36px + env(safe-area-inset-bottom)); }
-  #form, #output { width: 100%; max-width: 100%; max-height: 100%; margin: auto 0 0; border-width: 1px 0 0; border-radius: 14px 14px 0 0; padding: 16px 14px calc(16px + env(safe-area-inset-bottom)); }
+  #panel .top > * { margin: 20px 16px 0; }
+  #panel .top > .bar:first-child { position: sticky; top: 0; z-index: 1; margin: 0; background: var(--panel); border-bottom: 1px solid var(--line); padding: calc(12px + env(safe-area-inset-top)) 16px 12px; }
+  #panel h2 { font-size: 19px; align-self: center; }
+  #panel .top > details > .bar { display: grid; grid-template-columns: 1fr 1fr; padding-bottom: 6px; }
+  #panel[open] { display: flex; flex-direction: column; }
+  #panel .body { flex: 1 0 auto; align-content: start; padding: 24px 16px 32px; gap: 28px; }
+  #panel .body > details { border-top: 1px solid var(--line); margin-bottom: -28px; padding: 6px 0; }
+  #panel .body > details[open] { padding-bottom: 20px; }
+  #panel .dock { display: flex; position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+  #panel .dock > * { flex: 1; }
+  #panel summary, #panel h3 { font-size: 16px; }
+  summary { font-weight: 600; }
+  #form, #output { width: 100%; max-width: 100%; max-height: 100%; margin: auto 0 0; border-width: 1px 0 0; border-radius: 16px 16px 0 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); }
   #form .end > * { flex: 1; }
-  #output pre { max-height: 65vh; max-height: 65dvh; font-size: 12px; }
+  #output pre { max-height: 65vh; max-height: 65dvh; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
   #viewer { width: 100%; height: 100%; border: 0; border-radius: 0; }
   #viewer .head { padding: calc(8px + env(safe-area-inset-top)) 12px 8px; }
   #viewer h2 { flex: 1 1 100%; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -162,13 +229,18 @@ label > * { font-weight: 400; }
 </head>
 <body>
 <header>
-  <h1 id="project">Board</h1>
-  <span id="spend" class="dim small"></span>
-  <span id="updated" class="dim small grow">Loading</span>
-  <input id="filter" type="search" placeholder="Filter tickets" aria-label="Filter tickets by id, title, epic or agent">
-  <select id="epic" aria-label="Epic" hidden></select>
-  <button id="queue" type="button" hidden>Run queue</button>
-  <button id="create" type="button" class="primary" hidden>New ticket</button>
+  <div id="about">
+    <h1 id="project">Board</h1>
+    <p class="dim small"><span id="version"></span><span id="spend"></span><span id="updated">Loading</span></p>
+  </div>
+  <div id="tools">
+    <input id="filter" type="search" placeholder="Filter tickets" aria-label="Filter tickets by id, title, epic or agent">
+    <select id="epic" aria-label="Epic" hidden></select>
+    <button id="select" type="button" hidden>Select</button>
+    <button id="queue" type="button" hidden>Run queue</button>
+    <button id="create" type="button" class="primary" hidden>New ticket</button>
+  </div>
+  <nav id="jump" aria-label="Sections"></nav>
 </header>
 <main>
   <div id="notice" class="banner bad" role="alert" hidden></div>
@@ -178,9 +250,11 @@ label > * { font-weight: 400; }
   <section id="runs" aria-label="Runs" hidden></section>
   <section id="agents" aria-label="Agents" hidden></section>
   <p id="empty" class="banner" hidden></p>
+  <nav id="chips" aria-label="Status"></nav>
   <section id="board" aria-label="Board"></section>
+  <p id="quiet" class="dim" hidden></p>
+  <div id="picked" class="bar" role="region" aria-label="Selected tickets" hidden></div>
 </main>
-<nav id="jump" aria-label="Sections"></nav>
 <dialog id="panel" aria-labelledby="panel-title"></dialog>
 <dialog id="viewer" aria-labelledby="viewer-title">
   <div class="bar head"><h2 id="viewer-title"></h2><button id="viewer-back" type="button">Previous</button><button id="viewer-next" type="button">Next</button><button id="viewer-close" type="button">Close</button></div>
@@ -198,7 +272,12 @@ const drawn = {};
 const expanded = new Set();
 /** What was typed into parts that are redrawn, by the field's key. */
 const typed = {};
-let state, updatedAt, timer, opened, changes, files, viewing, epic = '', toastTimer, agents, agentsAt = 0, busy = false;
+/** Tickets chosen to run together, while choosing; how many cards of a column are shown; which parts of a ticket are unfolded. */
+let picked = null;
+const shownCards = {}, unfolded = new Set(), viewScroll = {};
+const phone = matchMedia('(max-width: 640px)');
+let section, lane;
+let state, stateMark, updatedAt, timer, opened, changes, files, viewing, epic = '', toastTimer, agents, agentsAt = 0, busy = false;
 const diffs = new Map();
 
 // The key comes after the # of the printed address. Keep it for reloads of this tab, and out of the address bar.
@@ -215,7 +294,7 @@ const given = keyIn(location.hash);
 try { key = store().getItem('factory-key'); } catch { /* Asked for again, then. */ }
 if (given) useKey(given[1]);
 try { epic = sessionStorage.getItem('factory-epic') || ''; } catch { /* Every epic, then. */ }
-if (given) history.replaceState(null, '', location.pathname);
+if (given || (history.state && history.state.dialog)) history.replaceState(null, '', location.pathname);
 
 /** Ticket text may come from strangers, so it only ever becomes text nodes. */
 function el(tag, props, ...children) {
@@ -239,6 +318,14 @@ const inEpic = (t) => !epic || t.epic === epic;
 const openEpics = () => [...new Set(state.tickets.filter((t) => !isClosed(t)).map((t) => t.epic))].sort((a, b) => a.localeCompare(b));
 const isClosed = (t) => state.statuses.find((s) => s.id === t.status).closed;
 const words = (value) => el('p', { className: 'text' }, value);
+/** Long text on a phone is cut until asked for. */
+const long = (value, name) => !phone.matches || value.length < 420 || unfolded.has(name) ? words(value)
+  : el('div', null, el('p', { className: 'text clamp long' }, value), button('Show all', () => { unfolded.add(name); drawn.panel = ''; update(); }, { className: 'link', key: 'all:' + name }));
+/** Open a dialog. On a phone the back gesture then closes it, instead of leaving the board. */
+function modal(id) {
+  if (phone.matches && !(history.state && history.state.dialog)) history.pushState({ dialog: true }, '');
+  $(id).showModal();
+}
 
 function ago(iso) {
   const total = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)) || 0;
@@ -248,7 +335,7 @@ function ago(iso) {
 
 /** Redraw a part only when its data changed, and leave the reader where they were: focus, caret and scroll. */
 function draw(part, data, render) {
-  const next = JSON.stringify([data, canAct(), busy]);
+  const next = JSON.stringify([data, canAct(), busy, phone.matches]);
   if (drawn[part] === next) return;
   drawn[part] = next;
   const active = document.activeElement;
@@ -340,7 +427,7 @@ function ask({ title, note, fields = [], label, submit }) {
   fields.map((f) => Array.isArray(f) ? el('div', { className: 'pair' }, f.map(make)) : make(f)),
   error, el('div', { className: 'bar end' }, button('Cancel', () => $('form').close()), go));
   $('form').replaceChildren(form);
-  $('form').showModal();
+  modal('form');
   return inputs;
 }
 
@@ -394,22 +481,71 @@ function ending() {
   if (mode === 'merge') return 'When the checks pass, the work is merged into ' + main + (push ? ' and pushed, with nobody asked first.' : ', with nobody asked first. Nothing is pushed.');
   return mode === 'pr' ? 'When the checks pass, a pull request is opened for you to merge.' : 'When the checks pass, the work waits on its own branch for you to merge.';
 }
-function runForm(t) {
-  if (state.problem) return ask({ title: 'Runs are not set up yet', note: words(state.problem), label: 'Close', submit: () => {} });
-  const ready = state.tickets.filter((one) => one.can.includes('run'));
-  const low = (agents || []).filter((a) => ['out', 'nearly out'].includes(a.state) && (!t || (t.agent || '').split(' ')[0] === a.id));
+const agentName = (id) => (state.agents.find((a) => a.id === id) || { name: id }).name;
+const usageOf = (id) => (agents || []).find((a) => a.id === id);
+/** The agent a run of this ticket would use if nothing else is chosen. */
+const agentNow = (t) => t.owner || (t.recommended ? t.recommended.agent : state.defaultAgent);
+/** The other installed agents, those with the most room first. */
+function others(t) {
+  const order = ['ready', 'filling', 'unknown', 'nearly out', 'out'], at = (id) => { const u = usageOf(id); return u ? order.indexOf(u.state) : 2; };
+  return state.agents.map((a) => a.id).filter((id) => id !== agentNow(t) && !(usageOf(id) && usageOf(id).state === 'missing')).sort((a, b) => at(a) - at(b));
+}
+const isLow = (id) => { const u = usageOf(id); return Boolean(u) && ['out', 'nearly out'].includes(u.state); };
+function usageText(id) {
+  const u = usageOf(id);
+  if (!u) return '';
+  const full = u.windows.filter((w) => ['5h', 'weekly', 'limit'].includes(w.name)).sort((a, b) => b.usedPercent - a.usedPercent)[0];
+  return full ? Math.round(full.usedPercent) + '% used' + (isLow(id) && full.resetsAt ? ', ' + until(full.resetsAt) : '') : 'limits not known';
+}
+const costs = () => el('p', { className: 'dim small' }, 'This uses your agent’s allowance. Your checkout stays as it is, except that ticket edits are committed first.');
+const outcome = () => el('p', { className: state.git.mode === 'merge' ? 'warn' : 'dim' }, ending());
+const budgetField = () => ({ name: 'budget', title: 'Budget (' + state.budgetUnit + ')', type: 'number', min: 0.01, step: 'any', hint: 'Optional. A ticket the rest is not likely to cover is not started.' });
+const notReady = () => ask({ title: 'Runs are not set up yet', note: words(state.problem), label: 'Close', submit: () => {} });
+
+/** Run one ticket. `to` is the agent chosen beforehand, when it is to be handed over. */
+function runForm(t, to) {
+  if (state.problem) return notReady();
+  const now = agentNow(t), rest = others(t);
+  // One that cannot work is not offered first while another can.
+  const first = to || (isLow(now) && rest.find((id) => usageOf(id) && ['ready', 'filling'].includes(usageOf(id).state))) || now;
+  const about = el('p', null);
+  const models = (id) => [['', 'Its usual model'], ...state.agents.find((a) => a.id === id).models.map((m) => [m, m])];
+  const inputs = ask({
+    title: (t.attempts ? 'Continue ' : 'Run ') + t.id, label: t.attempts ? 'Continue' : 'Run',
+    note: el('div', null, el('p', null, t.title), about, outcome(), costs()),
+    fields: [{ name: 'agent', title: 'Agent', options: [now, ...rest].map((id) => [id, agentName(id) + (usageOf(id) ? ' (' + usageText(id).split(',')[0] + ')' : '')]), value: first },
+      [{ name: 'model', title: 'Model', options: models(first), value: '' }, budgetField()]],
+    submit: ({ agent, model, budget }) => send({ action: 'run', ids: [t.id], parallel: 1, ...((agent !== now || model) && { agent, ...(model && { model }) }), ...(budget && { budget: Number(budget) }) }),
+  });
+  const explain = () => {
+    const id = inputs.agent.value;
+    about.className = isLow(id) ? 'bad' : 'dim';
+    about.textContent = isLow(id) ? agentName(id) + ' is at ' + usageText(id) + '. The run will not start, or stop before it finishes.'
+      : id !== now && t.owner ? agentName(id) + ' takes over from ' + agentName(now) + ' and goes on with the work done so far.'
+      : t.stopped && t.stopped.kind === 'stopped' && t.stopped.outcome === 'Blocked' ? 'It stopped on something it could not solve. Run it again if that is dealt with, or add a note first.' : '';
+  };
+  inputs.agent.onchange = () => { inputs.model.replaceChildren(...models(inputs.agent.value).map(([value, shown]) => el('option', { value }, shown))); explain(); };
+  explain();
+}
+/** Run several tickets: the ones selected, or without `chosen` the queue. */
+function batchForm(chosen) {
+  if (state.problem) return notReady();
+  const ready = chosen || state.tickets.filter((one) => one.can.includes('run'));
+  const low = [...new Set(ready.map(agentNow))].filter(isLow);
+  const names = openEpics();
   ask({
-    title: t ? 'Run ' + t.id : 'Run the queue', label: t ? 'Run' : 'Run the queue',
+    title: chosen ? 'Run ' + count(chosen.length, 'ticket') : 'Run the queue', label: chosen ? 'Run ' + count(chosen.length, 'ticket') : 'Run the queue',
     note: el('div', null,
-      t ? el('p', null, t.title + (t.agent ? ', with ' + t.agent : '') + '.')
+      chosen ? list(chosen.map((t) => t.id + ' ' + t.title + ' (' + agentName(agentNow(t)) + ')'))
         : el('p', null, 'Works through what is in progress, then ready, then the backlog: ' + count(ready.length, 'ticket') + ' now, in every epic. Drafts and tickets waiting for you are left alone.'),
-      low.map((a) => el('p', { className: 'bad' }, a.name + (a.state === 'out' ? ' is out of usage.' : ' is nearly out of usage.') + ' The run may stop before it finishes.')),
-      el('p', { className: state.git.mode === 'merge' ? 'warn' : 'dim' }, ending()),
-      el('p', { className: 'dim' }, 'This uses your agent’s allowance. Your checkout stays as it is, except that ticket edits are committed first.')),
-    fields: [...(t ? [] : [{ name: 'only', title: 'Epic', options: [['', 'Every epic'], ...openEpics().filter((name) => !name.includes(',')).map((name) => [name, name])], value: openEpics().includes(epic) && !epic.includes(',') ? epic : '', hint: 'An epic also takes in those whose name contains it.' }]),
-    [...(t ? [] : [{ name: 'parallel', title: 'At the same time', type: 'number', min: 1, max: 8, value: 2, required: true }]),
-      { name: 'budget', title: 'Budget (' + state.budgetUnit + ')', type: 'number', min: 0.01, step: 'any', hint: 'Optional. A ticket the rest is not likely to cover is not started.' }]],
-    submit: ({ parallel, budget, only }) => send({ action: 'run', ids: t ? [t.id] : [], ...(only && { epic: only }), parallel: Number(parallel || 1), ...(budget && { budget: Number(budget) }) }),
+      low.map((id) => el('p', { className: 'bad' }, agentName(id) + ' is at ' + usageText(id) + '. Its tickets may not start, or stop before they finish.')),
+      outcome(), costs()),
+    fields: [...(chosen ? [] : [{ name: 'only', title: 'Epic', options: [['', 'Every epic'], ...names.filter((name) => !name.includes(',')).map((name) => [name, name])], value: names.includes(epic) && !epic.includes(',') ? epic : '', hint: 'An epic also takes in those whose name contains it.' }]),
+      [{ name: 'parallel', title: 'At the same time', type: 'number', min: 1, max: 8, value: chosen ? 1 : 2, required: true, hint: 'More is faster, but uses more memory and usage at once.' }, budgetField()]],
+    submit: async ({ parallel, budget, only }) => {
+      await send({ action: 'run', ids: chosen ? chosen.map((t) => t.id) : [], ...(only && { epic: only }), parallel: Number(parallel), ...(budget && { budget: Number(budget) }) });
+      if (chosen) pick(null);
+    },
   });
 }
 function moveTo(t, status) {
@@ -432,7 +568,8 @@ const runButton = (t, where, props) => can(t, 'run') && button(t.attempts ? 'Con
 function header() {
   const { totals } = state;
   document.title = state.project + ' board';
-  $('project').replaceChildren(state.project, ' ', el('span', { className: 'dim version' }, 'factory ' + state.factory));
+  $('project').textContent = state.project;
+  $('version').textContent = 'factory ' + state.factory;
   $('spend').textContent = [totals.cost, totals.time && totals.time + ' agent time'].filter(Boolean).join(' · ');
   $('summary').textContent = state.unattended || '';
   $('summary').hidden = !state.unattended;
@@ -441,7 +578,7 @@ function header() {
   $('epic').replaceChildren(el('option', { value: '' }, 'Every epic'), ...[...new Set([...names, epic].filter(Boolean))].map((name) => el('option', { value: name }, name + ' (' + state.tickets.filter((t) => t.epic === name && !isClosed(t)).length + ')')));
   $('epic').value = epic;
   $('epics').replaceChildren(...names.map((name) => el('option', { value: name })));
-  $('queue').hidden = $('create').hidden = !canAct();
+  $('queue').hidden = $('create').hidden = $('select').hidden = !canAct();
   $('access').hidden = canAct();
   $('access').textContent = state.readOnly ? 'Read-only: this board was started with --read-only.' : 'Read-only: open the full address printed by ' + state.commands.ui + ' to answer, edit and run tickets.';
 }
@@ -473,15 +610,43 @@ function reply(t, where) {
     kind !== 'merge' && !field && commands.map(command),
   ];
 }
+/** Why a ticket stands still, and the ways on. */
+function halted(t, where) {
+  const { kind, outcome: ended, agent, resetsAt, why } = t.stopped;
+  const waits = kind === 'limit' && resetsAt && resetsAt * 1000 > Date.now();
+  const [other] = others(t);
+  return [
+    el('p', null, kind === 'answered' ? 'You have dealt with it. Run it to go on.'
+      : kind === 'limit' ? agentName(agent) + ' ran out of usage. ' + (waits ? 'It ' + until(resetsAt) + '.' : 'The limit has reset, so it can go on.')
+      : ended === 'Interrupted' ? 'The run was stopped before it finished. The work so far is kept.' : ended === 'Blocked' ? 'The agent stopped and needs a hand.' : 'The last run ended: ' + ended.toLowerCase() + '.'),
+    why && (where === 'panel' ? long(why, 'why:' + t.id) : el('p', { className: 'dim small clamp' }, why)),
+    can(t, 'run') && bar(button('Continue', () => runForm(t, agentNow(t)), { className: waits ? '' : 'primary', disabled: busy, key: where + '-go:' + t.id, aria: 'Continue ' + t.id }),
+      other && button('Hand over to ' + agentName(other), () => runForm(t, other), { className: waits ? 'primary' : '', disabled: busy, key: where + '-hand:' + t.id, aria: 'Hand ' + t.id + ' over to ' + agentName(other) })),
+  ];
+}
+const asking = (t) => t.needs || t.stopped;
+const kindOf = (t) => t.stopped ? (t.stopped.kind === 'limit' ? ['warn', 'Out of usage'] : t.stopped.kind === 'answered' ? ['good', 'Ready to go on'] : ['bad', 'Stopped'])
+  : { answer: ['warn', t.plan ? 'Plan to approve' : 'Question'], approve: ['warn', 'Approval'], merge: ['good', 'Finished'] }[t.needs.kind];
+/** The list says what is asked and offers the first step; the ticket has the rest. */
+function brief(t) {
+  const [tone, label] = kindOf(t);
+  const first = t.needs && (t.needs.kind === 'answer' ? button(!can(t, 'answer') ? 'Open' : t.plan ? 'Read the plan' : 'Answer', () => { open(t.id); if (!t.plan) focusKey('panel-text:' + t.id); }, { className: 'primary', key: 'needs-open:' + t.id, aria: 'Answer ' + t.id })
+    : t.needs.kind === 'approve' ? button('Review and approve', () => view(t.id), { className: 'primary', key: 'needs-review:' + t.id, aria: 'Review ' + t.id })
+    : [t.needs.link && el('a', { className: 'button primary', href: t.needs.link.url, target: '_blank', rel: 'noopener noreferrer', key: 'needs-pull:' + t.id }, t.needs.link.label), button(t.needs.link ? 'Files' : 'Review the files', () => view(t.id), { className: t.needs.link ? '' : 'primary', key: 'needs-review:' + t.id, aria: 'Files of ' + t.id })]);
+  return el('div', { className: 'row' }, el('div', { className: 'head' }, el('span', { className: 'tag ' + tone }, label), el('span', { className: 'dim small' }, t.id)),
+    button(t.title, () => open(t.id), { className: 'link title', key: 'need:' + t.id }),
+    t.stopped ? halted(t, 'needs') : [t.needs.kind === 'answer' && el('p', { className: 'clamp' }, t.needs.question), bar(first)]);
+}
 /** Drafts count as one: they are read in one go. */
-const waitingCount = () => state.tickets.filter((t) => t.needs && inEpic(t)).length + (state.tickets.some((t) => t.draft && !t.needs && inEpic(t) && !isClosed(t)) ? 1 : 0);
+const waitingCount = () => state.tickets.filter((t) => asking(t) && inEpic(t)).length + (state.tickets.some((t) => t.draft && !t.needs && inEpic(t) && !isClosed(t)) ? 1 : 0);
 function needs() {
-  const all = state.tickets.filter((t) => t.needs), waiting = all.filter(inEpic), elsewhere = all.length - waiting.length;
+  const rank = (t) => t.stopped ? 3 : ['answer', 'approve', 'merge'].indexOf(t.needs.kind);
+  const all = state.tickets.filter(asking).sort((a, b) => rank(a) - rank(b)), waiting = all.filter(inEpic), elsewhere = all.length - waiting.length;
   const drafts = state.tickets.filter((t) => t.draft && !t.needs && inEpic(t) && !isClosed(t));
   $('needs').hidden = !waiting.length && !drafts.length && !elsewhere;
-  $('needs').replaceChildren(el('h2', null, 'Needs you (' + waitingCount() + ')'), ...waiting.map((t) => el('div', { className: 'row' },
-    bar(link(t.id, 'need'), el('strong', null, t.title)), reply(t, 'needs'))),
-  ...(drafts.length ? [el('div', { className: 'row' }, bar(el('strong', null, count(drafts.length, 'draft') + ' to read and accept'), drafts.slice(0, 12).map((t) => link(t.id, 'draft')), drafts.length > 12 && 'and ' + (drafts.length - 12) + ' more'))] : []),
+  $('needs').replaceChildren(el('h2', null, 'Needs you (' + waitingCount() + ')'), el('div', { className: 'cards' }, waiting.map(brief),
+    drafts.length > 0 && el('div', { className: 'row' }, el('div', { className: 'head' }, el('span', { className: 'tag dim' }, drafts.length === 1 ? 'Draft' : 'Drafts')), el('p', null, count(drafts.length, 'draft') + ' to read and accept'),
+      bar(drafts.slice(0, 12).map((t) => link(t.id, 'draft')), drafts.length > 12 && 'and ' + (drafts.length - 12) + ' more'))),
   ...(elsewhere ? [el('p', { className: 'dim small' }, count(elsewhere, 'ticket') + ' in other epics ' + (elsewhere === 1 ? 'needs' : 'need') + ' you too. ', button('Show every epic', () => setEpic(''), { className: 'link' }))] : []));
 }
 
@@ -492,23 +657,25 @@ function runs() {
   const controls = (job) => canAct() && [
     button('Output', () => showOutput(job), { key: 'output:' + job.id }),
     job.state === 'running' && button('Stop', act({ action: 'stop', job: job.id }), { disabled: busy }),
+    !['running', 'stopping'].includes(job.state) && job.ids.length === 1 && ticket(job.ids[0]) && runButton(ticket(job.ids[0]), 'job'),
     !['running', 'stopping'].includes(job.state) && button('Dismiss', act({ action: 'dismiss', job: job.id }), { disabled: busy }),
   ];
   const jobs = state.jobs.filter((job) => !joined.has(job.id));
   $('runs').hidden = !state.runs.length && !jobs.length;
-  $('runs').replaceChildren(el('h2', null, 'Runs'), ...jobs.map((job) => el('div', { className: 'row' },
-    bar(job.ids.length ? job.ids.map((id) => link(id, 'job')) : el('strong', null, job.epic ? 'The queue, ' + job.epic : 'The queue'), el('span', { className: runTone[job.state] }, job.state),
-      el('span', { className: 'dim small' }, 'started ', el('span', { since: job.startedAt }), ' ago'), controls(job)),
-    job.last && el('p', { className: 'text small' }, job.last))),
-  ...state.runs.map((run) => {
-    const job = jobOf(run), t = ticket(run.ticket);
-    return el('div', { className: 'row' }, bar(link(run.ticket, 'run'), t && el('strong', null, t.title)),
-      bar(el('span', { className: run.state === 'dead' ? 'bad' : 'good' }, run.state === 'dead' ? 'Died during: ' + run.phase : job && job.state === 'stopping' ? 'stopping' : run.phase),
-        el('span', { className: 'dim small' }, run.provider + ' ' + run.model),
-        el('span', { className: 'dim small' }, 'for ', el('span', { since: run.startedAt })),
-        run.state !== 'dead' && el('span', { className: 'dim small' }, 'last output ', el('span', { since: run.lastOutputAt }), ' ago'),
-        job && joined.has(job.id) && controls(job), run.state === 'dead' && t && runButton(t, 'runs')));
-  }));
+  const row = (tone, label, id, title, meta, buttons, last) => el('div', { className: 'row' },
+    el('div', { className: 'head' }, el('span', { className: 'tag ' + tone }, label[0].toUpperCase() + label.slice(1)), id && el('span', { className: 'dim small' }, id)),
+    title, el('p', { className: 'dim small' }, meta), last && el('p', { className: 'text small clamp' }, last), buttons && buttons.flat().some(Boolean) && bar(buttons));
+  const name = (t, id) => t ? button(t.title, () => open(t.id), { className: 'link title', key: 'run:' + id }) : el('strong', null, id);
+  $('runs').replaceChildren(el('h2', null, 'Runs'), el('div', { className: 'cards' },
+    jobs.map((job) => row(runTone[job.state], job.state, job.ids.length === 1 && job.ids[0],
+      job.ids.length === 1 ? name(ticket(job.ids[0]), job.ids[0]) : el('strong', null, job.ids.length ? count(job.ids.length, 'ticket') + ' together' : job.epic ? 'The queue, ' + job.epic : 'The queue'),
+      [job.ids.length > 1 && [job.ids.join(', '), el('br')], 'Started ', el('span', { since: job.startedAt }), ' ago'], controls(job), job.last)),
+    state.runs.map((run) => {
+      const job = jobOf(run), t = ticket(run.ticket), dead = run.state === 'dead';
+      return row(dead ? 'bad' : 'good', dead ? 'Died during: ' + run.phase : job && job.state === 'stopping' ? 'stopping' : run.phase, run.ticket, name(t, run.ticket),
+        [run.provider + ' ' + run.model, el('br'), 'For ', el('span', { since: run.startedAt }), !dead && [', last output ', el('span', { since: run.lastOutputAt }), ' ago']],
+        [job && joined.has(job.id) && controls(job), dead && t && runButton(t, 'runs')]);
+    })));
 }
 
 const agentTone = { ready: ['good', 'Ready'], filling: ['warn', 'Filling up'], 'nearly out': ['bad', 'Nearly out'], out: ['bad', 'Out of usage'], unknown: ['dim', 'Limits not reported'], missing: ['dim', 'Not installed'] };
@@ -531,11 +698,12 @@ function agentList() {
   $('agents').hidden = false;
   $('agents').replaceChildren(
     el('div', { className: 'bar agents-head' }, el('h2', null, 'Agents'), button('Refresh', () => { toast('Asking the agents.'); loadAgents(true); }, { key: 'agents-refresh', aria: 'Refresh usage limits' })),
-    el('div', { className: 'agents' }, shown.map((a) => {
+    el('div', { className: 'cards' }, shown.map((a) => {
       const running = state.runs.filter((run) => run.state === 'running' && run.provider === a.id).map((run) => run.ticket);
       const [tone, label] = agentTone[a.state];
       return el('div', { className: 'row' },
-        bar(el('strong', null, a.name), el('span', { className: tone }, label), running.length > 0 && el('span', { className: 'small' }, 'running ' + running.join(', '))),
+        el('div', { className: 'head' }, el('strong', null, a.name), el('span', { className: 'tag ' + tone }, label)),
+        running.length > 0 && el('p', { className: 'small' }, 'Running ' + running.join(', ')),
         a.windows.map((w) => meter(a, w)),
         a.state === 'unknown' && el('p', { className: 'dim small' }, 'It gave no limits. It may be signed out, or billed by use.'),
         a.from === 'run' && el('p', { className: 'dim small' }, 'From its last run, ', el('span', { since: a.capturedAt }), ' ago. It did not answer now.'));
@@ -550,34 +718,70 @@ async function loadAgents(fresh) {
   } catch { /* The notice says the server is gone. */ }
 }
 
+/** Choose tickets to run together. Null ends choosing. */
+function pick(ids) {
+  picked = ids;
+  if (picked) section = 'board';
+  update();
+}
+function togglePick(id) { pick(picked.includes(id) ? picked.filter((one) => one !== id) : [...picked, id]); }
+function pickedBar() {
+  const chosen = (picked || []).map(ticket).filter((t) => t && can(t, 'run'));
+  $('select').textContent = picked ? 'Cancel' : 'Select';
+  $('picked').hidden = !picked;
+  if (!picked) return $('picked').replaceChildren();
+  $('picked').replaceChildren(el('span', { className: 'grow' }, chosen.length ? count(chosen.length, 'ticket') + ' selected' : 'Choose tickets to run together'),
+    button('Cancel', () => pick(null), { key: 'picked-cancel' }),
+    button('Run ' + (chosen.length || ''), () => (chosen.length === 1 ? runForm(chosen[0]) : batchForm(chosen)), { className: 'primary', disabled: !chosen.length, key: 'picked-run' }));
+}
+/** The one thing to know about how a ticket stands. */
+function standing(t) {
+  if (t.live) return ['good', 'Running: ' + t.live];
+  if (t.needs) return [kindOf(t)[0], t.needs.kind === 'merge' ? 'Finished, waiting to be merged' : 'Needs you: ' + kindOf(t)[1].toLowerCase()];
+  if (t.stopped) return kindOf(t);
+  if (t.draft) return ['warn', 'Draft: read it, then accept it'];
+  if (t.missingDesigns.length) return ['warn', 'Needs its design first: ' + t.missingDesigns.join(', ')];
+  if (t.waitingOn.length) return ['dim', 'Waits on ' + t.waitingOn.join(', ')];
+  return t.lastOutcome && t.lastOutcome !== 'Check passed' && !t.version ? ['bad', 'Last run: ' + t.lastOutcome.toLowerCase()] : undefined;
+}
 function card(t) {
-  const done = t.criteria.filter((c) => c.checked).length;
-  const node = el('div', { className: 'card', draggable: can(t, 'move') && !t.draft && matchMedia('(pointer: fine)').matches, ondragstart: (event) => event.dataTransfer.setData('text/plain', t.id) },
-    el('span', { className: 'dim small' }, [t.id, t.priority, t.type, t.version].filter(Boolean).join(' · ')),
-    button(t.title, () => open(t.id), { className: 'title', key: 'card:' + t.id }),
-    el('span', { className: 'dim small' }, [t.criteria.length > 0 && done + ' of ' + t.criteria.length + ' done', t.agent].filter(Boolean).join(' · ')),
-    t.draft && el('span', { className: 'small warn' }, 'Draft: read it, then accept it'),
-    t.missingDesigns.length > 0 ? el('span', { className: 'small warn' }, 'Needs its design first: ' + t.missingDesigns.join(', ')) : t.designs && el('span', { className: 'small dim' }, 'Has designs'),
-    t.waitingOn.length > 0 && el('span', { className: 'small warn' }, 'Waits on ' + t.waitingOn.join(', ')),
-    t.needs && t.needs.kind === 'merge' && el('span', { className: 'small good' }, 'Finished, waiting to be merged'),
-    t.live ? el('span', { className: 'small good' }, 'Running: ' + t.live) : t.lastOutcome && t.lastOutcome !== 'Check passed' && !t.version && el('span', { className: 'small bad' }, 'Last run: ' + t.lastOutcome.toLowerCase()),
-    can(t, 'run') && bar(runButton(t, 'card')));
-  return node;
+  const done = t.criteria.filter((c) => c.checked).length, progress = !isClosed(t) && done > 0 && done + ' of ' + t.criteria.length + ' done';
+  const free = can(t, 'run'), chosen = Boolean(picked && picked.includes(t.id)), stands = standing(t), run = !picked && !phone.matches && free && runButton(t, 'card');
+  return el('div', { className: ['card', picked && 'picking', chosen && 'picked', picked && !free && 'off'].filter(Boolean).join(' '), draggable: !picked && can(t, 'move') && !t.draft && matchMedia('(pointer: fine)').matches, ondragstart: (event) => event.dataTransfer.setData('text/plain', t.id) },
+    picked && el('input', { type: 'checkbox', className: 'pick', checked: chosen, disabled: !free, key: 'pick:' + t.id, aria: 'Select ' + t.id, onchange: () => togglePick(t.id) }),
+    el('div', { className: 'head dim small' }, el('span', null, [t.id, t.version || t.priority, t.type].filter(Boolean).join(' · ')), run),
+    button(t.title, () => { if (!picked) open(t.id); else if (free) togglePick(t.id); else toast(t.id + ' cannot be run now.'); }, { className: 'title', key: 'card:' + t.id }),
+    stands && el('span', { className: 'state ' + stands[0] }, stands[1]),
+    progress && el('span', { className: 'dim small' }, progress));
 }
 function board() {
-  const query = $('filter').value.trim().toLowerCase();
+  const query = $('filter').value.trim().toLowerCase(), small = phone.matches;
   const shown = state.tickets.filter((t) => inEpic(t) && (!query || [t.id, t.title, t.epic, t.agent, t.type, t.priority].join(' ').toLowerCase().includes(query)));
   $('empty').hidden = state.tickets.length > 0;
   $('empty').replaceChildren('No tickets yet. ', canAct() ? button('Create the first one', createForm) : el('code', null, state.commands.create));
   $('board').hidden = !state.tickets.length;
-  $('board').replaceChildren(...state.statuses.filter((s) => !s.asks || shown.some((t) => t.column === s.id)).map((status) => {
-    const tickets = shown.filter((t) => t.column === status.id);
-    const title = status.label + ' (' + tickets.length + ')';
+  const within = (id) => shown.filter((t) => t.column === id);
+  const columns = state.statuses.filter((s) => !s.asks || within(s.id).length);
+  if (!columns.some((s) => s.id === lane)) lane = (columns.find((s) => !s.closed && !s.asks && within(s.id).length) || columns[0]).id;
+  // On a phone one status at a time; a filter looks into all of them.
+  $('chips').hidden = !state.tickets.length || Boolean(query);
+  $('chips').replaceChildren(...columns.map((s) => button(s.label + ' ' + within(s.id).length, () => { lane = s.id; scrollTo(0, 0); update(); }, { key: 'chip:' + s.id, ariaPressed: String(s.id === lane) })));
+  const on = $('chips').querySelector('[aria-pressed=true]');
+  if (small && on) $('chips').scrollLeft = on.offsetLeft - ($('chips').clientWidth - on.offsetWidth) / 2;
+  $('board').replaceChildren(...columns.filter((s) => !small || (query ? within(s.id).length : s.id === lane)).map((status) => {
+    const tickets = within(status.id);
+    // What to do next comes first; of what is finished, the newest.
+    if (status.closed) tickets.reverse();
+    else tickets.sort((a, b) => state.priorities.indexOf(a.priority) - state.priorities.indexOf(b.priority));
+    const title = status.label + ' (' + tickets.length + ')', plain = [status.label, el('span', { className: 'count' }, String(tickets.length))];
     // Finished columns grow without end: a count until asked for, or until a filter looks into them.
-    const visible = !status.closed || expanded.has(status.id) || query;
-    const heading = status.closed ? button((visible ? 'Hide ' : 'Show ') + title, () => { if (!expanded.delete(status.id)) expanded.add(status.id); drawn.board = ''; update(); },
-      { key: 'column:' + status.id, ariaExpanded: String(Boolean(visible)) }) : title;
-    const column = el('div', { className: visible ? 'column' : 'column collapsed' }, el('h2', null, heading), visible && (tickets.length ? tickets.map(card) : el('p', { className: 'dim small' }, query ? 'No match.' : epic ? 'Nothing here in this epic.' : 'Nothing here.')));
+    const visible = small || !status.closed || expanded.has(status.id) || query;
+    const heading = status.closed && !small ? button((visible ? 'Hide ' : 'Show ') + title, () => { if (!expanded.delete(status.id)) expanded.add(status.id); drawn.board = ''; update(); },
+      { key: 'column:' + status.id, ariaExpanded: String(Boolean(visible)) }) : plain;
+    const page = small ? 20 : 40, limit = shownCards[status.id] || page, left = tickets.length - limit;
+    const column = el('div', { className: visible ? 'column' : 'column collapsed' }, (!small || query) && el('h2', null, heading),
+      visible && (tickets.length ? tickets.slice(0, limit).map(card) : el('p', { className: 'dim small' }, query ? 'No match.' : epic ? 'Nothing here in this epic.' : 'Nothing here.')),
+      visible && left > 0 && button('Show ' + Math.min(page, left) + ' more of ' + left, () => { shownCards[status.id] = limit + page; drawn.board = ''; update(); }, { className: 'more', key: 'more:' + status.id }));
     if (canAct() && !status.asks) {
       column.ondragover = (event) => { event.preventDefault(); column.classList.add('over'); };
       column.ondragleave = (event) => { if (!column.contains(event.relatedTarget)) column.classList.remove('over'); };
@@ -585,6 +789,7 @@ function board() {
     }
     return column;
   }));
+  if (small && query && !shown.length) $('board').replaceChildren(el('p', { className: 'dim' }, 'No ticket matches.'));
 }
 
 function fileDiff(branch, f) {
@@ -620,11 +825,16 @@ function panel() {
   const part = (title, ...content) => content.flat().some(Boolean) && el('section', null, el('h3', null, title), ...content);
   if (!t) return $('panel').replaceChildren(el('div', { className: 'top' }, bar(el('h2', { id: 'panel-title' }, opened + ' is no longer on the board.'), close)));
   const rec = t.recommended;
+  /** Closed on a phone until asked for; an open part elsewhere. */
+  const fold = (title, name, ...content) => el('details', { open: unfolded.has(name), ontoggle: (event) => { if (event.target.open) unfolded.add(name); else unfolded.delete(name); } }, el('summary', { key: 'fold:' + name }, title), ...content);
+  const aside = (title, ...content) => phone.matches ? content.flat().some(Boolean) && fold(title, title, ...content) : part(title, ...content);
   const status = state.statuses.find((s) => s.id === t.status);
   const targets = state.statuses.filter((s) => !s.asks || s.id === t.status);
-  const actions = [
+  const main = [
     can(t, 'accept') && !t.needs && button('Accept draft', act({ action: 'accept', id: t.id }), { className: 'primary', disabled: busy, key: 'panel-accept' }),
-    runButton(t, 'panel', { className: 'primary' }),
+    !t.stopped && runButton(t, 'panel', { className: 'primary' }),
+  ].filter(Boolean);
+  const actions = [
     can(t, 'edit') && button('Edit', () => editForm(t), { key: 'panel-edit' }),
     can(t, 'recommend') && button('Agent', () => agentForm(t), { key: 'panel-agent' }),
     can(t, 'note') && button('Add note', () => textForm(t, 'note', 'Note on ' + t.id, 'Add', 'The next run reads recent notes'), { key: 'panel-note' }),
@@ -633,22 +843,24 @@ function panel() {
   ].filter(Boolean);
   $('panel').replaceChildren(
     el('div', { className: 'top' }, bar(el('h2', { id: 'panel-title' }, t.title), close),
-      el('p', { className: 'dim small' }, [t.id, status.label, t.priority, t.type, t.epic, t.version, t.draft && 'draft'].filter(Boolean).join(' · ')),
-      t.live && el('p', { className: 'good' }, 'Running: ' + t.live + '. It can be changed again when the run ends.'), actions.length > 0 && bar(...actions)),
+      el('dl', { className: 'facts' }, [['Ticket', t.id], ['Status', status.label + (t.draft ? ', draft' : '')], ['Priority', t.priority], ['Type', t.type], ['Epic', t.epic], ['Version', t.version]].filter(([, value]) => value).map(([name, value]) => el('div', null, el('dt', null, name), el('dd', null, value)))),
+      t.live && el('p', { className: 'good' }, 'Running: ' + t.live + '. It can be changed again when the run ends.'), phone.matches ? actions.length > 0 && fold('Edit, note or move', 'actions', bar(...actions)) : main.length + actions.length > 0 && bar(...main, ...actions)),
     el('div', { className: 'body' },
       t.draft && t.source && el('p', { className: 'warn' }, 'Imported from ' + t.source + '. Anyone can write an issue, and an agent with a shell will act on this text. Read all of it before accepting.'),
       t.needs && part('Needs you', el('div', { className: 'row' }, reply(t, 'panel'))),
+      t.stopped && part(kindOf(t)[1], el('div', { className: 'row' }, halted(t, 'panel'))),
       part('Designs', thumbs('design')),
       part('To review', !t.needs && thumbs('review')),
-      part('What', words(t.what || 'Nothing written.')),
+      part('What', long(t.what || 'Nothing written.', 'what:' + t.id)),
       part('Done when', t.criteria.length ? list(t.criteria.map((c) => [el('span', { className: c.checked ? 'good' : 'dim' }, c.checked ? 'Done: ' : 'Open: '), c.text])) : el('p', { className: 'warn' }, 'No criteria yet.'),
         t.criteria.length > 0 && t.warnings.map((w) => el('p', { className: 'warn small' }, 'Has ' + w))),
       t.dependsOn.length > 0 && part('Depends on', list(t.dependsOn.map((id) => [link(id, 'dependency'), t.waitingOn.includes(id) ? ' still open' : ' closed']))),
-      rec && part('Agent', words(rec.agent + ' ' + rec.model + (rec.effort ? ', ' + rec.effort + ' effort' : '') + '. ' + rec.why)),
-      part('Attempts', el('p', null, t.attempts ? [count(t.attempts, 'attempt') + ', last: ' + t.lastOutcome.toLowerCase(), t.spend.time, t.spend.cost, t.spend.tokens].filter(Boolean).join(' · ') : 'None yet.')),
-      part('Changed files', changedFiles()),
-      t.notes.length > 0 && part('Recent notes', list(t.notes.map((n) => n.date + ': ' + n.text))),
-      t.source && !t.draft && part('Source', words(t.source))));
+      rec && aside('Agent', words(rec.agent + ' ' + rec.model + (rec.effort ? ', ' + rec.effort + ' effort' : '') + '. ' + rec.why)),
+      aside('Attempts', el('p', null, t.attempts ? [count(t.attempts, 'attempt') + ', last: ' + t.lastOutcome.toLowerCase(), t.spend.time, t.spend.cost, t.spend.tokens].filter(Boolean).join(' · ') : 'None yet.')),
+      aside('Changed files', changedFiles()),
+      t.notes.length > 0 && aside('Recent notes', list(t.notes.map((n) => n.date + ': ' + n.text))),
+      t.source && !t.draft && aside('Source', words(t.source))),
+    phone.matches && main.length > 0 ? el('div', { className: 'dock' }, main) : '');
 }
 const readJson = async (path) => { try { return await (await get(path)).json(); } catch { return { error: 'The server did not answer.' }; } };
 async function loadChanges(id) {
@@ -666,7 +878,7 @@ function open(id) {
   diffs.clear();
   drawn.panel = '';
   update();
-  if (!$('panel').open) $('panel').showModal();
+  if (!$('panel').open) modal('panel');
   $('panel').scrollTop = 0;
   focusKey('panel-close');
   loadChanges(id);
@@ -679,7 +891,7 @@ async function view(id, path) {
   drawn['viewer-list'] = drawn['viewer-foot'] = '';
   $('viewer-file').replaceChildren(el('p', { className: 'about dim' }, 'Loading'));
   update();
-  $('viewer').showModal();
+  modal('viewer');
   const mine = viewing;
   const [found, changed] = await Promise.all([readJson('/api/files?id=' + encodeURIComponent(id)), readJson('/api/changes?id=' + encodeURIComponent(id))]);
   if (viewing !== mine) return;
@@ -743,7 +955,7 @@ async function showOutput(job) {
   shownJob = job.id;
   const text = el('pre', { tabIndex: 0 }, 'Loading');
   $('output').replaceChildren(bar(el('h2', { id: 'output-title', className: 'grow' }, job.ids.length ? 'Run of ' + job.ids.join(', ') : job.epic ? 'The queue, ' + job.epic : 'The queue'), button('Close', () => $('output').close())), el('p', { className: 'dim small' }, job.command), text);
-  $('output').showModal();
+  modal('output');
   while ($('output').open && shownJob === job.id) {
     try {
       const answer = await (await get('/api/output?id=' + job.id)).json();
@@ -755,12 +967,25 @@ async function showOutput(job) {
   }
 }
 
-/** On a phone the sections are far apart: a bar at the bottom, in reach of a thumb, jumps between them. */
+/** One section shows at a time. On a phone the tabs are at the bottom, in reach of a thumb. */
 function jump() {
-  const waiting = waitingCount();
-  const live = state.runs.filter((run) => run.state === 'running').length;
-  const to = (id, label) => !$(id).hidden && button(label, () => $(id).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), { key: 'jump:' + id });
-  $('jump').replaceChildren(...[to('needs', 'Needs you' + (waiting ? ' ' + waiting : '')), to('runs', 'Runs' + (live ? ' ' + live : '')), to('agents', 'Agents'), to('board', 'Board')].filter(Boolean));
+  const waiting = waitingCount(), live = state.runs.filter((run) => run.state === 'running').length;
+  if (!section) section = waiting ? 'needs' : 'board';
+  document.body.dataset.view = section;
+  const to = (id, label) => button(label, () => {
+    if (section === id) return scrollTo(0, 0);
+    viewScroll[section] = scrollY;
+    section = id;
+    update();
+    scrollTo(0, viewScroll[id] || 0);
+  }, { key: 'jump:' + id, ariaCurrent: String(section === id) });
+  $('jump').replaceChildren(...[['needs', 'Needs you', waiting], ['board', 'Board'], ['runs', 'Runs', live], ['agents', 'Agents']].map(([id, label, n]) => {
+    const tab = to(id, label);
+    if (n) tab.append(el('span', { className: 'count' }, String(n)));
+    return tab;
+  }));
+  $('quiet').hidden = section === 'board' || !$(section).hidden;
+  $('quiet').textContent = { needs: 'Nothing needs you now.', runs: 'Nothing is running.', agents: 'Asking the agents.' }[section] || '';
 }
 /** The way in on a device where the full address was not opened, such as a home screen app with storage of its own. */
 function signIn() {
@@ -784,12 +1009,14 @@ function signIn() {
 function update() {
   if (!state) return;
   draw('project', [state.project, state.factory, state.totals, state.unattended, epic, state.tickets.map((t) => [t.epic, t.status])], header);
-  draw('needs', state.tickets.map((t) => [t.id, t.status, t.title, t.draft, t.needs, t.can, t.plan, t.review, inEpic(t)]), needs);
+  const minute = Math.floor(Date.now() / 60000);
+  draw('needs', [state.tickets.filter((t) => asking(t) || t.draft).map((t) => [t, inEpic(t)]), agents, minute], needs);
   draw('runs', [state.runs, state.jobs, state.tickets.map((t) => [t.id, t.title, t.can])], runs);
   if (agents) draw('agents', [agents, state.runs.map((run) => [run.ticket, run.state, run.provider]), Math.floor(Date.now() / 60000)], agentList);
-  draw('jump', [state.runs, state.tickets.map((t) => [t.status, t.draft, t.needs]), epic, Boolean(agents)], jump);
-  draw('board', [state.statuses, state.tickets, $('filter').value, epic], board);
-  if (opened) draw('panel', [ticket(opened), changes, files, [...diffs]], panel);
+  draw('board', [state.statuses, state.tickets, $('filter').value, epic, lane, picked], board);
+  draw('picked', [picked, state.tickets.map((t) => t.can.includes('run'))], pickedBar);
+  draw('jump', [state.runs, state.jobs.length, state.tickets.map((t) => [t.status, t.draft, t.needs, t.stopped]), epic, Boolean(agents), section], jump);
+  if (opened) draw('panel', [ticket(opened), changes, files, [...diffs], agents, ticket(opened) && ticket(opened).stopped && minute], panel);
   if (viewing) {
     draw('viewer-list', [viewing.id, viewing.items, viewing.at, [...viewing.seen]], viewerList);
     draw('viewer-foot', [ticket(viewing.id)], viewerFoot);
@@ -808,9 +1035,11 @@ async function poll() {
   clearTimeout(timer);
   if (document.hidden) return;
   try {
-    const response = await get('/api/state', { signal: AbortSignal.timeout(10000) });
-    const data = await response.json();
+    const response = await fetch('/api/state', { headers: { ...(key && { 'X-Factory-Key': key }), ...(state && stateMark && { 'X-Factory-Have': stateMark }) }, signal: AbortSignal.timeout(10000) });
+    const same = response.status === 204;
+    const data = same ? state : await response.json();
     if (response.ok) {
+      if (!same) stateMark = response.headers.get('X-Factory-State');
       const before = state && opened && ticket(opened);
       state = data;
       updatedAt = new Date().toISOString();
@@ -847,13 +1076,22 @@ $('viewer').addEventListener('keydown', (event) => {
   if (event.key === 'ArrowLeft') step(-1);
 });
 $('create').addEventListener('click', () => createForm());
-$('queue').addEventListener('click', () => runForm());
+$('queue').addEventListener('click', () => batchForm());
+$('select').addEventListener('click', () => pick(picked ? null : []));
 // The card may have been redrawn while the panel was open, so find it again by key.
 $('panel').addEventListener('close', () => { opened = undefined; focusKey($('panel').dataset.from); });
+phone.addEventListener('change', update);
+addEventListener('popstate', () => {
+  const top = ['output', 'form', 'viewer', 'panel'].find((id) => $(id).open);
+  if (!top) return;
+  $(top).close();
+  if (document.querySelector('dialog[open]')) history.pushState({ dialog: true }, '');
+});
 document.addEventListener('visibilitychange', poll);
 document.addEventListener('keydown', (event) => {
   if (event.key !== '/' || event.metaKey || event.ctrlKey || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || document.querySelector('dialog[open]')) return;
   event.preventDefault();
+  if (section !== 'board') { section = 'board'; update(); }
   $('filter').focus();
 });
 poll();

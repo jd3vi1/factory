@@ -117,6 +117,8 @@ export const configSchema = z.strictObject({
       warnAt: z.number().positive().default(60),
       /** Wait for a limit to reset instead of stopping. */
       wait: z.boolean().default(false),
+      /** Agents that take over, in this order, when a run in a worktree of its own (`--parallel`, the board) meets a limit. */
+      handoff: z.array(z.enum(['codex', 'claude', 'agy'])).default([]),
     }).prefault({}),
   }).prefault({}),
   runner: z.strictObject({

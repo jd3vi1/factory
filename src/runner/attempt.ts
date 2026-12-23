@@ -10,7 +10,7 @@ import type { Ticket } from '../tickets/schema.ts';
 import { waitingOnOwner } from '../tickets/review.ts';
 import type { AgentAttempt } from '../usage/usage.ts';
 import { LIMIT_REPORT_ENV } from './limited.ts';
-import { rememberLimits } from './limits.ts';
+import { endedOnLimit, rememberLimits } from './limits.ts';
 import { buildPrompt } from './prompt.ts';
 import { fromTrace, guardRecord, INTERRUPTED, RUNNING, stopReasonFor, usageFields, writeRecord } from './record.ts';
 import { heartbeat, startStatus } from './status.ts';
@@ -110,6 +110,7 @@ export async function runAttempt(
   } finally {
     release();
   }
+  output.limit ??= endedOnLimit(ctx, output);
   const attempt = { ...output, ...launch, elapsed: awake(output.sleptSeconds ?? 0) };
   budget?.settle(output.cost ?? estimateCost(output.tokens, model.rates), output.launched);
   rememberLimits(ctx, provider.id, output);

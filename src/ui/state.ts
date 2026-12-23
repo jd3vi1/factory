@@ -6,6 +6,8 @@ import { factoryVersion } from '../factory-version.ts';
 import { mainRef, readTicketBranches } from '../git/branches.ts';
 import { pullLink } from '../release/pulls.ts';
 import { unavailable } from '../runner/preflight.ts';
+import { endedOnLimit } from '../runner/limits.ts';
+import { INTERRUPTED, RUNNING } from '../runner/record.ts';
 import { pendingReleases } from '../runner/select.ts';
 import { statusData } from '../runner-status/status.ts';
 import { reviewItems, waitingOnOwner } from '../tickets/review.ts';
@@ -16,7 +18,7 @@ import { latestSummary } from '../unattended/summary.ts';
 import { latestTickets } from '../unattended/records.ts';
 import { ticketWarnings } from '../tickets/quality.ts';
 import { hasDesigns } from './files.ts';
-import { allowed, fingerprint, type Board } from './actions.ts';
+import { allowed, fingerprint, ownerOf, type Board } from './actions.ts';
 import { withoutRoot, type JobView } from './jobs.ts';
 import { builderRuns, formatCosts, formatSeconds, formatTokens, summarizeAgentUsage, type AgentAttempt } from '../usage/usage.ts';
 
@@ -65,6 +67,26 @@ function needs(ctx: Context, ticket: Ticket, branch: string | undefined) {
     return { kind: 'approve', question: 'Waits for your approval.', commands: [`${t} review ${ticket.id}`, `${t} approve ${ticket.id}`] };
   }
   return null;
+}
+
+/**
+ * Why a ticket in progress stands still when nobody is asked anything: its last run stopped. `kind` is `limit` when the
+ * agent ran out of usage, `answered` when a person has dealt with it since, else `stopped`.
+ */
+function stopped(ctx: Context, ticket: Ticket, last: AgentAttempt | undefined) {
+  if (!last || last.outcome === 'Check passed' || ticket.status !== vocabulary(ctx.config).status.inProgress) return null;
+  const note = ticket.notes?.at(-1)?.text ?? '';
+  const outcome = last.outcome === RUNNING ? INTERRUPTED : last.outcome;
+  // Older records call an agent that wrapped up on a limit blocked.
+  const limit = outcome === 'Usage limit' || (outcome === 'Blocked' && endedOnLimit(ctx, { result: { status: 'blocked', handoff: note }, limits: last.limits }, Date.parse(last.startedAt)));
+  const answered = Boolean(ticket.changes || ticket.answer || note === 'Owner approved.');
+  const windows = (last.limits?.after ?? last.limits?.before)?.windows ?? [];
+  const resets = windows.filter(({ usedPercent, resetsAt }) => resetsAt !== null && usedPercent >= Math.min(95, ctx.config.agents.limits.stopAt)).map(({ resetsAt }) => resetsAt!);
+  return {
+    kind: answered ? 'answered' : limit ? 'limit' : 'stopped', outcome, agent: last.provider,
+    resetsAt: limit && resets.length ? Math.max(...resets) : null,
+    why: answered ? null : outcome === 'Blocked' || limit ? withoutRoot(ctx, note) || null : last.gateFailure ? withoutRoot(ctx, last.gateFailure) : null,
+  };
 }
 
 function headline(ctx: Context) {
@@ -119,7 +141,8 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
     labels: { ready: words.statusNames[words.status.ready]!, backlog: words.statusNames[words.status.backlog]! },
     types: words.types,
     priorities: words.priorities,
-    agents: Object.values(ctx.providers).map(({ id, models, efforts }) => ({ id, models: Object.keys(models), efforts })),
+    defaultAgent: ctx.config.agents.default,
+    agents: Object.values(ctx.providers).map(({ id, name, models, efforts }) => ({ id, name, models: Object.keys(models), efforts })),
     statuses: words.statuses.map((id) => ({ id, label: words.statusNames[id]!, closed: id === words.status.done || id === words.status.wontfix, asks: id === words.status.needsHuman })),
     commands: {
       ui: `${t} ui`,
@@ -134,6 +157,8 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
       const agent = live ?? (last && { provider: last.provider, model: last.model }) ?? (ticket.recommended && { provider: ticket.recommended.agent, model: ticket.recommended.model });
       const { id, title, type, priority, epic, status, what, criteria } = ticket;
       const closed = isClosed(ctx, ticket);
+      const asks = closed ? null : needs(ctx, ticket, pending.get(id));
+      const offered = allowed(ctx, ticket, tickets, standing(id));
       return {
         id, title, type, priority, epic, status, what, criteria,
         // The newest state of a running ticket is on its branch or worktree: show it as being worked on.
@@ -143,8 +168,10 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
         dependsOn: ticket.dependsOn ?? [],
         waitingOn: closed ? [] : waitsOn(ctx, ticket, tickets),
         recommended: ticket.recommended ?? null,
-        needs: closed ? null : needs(ctx, ticket, pending.get(id)),
-        can: readOnly ? [] : allowed(ctx, ticket, tickets, standing(id)),
+        needs: asks,
+        stopped: asks || !offered.includes('run') ? null : stopped(ctx, ticket, last),
+        owner: closed ? null : ownerOf(ctx, id),
+        can: readOnly ? [] : offered,
         fingerprint: mains.get(id) ?? null,
         plan: ticket.plan && !ticket.plan.approved ? ticket.plan.text : null,
         review: reviewItems(ticket).map(({ path, what }) => ({ path: withoutRoot(ctx, path), what })),

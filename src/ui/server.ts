@@ -4,10 +4,11 @@
  * do not have: an action can start an agent that has a shell. With `allowHost` a proxy may pass on requests from
  * elsewhere, and then looking needs the key too.
  */
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { gzipSync } from 'node:zlib';
 import type { Context } from '../context.ts';
 import { fill } from '../init/templates.ts';
 import { watchLimits } from '../notify/limits.ts';
@@ -44,6 +45,15 @@ function send(response: ServerResponse, status: number, type: string, body: stri
 }
 
 const json = (response: ServerResponse, status: number, data: unknown) => send(response, status, 'application/json; charset=utf-8', JSON.stringify(data));
+
+/** The page asks every few seconds, often from a phone: an answer it already has is not sent again, and a new one is packed. */
+function state(site: Site, { headers }: IncomingMessage, response: ServerResponse): void {
+  const body = JSON.stringify(uiState(site.ctx, site.jobs.list(site.ctx), site.readOnly));
+  const mark = createHash('sha256').update(body).digest('base64url').slice(0, 22);
+  if (headers['x-factory-have'] === mark) return send(response, 204, 'application/json; charset=utf-8', '');
+  const packed = /\bgzip\b/.test(String(headers['accept-encoding'] ?? ''));
+  send(response, 200, 'application/json; charset=utf-8', packed ? gzipSync(body) : body, { 'X-Factory-State': mark, ...packed && { 'Content-Encoding': 'gzip' } });
+}
 
 function page(response: ServerResponse): void {
   // A new nonce each time: only the page's own style and script run.
@@ -133,12 +143,12 @@ async function act(site: Site, request: IncomingMessage, response: ServerRespons
 const withPass = (found: ReturnType<Files['list']>, pass: string) =>
   found && { ...found, files: found.files.map((file) => ({ ...file, url: file.url && file.url.replace('/files/', `/files/${pass}/`) })) };
 
-async function look(site: Site, path: string, query: URLSearchParams, response: ServerResponse): Promise<void> {
-  const { ctx, readOnly, allowHost, jobs, agents, files } = site;
+async function look(site: Site, path: string, query: URLSearchParams, request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const { ctx, allowHost, jobs, agents, files } = site;
   const id = query.get('id') ?? '';
   const orMissing = (data: unknown, error: string) => (data === undefined ? json(response, 404, { error }) : json(response, 200, data));
   if (path === '/') page(response);
-  else if (path === '/api/state') json(response, 200, uiState(ctx, jobs.list(ctx), readOnly));
+  else if (path === '/api/state') state(site, request, response);
   else if (path === '/api/agents') json(response, 200, await agents.read(ctx, query.has('fresh')));
   else if (path === '/api/changes') orMissing(uiChanges(ctx, id), `No such ticket. List them with ${ctx.commands.tickets} list.`);
   else if (path === '/api/files') orMissing(allowHost ? withPass(files.list(ctx, id), filePass(site, id)) : files.list(ctx, id), `No such ticket. List them with ${ctx.commands.tickets} list.`);
@@ -165,7 +175,7 @@ async function handle(site: Site, request: IncomingMessage, response: ServerResp
     if (allowHost && path.startsWith('/api/') && !sameKey(request.headers['x-factory-key'], site.key!)) throw noKey(ctx);
     if (acting) await act(site, request, response);
     else if (path.startsWith('/files/')) ticketFile(site, path.slice('/files/'.length), host, response);
-    else await look(site, path, new URLSearchParams(query), response);
+    else await look(site, path, new URLSearchParams(query), request, response);
   } catch (error) {
     const message = withoutRoot(ctx, (error as Error).message);
     if (error instanceof Refused) return json(response, error.status, { error: message });

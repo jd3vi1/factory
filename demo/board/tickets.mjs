@@ -127,6 +127,11 @@ const TICKETS = [
   { slug: 'shop-name', title: 'Put the shop name in the header', epic: 'Look and feel', status: 'done', priority: 'P2', type: 'feature', version: '0.1.0',
     what: 'Finished on the second attempt.', criteria: ticked('The name links to the first page'), agentUsage: [attempt(8, 'Check failed', 'gate', { gateFailure: 'test' }), attempt(7.9, 'Check passed', 'passed')] },
   { slug: 'fax-orders', title: 'Take orders by fax', epic: 'Reports', status: 'wontfix', priority: 'P3', type: 'feature', what: 'Decided against.', criteria: open('A fax becomes an order') },
+  { slug: 'back-in-stock', title: 'Tell people when an item is back', epic: 'Reports', status: 'in-progress', priority: 'P1', type: 'feature', recommended: by('codex', 'sol', 'A small job on a timer.'),
+    what: 'Its agent ran out of usage half way. Try it: hand it over to another agent, which goes on with the work on the branch.', criteria: [...ticked('A person can ask to be told'), ...open('One mail goes out when the item is back')],
+    branch: { files: { 'src/waiting.js': 'export const waiting = new Map();\n' }, record: {
+      notes: [{ date: day(0), text: 'The run stopped on a codex usage limit; the work so far is kept on codex/T-020.' }, { date: day(0), text: 'Usage limit reached, so I stopped early. The list of waiting people is in src/waiting.js. Next: send the mail when stock goes above zero.' }],
+      agentUsage: [attempt(0.03, 'Usage limit', 'usage-limit', { provider: 'codex', model: 'sol', seconds: 310, limits: { after: { capturedAt: new Date().toISOString(), windows: [{ name: '5h', minutes: 300, usedPercent: 100, resetsAt: Math.round(Date.now() / 1000) + 7200 }] } } })] } } },
 ];
 
 /** What the scripted agent does differently for a ticket. Any other, also one made on the board, is simply built. */

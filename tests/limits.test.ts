@@ -7,6 +7,8 @@ import { parseAgyUsage, parseClaudeUsage, parseReset } from '../src/providers/ac
 import { claude } from '../src/providers/claude.ts';
 import { codex } from '../src/providers/codex.ts';
 import { OUT_OF_USAGE } from '../src/providers/types.ts';
+import { endedOnLimit } from '../src/runner/limits.ts';
+import type { LimitSnapshot } from '../src/usage/usage.ts';
 import { latestSummary, renderSummary } from '../src/unattended/summary.ts';
 import { tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
 
@@ -58,6 +60,35 @@ describe.concurrent('factory run and usage limits', () => {
     expect(again.out).toContain('the stub usage limit is at 100%');
     expect(outcomes(r, one)).toHaveLength(1);
     expect(r.read('half.txt')).toBe('h');
+  });
+
+  it('takes an agent that wraps up on its limit for a limit stop, not a blocker', async () => {
+    const r = make();
+    const [one, two] = [r.ticket(1), r.ticket(2)];
+    r.plan({
+      [one]: [{ write: { 'half.txt': 'h' }, status: 'blocked', handoff: 'Usage limit reached, so I stopped early. Next: the second half.' }, { write: { 'rest.txt': 'r' } }],
+      [two]: [{ status: 'blocked', handoff: 'The page that shows the usage limit has no design.' }],
+    });
+    const run = await r.cli(['run', one]);
+    expect(run.status, run.out).toBe(2);
+    expect(outcomes(r, one)).toMatchObject([{ outcome: 'Usage limit', stopReason: 'usage-limit' }]);
+    expect(r.readTicket(one).notes!.at(-1)!.text).toContain('Next: the second half.');
+    // Runs again without being asked to.
+    const again = await r.cli(['run', one]);
+    expect(again.status, again.out).toBe(0);
+    await r.cli(['run', two]);
+    expect(outcomes(r, two)).toMatchObject([{ outcome: 'Blocked' }]);
+  });
+
+  it('compares what the agent said with the account when it can', () => {
+    const r = make();
+    const ctx = r.context();
+    const ended = (handoff: string, usedPercent: number, seconds = 3600) => endedOnLimit(ctx, {
+      result: { status: 'blocked', handoff }, limits: { after: JSON.parse(window(usedPercent, seconds)) as LimitSnapshot },
+    });
+    expect(ended('The usage limit is close, so I stop here.', 99)?.resetsAt).toBeGreaterThan(Date.now() / 1000);
+    expect(ended('Usage limit reached.', 40)).toBeUndefined();
+    expect(ended('The database is down.', 99)).toBeUndefined();
   });
 
   it('waits for the reset with --wait, keeping the work and the retries', async () => {
@@ -119,6 +150,42 @@ describe.concurrent('a usage limit with several tickets', () => {
     expect(run.status, run.out).toBe(2);
     expect(run.out).toContain(`${one}  stopped:`);
     expect(r.git('show', 'main:two.txt')).toBe('2');
+  });
+
+  /** The example board's script in Claude Code's place: nothing real is started. */
+  const scripted = (r: Repo) => {
+    const binary = join(r.root, 'claude');
+    writeFileSync(binary, `#!/bin/sh\nexec '${process.execPath}' '${join(import.meta.dirname, '../demo/board/agent.mjs')}' claude "$@"\n`);
+    chmodSync(binary, 0o755);
+    return { CLAUDE_BIN: binary };
+  };
+  const plain = { version: undefined, paths: { log: undefined, logArchive: undefined } };
+
+  it('hands the ticket to the next agent of agents.limits.handoff, with its work', async () => {
+    const r = make({ config: { ...plain, agents: { limits: { handoff: ['claude'] } } } });
+    const one = r.ticket(1);
+    r.plan({ [one]: [{ write: { 'half.txt': 'h' }, limit: { resetsInSeconds: 3600 } }] });
+    const run = await r.cli(['run', one, '--parallel', '1'], scripted(r));
+    expect(run.status, run.out).toBe(0);
+    expect(run.out).toContain(`stub is out of usage; handing ${one} to claude.`);
+    expect(r.git('show', 'main:half.txt')).toBe('h');
+    const { agentUsage, notes } = JSON.parse(r.git('show', `main:docs/tickets/${one}-sample.json`)) as { agentUsage: { provider: string }[]; notes: { text: string }[] };
+    expect(agentUsage.map(({ provider }) => provider)).toEqual(['stub', 'claude']);
+    expect(notes.map(({ text }) => text).join()).toContain('Handed off from stub to claude');
+  });
+
+  it('stops as before without it, and is handed over by name in its own worktree', async () => {
+    const r = make({ config: plain });
+    const one = r.ticket(1);
+    r.plan({ [one]: [{ write: { 'half.txt': 'h' }, limit: { resetsInSeconds: 3600 } }] });
+    const env = scripted(r);
+    const run = await r.cli(['run', one, '--parallel', '1'], env);
+    expect(run.status, run.out).toBe(2);
+    expect(run.out).toContain('is kept on stub/');
+    const taken = await r.cli(['run', one, '--parallel', '1', '--handoff', 'claude/opus'], env);
+    expect(taken.status, taken.out).toBe(0);
+    expect(r.git('show', 'main:half.txt')).toBe('h');
+    expect(r.git('branch', '--list', '*/T-001')).toBe('');
   });
 
   it('goes on in a worktree batch with another agent\'s ticket', async () => {

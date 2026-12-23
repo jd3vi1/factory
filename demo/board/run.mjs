@@ -52,8 +52,8 @@ function build() {
   spawnSync(process.execPath, [cli, 'doctor', '--fix'], { cwd: dir, env, stdio: 'ignore' });
   git('add', '-A');
   git('commit', '--quiet', '-m', 'An invented shop');
-  for (const { id, file, branch } of tickets.filter((ticket) => ticket.branch)) {
-    git('switch', '--quiet', '-c', `claude/${id}`);
+  for (const { id, file, ticket, branch } of tickets.filter((one) => one.branch)) {
+    git('switch', '--quiet', '-c', `${ticket.recommended.agent}/${id}`);
     for (const [name, text] of Object.entries(branch.files)) write(name, text);
     write(file, json(branch.ticket));
     git('add', '-A');

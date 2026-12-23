@@ -15,7 +15,9 @@ type Job = { id: number; ids: string[]; epic?: string; command: string; startedA
 export type JobView = { id: number; ids: string[]; epic?: string; command: string; startedAt: string; state: 'running' | 'stopping' | 'finished' | 'needs you' | 'budget reached' | 'stopped' | 'failed'; last: string | null };
 export type RunRequest = { ids: string[]; parallel: number; budget?: number;
   /** For the queue: only epics whose name contains this, as `--epic` matches them. */
-  epic?: string };
+  epic?: string;
+  /** For one ticket: options that choose its agent, as `agentArgs` makes them. */
+  agent?: string[] };
 
 const KEEP_FINISHED = 20;
 
@@ -32,8 +34,9 @@ export class Jobs {
   private jobs: Job[] = [];
   private next = 1;
 
-  start(ctx: Context, { ids, parallel, budget, epic }: RunRequest): JobView {
-    const args = ['run', ...ids, ...epic === undefined ? [] : [`--epic=${epic}`], '--parallel', String(parallel), ...budget === undefined ? [] : ['--budget', String(budget)]];
+  start(ctx: Context, { ids, parallel, budget, epic, agent = [] }: RunRequest): JobView {
+    // Whoever presses Run on a stopped ticket has read why it stopped: the question a terminal would ask is answered.
+    const args = ['run', ...ids, ...ids.length ? ['--rerun'] : [], ...agent, ...epic === undefined ? [] : [`--epic=${epic}`], '--parallel', String(parallel), ...budget === undefined ? [] : ['--budget', String(budget)]];
     const runs = join(ctx.root, ctx.config.paths.runs);
     ensureIgnored(ctx, runs);
     mkdirSync(join(runs, 'ui'), { recursive: true });
