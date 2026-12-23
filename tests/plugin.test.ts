@@ -153,7 +153,7 @@ describe('README', () => {
     const names = [...read('README.md').matchAll(/^\| `factory ([a-z]+)/gm)].map((match) => match[1]);
     expect(names).toEqual([
       'list', 'next', 'show', 'new', 'draft', 'import', 'accept', 'note', 'move', 'recommend', 'usage', 'review', 'answer', 'approve', 'changes',
-      'handoff', 'run', 'summary', 'verify', 'verify', 'ports', 'gate', 'release', 'status', 'ui', 'init', 'upgrade', 'doctor',
+      'handoff', 'run', 'summary', 'verify', 'verify', 'ports', 'gate', 'release', 'status', 'ui', 'notify', 'init', 'upgrade', 'doctor',
     ]);
   });
 });

@@ -163,6 +163,7 @@ export function factoryCli(ctx: Context): Cli {
       options: [{ name: 'port', arg: 'n', desc: 'Port on 127.0.0.1. Default 4747, or a free one when that is taken.' }, { name: 'open', desc: 'Open it with the OS default app.' }, { name: 'read-only', desc: 'Show the board without letting the page change anything.' }, { name: 'allow-host', arg: 'name', desc: 'Also answer to this name, for an HTTPS proxy in front of it. Everything then needs the key, which is kept between starts.' }],
       examples: [`${t} ui --open`, `${t} ui --port 5050`],
     },
+    { name: 'notify', summary: 'Send a test notice, as factory ui does when an agent runs out of usage or can work again.' },
     {
       name: 'init', summary: 'Set up this folder. It only adds, and asks nothing.',
       options: [

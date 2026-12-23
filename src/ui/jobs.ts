@@ -7,6 +7,7 @@ import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import type { Context } from '../context.ts';
+import { NTFY_TOKEN_ENV, NTFY_URL_ENV } from '../notify/send.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
 import { CLI_PATH } from '../runner/reload.ts';
 
@@ -43,6 +44,9 @@ export class Jobs {
     // Its output goes to a file, not a pipe that would break when this server ends.
     const env: NodeJS.ProcessEnv = { ...ctx.env, NO_COLOR: '1' };
     delete env.FORCE_COLOR; // It would win over NO_COLOR.
+    // The agents of a run have no use for the topic.
+    delete env[NTFY_URL_ENV];
+    delete env[NTFY_TOKEN_ENV];
     const child = spawn(process.execPath, [...process.execArgv, CLI_PATH, ...args], {
       cwd: ctx.root, env, stdio: ['ignore', fd, fd], detached: true,
     });

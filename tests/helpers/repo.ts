@@ -164,6 +164,8 @@ export function tempRepo({ config = {}, remote = true, files = {} }: RepoOptions
   delete env.FACTORY_RELOADED;
   delete env.FACTORY_SESSION;
   delete env.FACTORY_UNATTENDED;
+  delete env.FACTORY_NTFY_URL;
+  delete env.FACTORY_NTFY_TOKEN;
 
   return {
     root, dir, origin, env, git, sh, identify, write, read, commit,

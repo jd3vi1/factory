@@ -71,8 +71,11 @@
     "afterRelease": {
       "$ref": "#/$defs/__schema32"
     },
-    "prompt": {
+    "notify": {
       "$ref": "#/$defs/__schema33"
+    },
+    "prompt": {
+      "$ref": "#/$defs/__schema34"
     }
   },
   "required": [
@@ -755,6 +758,16 @@
       }
     },
     "__schema33": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/__schema13"
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema34": {
       "default": {},
       "type": "object",
       "properties": {

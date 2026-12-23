@@ -14,6 +14,7 @@
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, sans-serif; overflow-wrap: anywhere; }
 main { padding: 0 20px 32px; }
 h1 { font-size: 19px; line-height: 1.3; margin: 0; }
+.version { font-size: 13px; font-weight: 400; white-space: nowrap; }
 h2 { font-size: 18px; line-height: 1.3; margin: 0 0 10px; }
 h3 { font-size: 15px; margin: 0 0 6px; }
 p { margin: 0; }
@@ -30,10 +31,11 @@ span.warn, span.bad, span.good { font-weight: 600; }
 .banner { border: 1px solid var(--line); background: var(--panel); padding: 8px 12px; border-radius: 6px; margin-top: 12px; white-space: pre-wrap; }
 .banner.bad { border-color: var(--bad); }
 button, input, select, textarea { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; max-width: 100%; }
+a.button { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; text-decoration: none; }
 button { cursor: pointer; }
 button:hover { border-color: var(--dim); }
 button:disabled { opacity: 0.55; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.primary, a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.link { border: 0; background: none; padding: 0; color: var(--accent); text-align: left; }
 button.link:hover { text-decoration: underline; }
 textarea { width: 100%; min-height: 64px; resize: vertical; display: block; }
@@ -113,7 +115,7 @@ label > * { font-weight: 400; }
 #jump { display: none; }
 /* Fingers need room, and iOS zooms the page into any field with smaller text. */
 @media (pointer: coarse), (max-width: 640px) {
-  button, input, select, textarea { min-height: 44px; font-size: 16px; }
+  button, a.button, input, select, textarea { min-height: 44px; font-size: 16px; }
   button.link { min-width: 44px; }
   .card .bar button { padding: 5px 18px; }
   summary { padding: 10px 0; }
@@ -128,7 +130,7 @@ label > * { font-weight: 400; }
   #board { flex-direction: column; align-items: stretch; overflow: visible; }
   .column { flex: none; }
   .collapsed > h2 > button { width: 100%; }
-  .row > .bar > button:not(.link) { flex: 1 1 auto; }
+  .row > .bar > button:not(.link), .row > .bar > a.button { flex: 1 1 auto; }
   #jump { position: fixed; inset: auto 0 0; z-index: 2; display: flex; background: var(--panel); border-top: 1px solid var(--line); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); }
   #jump button { flex: 1 1 0; min-width: 0; min-height: 48px; padding: 4px; border: 0; background: none; font-size: 14px; font-weight: 600; }
   #panel { width: 100%; border: 0; }
@@ -430,7 +432,7 @@ const runButton = (t, where, props) => can(t, 'run') && button(t.attempts ? 'Con
 function header() {
   const { totals } = state;
   document.title = state.project + ' board';
-  $('project').textContent = state.project;
+  $('project').replaceChildren(state.project, ' ', el('span', { className: 'dim version' }, 'factory ' + state.factory));
   $('spend').textContent = [totals.cost, totals.time && totals.time + ' agent time'].filter(Boolean).join(' · ');
   $('summary').textContent = state.unattended || '';
   $('summary').hidden = !state.unattended;
@@ -447,7 +449,7 @@ function header() {
 /** The box a person answers in, used in the list on top, in the panel and beside the files under review. */
 function reply(t, where) {
   const name = where + '-text:' + t.id;
-  const { kind, commands, question } = t.needs;
+  const { kind, commands, question, link: page } = t.needs;
   const answering = can(t, 'answer'), owner = can(t, 'approve');
   const field = (answering || owner) && el('textarea', { key: name, rows: 2, value: typed[name] || '', aria: answering ? 'Answer for ' + t.id : 'Changes for ' + t.id,
     placeholder: answering ? 'Your answer' : 'What to change, if anything', oninput: (event) => { typed[name] = event.target.value; } });
@@ -461,7 +463,8 @@ function reply(t, where) {
     words(question),
     t.plan && el('details', { open: where === 'panel' }, el('summary', null, 'The plan'), words(t.plan)),
     t.review.length > 0 && el('div', null, el('h3', null, 'Look at'), list(t.review.map((r) => [button(r.path, () => view(t.id, r.path), { className: 'link', key: where + '-view:' + t.id + r.path }), ' ' + r.what]))),
-    kind !== 'answer' && bar(button('Review the files', () => view(t.id), { key: where + '-review:' + t.id })),
+    kind !== 'answer' && bar(page && el('a', { className: 'button primary', href: page.url, target: '_blank', rel: 'noopener noreferrer', key: where + '-pull:' + t.id }, page.label),
+      button('Review the files', () => view(t.id), { key: where + '-review:' + t.id })),
     field,
     answering && bar(can(t, 'accept') && button('Approve plan', act({ action: 'accept', id: t.id }), { className: 'primary', disabled: busy }),
       button('Send answer', submit('answer'), { className: can(t, 'accept') ? '' : 'primary', disabled: busy, key: where + '-send:' + t.id })),
@@ -780,7 +783,7 @@ function signIn() {
 
 function update() {
   if (!state) return;
-  draw('project', [state.project, state.totals, state.unattended, epic, state.tickets.map((t) => [t.epic, t.status])], header);
+  draw('project', [state.project, state.factory, state.totals, state.unattended, epic, state.tickets.map((t) => [t.epic, t.status])], header);
   draw('needs', state.tickets.map((t) => [t.id, t.status, t.title, t.draft, t.needs, t.can, t.plan, t.review, inEpic(t)]), needs);
   draw('runs', [state.runs, state.jobs, state.tickets.map((t) => [t.id, t.title, t.can])], runs);
   if (agents) draw('agents', [agents, state.runs.map((run) => [run.ticket, run.state, run.provider]), Math.floor(Date.now() / 60000)], agentList);

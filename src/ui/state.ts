@@ -2,7 +2,9 @@
 import { basename } from 'node:path';
 import { allRuns } from '../cli/status.ts';
 import type { Context } from '../context.ts';
+import { factoryVersion } from '../factory-version.ts';
 import { mainRef, readTicketBranches } from '../git/branches.ts';
+import { pullLink } from '../release/pulls.ts';
 import { unavailable } from '../runner/preflight.ts';
 import { pendingReleases } from '../runner/select.ts';
 import { statusData } from '../runner-status/status.ts';
@@ -49,7 +51,7 @@ function needs(ctx: Context, ticket: Ticket, branch: string | undefined) {
   const { tickets: t } = ctx.commands;
   if (branch) {
     const pr = ctx.config.git.mode !== 'local';
-    return { kind: 'merge', question: `Finished on ${branch}. ${pr ? 'Review and merge its pull request' : `Review it, then merge it into ${ctx.config.git.main}`}.`, commands: pr ? [] : [`git merge --no-ff ${branch}`] };
+    return { kind: 'merge', question: `Finished on ${branch}. ${pr ? 'Review and merge its pull request' : `Review it, then merge it into ${ctx.config.git.main}`}.`, link: pr ? pullLink(ctx, branch) : null, commands: pr ? [] : [`git merge --no-ff ${branch}`] };
   }
   if (ticket.status === status.needsHuman && !ticket.answer) {
     const plan = ticket.plan && !ticket.plan.approved;
@@ -108,6 +110,7 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
   const asking = new Set(tickets.filter((ticket) => !isClosed(ctx, ticket) && needs(ctx, ticket, pending.get(ticket.id))).map(({ id }) => id));
   return {
     project: ctx.config.project.name ?? basename(ctx.root),
+    factory: factoryVersion(),
     readOnly,
     git: { mode, main, push },
     limits: { warnAt: ctx.config.agents.limits.warnAt, stopAt: ctx.config.agents.limits.stopAt },

@@ -212,6 +212,8 @@ Last 24h · 82% of something`;
     expect(iso(parseReset('resets 9:30am (UTC)', now))).toBe('2026-12-23T09:30:00.000Z');
     expect(iso(parseReset('resets 8am (UTC)', now))).toBe('2026-12-24T08:00:00.000Z');
     expect(iso(parseReset('resets Jan 2 at 12am (America/New_York)', now))).toBe('2027-01-02T05:00:00.000Z');
+    // As Claude Code writes it lately.
+    expect(iso(parseReset(' · day 4 of 7 · resets Dec 26, 7pm (UTC)', now))).toBe('2026-12-26T19:00:00.000Z');
     expect(parseReset('resets 8am (Nowhere/Here)', now)).toBeNull();
   });
 

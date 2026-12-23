@@ -12,6 +12,8 @@ The port is 4747, or a free one when that is taken. With `--port`, a taken port 
 
 ## What it shows
 
+The project's name (`project.name` in `factory.config.json`, or else its folder's) and the version of factory are at the top.
+
 - **Needs you:** questions, approvals, finished branches to merge and drafts to read.
 - **Runs:** what is running in this checkout and its worktrees, what died, and what was started from the page.
 - **Agents:** for each installed agent, how full its usage windows are, when they reset, and whether it is ready, filling up (`agents.limits.warnAt`), nearly out (`stopAt`) or out. This is asked of the agents' own CLIs, without a model request, at most every five minutes or on Refresh. When a CLI does not answer, its last run's reading is shown and dated.
@@ -37,7 +39,7 @@ Files are read from the ticket's worktree or branch when it has one, else from t
 | Move (also by dragging a card), agent, note | `factory move`, `recommend`, `note` |
 | Run a ticket, the queue or one epic, with an optional budget | `factory run <id> --parallel 1`, `factory run --parallel <n>`, with `--epic` |
 
-It offers only what fits the ticket now. A ticket that is being run cannot be changed, and one with work on a branch keeps its criteria and agent. An edit is refused when the file changed after you opened it. Merging is left to you.
+It offers only what fits the ticket now. A ticket that is being run cannot be changed, and one with work on a branch keeps its criteria and agent. An edit is refused when the file changed after you opened it. Merging is left to you: a finished ticket under **Needs you** has a button that opens its pull request on your Git host. When factory did not open it itself, the button leads to the host's page for the branch instead.
 
 A run works in a worktree, so your checkout is not switched; ticket edits on main are committed first, as with any parallel run. **With `git.mode` set to `merge`, a run started here merges into main by itself**, and the page says so before it starts. Stop does what Ctrl-C does: the work is kept. A run goes on when you close the page or stop `factory ui`, but only the `factory ui` that started it can stop it from the page. Output is kept in `ui/` in the runs folder.
 
@@ -79,6 +81,28 @@ With `--allow-host`:
 - The address of a design or review file opens that ticket's files without the key, so do not share it either.
 
 Merging stays with you: with `git.mode` set to `pr` you can review and merge from the phone on your Git host.
+
+## Notices
+
+While `factory ui` runs, it can tell you when an agent runs out of usage and when it can work again. It asks the agents' own CLIs every five minutes, without a model request, and again just after a known reset. It is off until you set one of these up:
+
+**[ntfy](https://ntfy.sh)**, in the environment of `factory ui`:
+
+```sh
+FACTORY_NTFY_URL=https://ntfy.sh/<topic> factory ui
+```
+
+Anyone who knows a topic on a public server can read it, so make up a long random name and keep it out of Git. For a protected topic, put an access token in `FACTORY_NTFY_TOKEN`. Runs started from the page do not get either variable.
+
+**Your own command**, in `factory.config.json`:
+
+```json
+"notify": { "run": ["./scripts/notify.sh"] }
+```
+
+It runs in the project folder with `FACTORY_EVENT` (`limit-reached`, `limit-reset` or `test`), `FACTORY_EVENT_TITLE`, `FACTORY_EVENT_MESSAGE`, `FACTORY_EVENT_AGENT` and `FACTORY_EVENT_RESETS_AT` (epoch seconds, empty when unknown), and has 15 seconds.
+
+`factory notify` sends a test both ways. "Out" means at `agents.limits.stopAt` (95% by default), where runs stop starting. A limit for some models only, such as weekly Opus, is told apart. Each limit is told once, also across restarts; a notice that could not be sent is tried again at the next look.
 
 ## An example to try
 

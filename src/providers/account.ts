@@ -38,7 +38,7 @@ function wallClock(time: number, timeZone: string): number {
 
 /** `Dec 23 at 4:50pm (Asia/Kolkata)` or `4:50pm (Asia/Kolkata)`, as the next such time in epoch seconds. */
 export function parseReset(text: string, now = Date.now()): number | null {
-  const found = /(?:([A-Z][a-z]{2})[a-z]* (\d{1,2})(?:,? at)? )?(\d{1,2})(?::(\d{2}))?\s?(am|pm) \(([\w/+-]+)\)/.exec(text);
+  const found = /(?:([A-Z][a-z]{2})[a-z]* (\d{1,2}),?(?: at)? )?(\d{1,2})(?::(\d{2}))?\s?(am|pm) \(([\w/+-]+)\)/.exec(text);
   if (!found) return null;
   const [, month, day, hour, minute = '0', half, zone] = found;
   try {

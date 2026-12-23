@@ -19,6 +19,7 @@ import { runSetup, SETUP_COMMANDS } from './setup.ts';
 import { showSummary, verifyMainCommand } from './unattended.ts';
 import { showStatus } from './status.ts';
 import { uiCommand, type UiValues } from './ui.ts';
+import { notifyCommand } from './notify.ts';
 import { runCommand, type RunValues } from './run.ts';
 import { factoryCli } from './specs.ts';
 import { draftCommand, type DraftValues } from './draft.ts';
@@ -95,6 +96,7 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
     return verifyMain(ctx).some(({ ok }) => !ok) ? 1 : 0;
   }
   if (command?.name === 'status') return showStatus(ctx, values.json === true);
+  if (command?.name === 'notify') return notifyCommand(ctx);
   if (command?.name === 'ui') return uiCommand(ctx, values as UiValues);
   if (command && command.name !== 'show' && args.length < required(command)) {
     console.error(painter(useColor()).fail(`Missing arguments for ${command.name}.`));

@@ -148,6 +148,8 @@ export const configSchema = z.strictObject({
   }).optional(),
   /** Slow checks run on main after a release, apart from the gate. */
   afterRelease: z.array(z.strictObject({ name: key, run: command })).default([]),
+  /** Told when an agent runs out of usage and when it can work again. The ntfy address is in the environment instead. */
+  notify: z.strictObject({ run: command.optional() }).prefault({}),
   /** Paragraphs that open every agent prompt. Left out, the runner uses its own generic ones. */
   prompt: z.strictObject({ rules: z.array(text).optional() }).prefault({}),
 }).superRefine((config, ctx) => {

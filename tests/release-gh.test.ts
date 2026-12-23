@@ -2,6 +2,7 @@
 import { chmodSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { uiState } from '../src/ui/state.ts';
 import type { Summary } from '../src/unattended/summary.ts';
 import { tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
 
@@ -49,6 +50,7 @@ describe.concurrent('pull requests with release after merge', { timeout: 120_000
     expect(run.status, run.out).toBe(0);
     expect(gh.bodies()[id]).toContain(`## Log\n\n- Built: the sample of ${id}.\n- Checked: the gate.`);
     expect(onMain(r, id).status).toBe('ready');
+    expect(uiState(r.context()).tickets[0]!.needs).toMatchObject({ kind: 'merge', link: { url: 'https://github.com/o/r/pull/1', label: 'Open the pull request' } });
 
     r.git('merge', '--no-ff', '-m', 'merged on the host', `stub/${id}`);
     const released = await r.cli(['release'], gh.env);

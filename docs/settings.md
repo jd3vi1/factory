@@ -29,6 +29,7 @@
 | `agents.limits.wait` | `false` | When out of usage, wait for the reset and carry on, instead of stopping with the time and commands. `factory run --wait` does the same. A limit stop does not use up a retry, is recorded as `Usage limit` and exits 2. In a list, a `--worktree` batch or an unattended run, that agent's other tickets are skipped and the rest go on |
 | `budget` | none | `{ perRun, perTicket, unit, assume }`. `unit` is `usd` (default) or `credits`; costs in different units are never added together. See [unattended.md](unattended.md) |
 | `afterRelease` | `[]` | Steps `{ name, run }`: slow checks on main after a release, never part of the gate. A new failure files a bug ticket |
+| `notify.run` | none | A command run when an agent runs out of usage and when it can work again, while `factory ui` is up. See [notices](ui.md#notices) |
 | `release.requireCriteria` | `true` | Refuse to release with an unchecked criterion |
 | `protected` | the runner's config, CI workflows, test, lint and typecheck settings, `package.json` scripts | Globs (or `<glob>#<key-glob>` for keys of a JSON file) a run may not change and release by itself; `[]` turns it off |
 | `release.when` | `in-run` | `after-merge`: a run bumps, logs and tags nothing; `factory release` does, once the work is in main (below) |

@@ -10,6 +10,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import type { Context } from '../context.ts';
 import { fill } from '../init/templates.ts';
+import { watchLimits } from '../notify/limits.ts';
+import { notifies } from '../notify/send.ts';
 import { perform, Refused } from './actions.ts';
 import { Agents } from './agents.ts';
 import { Files } from './files.ts';
@@ -187,6 +189,7 @@ export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, re
   }
   site.port = (server.address() as AddressInfo).port;
   const { port: bound, jobs } = site;
+  const unwatch = notifies(ctx) ? watchLimits(ctx, site.agents) : () => {};
   return {
     // After the #, so a browser keeps the key to itself: it is in no request line and no Referer.
     url: `${allowHost ? `https://${allowHost}` : `http://127.0.0.1:${bound}`}/${key ? `#key=${key}` : ''}`,
@@ -194,6 +197,7 @@ export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, re
     key,
     jobs,
     close: () => new Promise((resolve) => {
+      unwatch();
       server.close(() => resolve());
       server.closeAllConnections();
     }),

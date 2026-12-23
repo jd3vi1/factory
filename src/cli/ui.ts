@@ -1,5 +1,6 @@
 /** `ui`: serve the board until Ctrl-C. */
 import type { Context } from '../context.ts';
+import { notifies } from '../notify/send.ts';
 import { keyFile } from '../ui/key.ts';
 import { startUi } from '../ui/server.ts';
 import { openFiles } from './open.ts';
@@ -19,6 +20,7 @@ export async function uiCommand(ctx: Context, { port, open, 'read-only': readOnl
   });
   ctx.log(`Board at ${ui.url} \n${readOnly ? 'Read-only.' : 'The address holds a key that lets the page change tickets and start runs, so keep it to yourself.'}${allowHost ? '' : ' This computer only.'} Ctrl-C stops it.`);
   if (allowHost) ctx.log(`Point your HTTPS proxy for ${allowHost} at http://127.0.0.1:${ui.port}. ${readOnly ? 'The address holds a key that is needed to look. ' : ''}The key stays the same after a restart; for a new one, delete ${keyFile(ctx, readOnly)} and start again.`);
+  if (notifies(ctx)) ctx.log(`Notices are on: you hear when an agent runs out of usage and when it can work again. Try it with ${ctx.commands.tickets} notify`);
   if (open && openFiles([ui.url]).length) ctx.log(`Couldn't open a browser. Open ${ui.url} yourself.`);
   await stopped;
   await ui.close();

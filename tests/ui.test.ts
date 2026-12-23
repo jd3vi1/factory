@@ -3,6 +3,7 @@ import { chmodSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'n
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { rememberPull } from '../src/release/pulls.ts';
 import { writeStatus } from '../src/runner-status/status.ts';
 import { uiCommand } from '../src/cli/ui.ts';
 import { Agents, stateOf } from '../src/ui/agents.ts';
@@ -56,6 +57,7 @@ describe('ui state', () => {
     expect(state.tickets[0]).toMatchObject({ id: 'T-001', column: 'ready', live: null, agent: 'stub echo', attempts: 2, lastOutcome: 'Check passed' });
     expect(state.tickets[1]).toMatchObject({ dependsOn: ['T-001'], waitingOn: ['T-001'] });
     expect(state.tickets[2]!.needs).toEqual({ kind: 'answer', question: 'Which one?', commands: ['factory answer T-003 "<text>"'] });
+    expect(state).toMatchObject({ project: 'work', factory: expect.stringMatching(/^\d+\.\d+\.\d+/) as string });
     expect(state.totals.cost).toBe('2.0 credits + $1.00');
     expect(state.unattended).toBeNull();
     expect(JSON.stringify(state)).not.toContain(repo.dir);
@@ -287,6 +289,26 @@ describe('ui actions', () => {
     expect(cardOf('T-001')).toMatchObject({ live: null, needs: { kind: 'merge', commands: ['git merge --no-ff stub/T-001'] }, can: ['move'] });
     expect((await post(ui, { action: 'dismiss', job: 1 })).status).toBe(200);
     expect(ui.jobs.list(ctx)).toEqual([]);
+  });
+
+  it('lead to the pull request of a finished branch, or to where it can be found', () => {
+    repo = tempRepo({ config: { git: { mode: 'pr' }, release: { when: 'after-merge' } } });
+    repo.ticket(1);
+    repo.git('checkout', '--quiet', '-b', 'stub/T-001');
+    repo.ticket(1, { status: 'done', criteria: [{ checked: true, text: 'Works' }] });
+    repo.git('push', '--quiet', 'origin', 'stub/T-001');
+    repo.git('checkout', '--quiet', 'main');
+    const link = () => cardOf('T-001').needs!.link;
+    expect(link()).toBeNull(); // A folder has no web page.
+    repo.git('remote', 'set-url', 'origin', 'https://user:secret@github.com/example/shop.git');
+    expect(link()).toEqual({ url: 'https://github.com/example/shop/compare/main...stub/T-001?expand=1', label: 'Find the pull request' });
+    const ctx = repo.context();
+    rememberPull(ctx, 'stub/T-001', 'https://github.com/example/shop/pull/7');
+    expect(link()).toEqual({ url: 'https://github.com/example/shop/pull/7', label: 'Open the pull request' });
+    rememberPull(ctx, 'stub/T-001', 'javascript:alert(1)');
+    expect(link()!.label).toBe('Find the pull request');
+    rememberPull(ctx, 'stub/T-001', undefined);
+    expect(link()!.label).toBe('Find the pull request');
   });
 
   it('keep a ticket open, and what depends on it waiting, when an answered one finished on its branch', () => {

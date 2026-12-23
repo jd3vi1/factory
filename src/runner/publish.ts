@@ -9,6 +9,7 @@ import { withReleaseLock } from '../lock/runner.ts';
 import { logEntryFor, logSettings } from '../release/log.ts';
 import { publish, type Command } from '../release/modes.ts';
 import { noteMain } from '../release/moves.ts';
+import { rememberPull } from '../release/pulls.ts';
 import { releasesInRun } from '../release/when.ts';
 import { painter, useColor } from '../style.ts';
 import type { Ticket } from '../tickets/schema.ts';
@@ -151,6 +152,7 @@ async function release(ctx: Context, run: TicketRun, inWorktree: boolean): Promi
     ...notice && { notice },
   });
   if (result.merged) noteMain(ctx);
+  if (result.mode === 'pr') rememberPull(ctx, run.branch, result.url);
   ctx.log(painter(useColor()).ok(result.message));
   if (gone.length) ctx.log(painter(useColor()).fail(`${ticket.id}: ${removedTestsNote(gone)}`));
   if (hits.length) ctx.log(painter(useColor()).fail(`${ticket.id}: ${protectedNote(hits)}${ctx.config.git.mode === 'merge' ? ` A person must look and merge it (git switch ${mainBranch} && git merge --no-ff ${run.branch}).` : ''}`));

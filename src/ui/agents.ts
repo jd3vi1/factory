@@ -21,7 +21,7 @@ const KEEP_MS = 5 * 60_000;
 const KEEP_FRESH_MS = 15_000;
 
 /** The windows every model of the agent shares: one model's own limit leaves the others free. */
-const SHARED = ['5h', 'weekly', 'limit'];
+export const SHARED = ['5h', 'weekly', 'limit'];
 
 export function stateOf({ warnAt, stopAt }: { warnAt: number; stopAt: number }, windows: AgentView['windows']): AgentState {
   const shared = windows.filter(({ name }) => SHARED.includes(name));

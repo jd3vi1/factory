@@ -83,6 +83,7 @@ In `pr` and `local` mode, release after merging instead (`release.when: "after-m
 | `factory release` | Release finished tickets that have reached main |
 | `factory status` | What each run is doing |
 | `factory ui [--open]` | The [board in the browser](docs/ui.md): answer, review, edit and run tickets, also from a [phone](docs/ui.md#from-your-phone) |
+| `factory notify` | Test the [notices](docs/ui.md#notices) for usage limits, by ntfy or your own command |
 | `factory init` | Set up a repository |
 | `factory upgrade` | Refresh the managed guide blocks |
 | `factory doctor` | Check the setup |
