@@ -15,10 +15,11 @@ import type { LiveQuestion, RunRequest } from '../src/providers/types.ts';
 /** A pretend `opencode serve`: the prompt's first word says what its session does. */
 const FAKE = `#!/usr/bin/env node
 const { createServer } = require('node:http');
-const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
+const { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } = require('node:fs');
 const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
 const state = existsSync('state.json') ? JSON.parse(readFileSync('state.json', 'utf8')) : { sessions: {}, n: 0 };
-const save = () => writeFileSync('state.json', JSON.stringify(state));
+// Renamed into place, so that a test never reads half of it.
+const save = () => { writeFileSync('state.json.tmp', JSON.stringify(state)); renameSync('state.json.tmp', 'state.json'); };
 appendFileSync('starts.log', JSON.stringify({ pid: process.pid, env: process.env }) + '\\n');
 const auth = 'Basic ' + Buffer.from('opencode:' + process.env.OPENCODE_PASSWORD).toString('base64');
 const listeners = new Set();
