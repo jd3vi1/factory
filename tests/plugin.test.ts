@@ -152,8 +152,8 @@ describe('README', () => {
   it('lists exactly the CLI commands', () => {
     const names = [...read('README.md').matchAll(/^\| `factory ([a-z]+)/gm)].map((match) => match[1]);
     expect(names).toEqual([
-      'list', 'next', 'show', 'new', 'draft', 'import', 'accept', 'note', 'move', 'recommend', 'usage', 'review', 'answer', 'approve', 'changes',
-      'handoff', 'run', 'summary', 'verify', 'verify', 'ports', 'gate', 'merge', 'release', 'status', 'ui', 'live', 'notify', 'init', 'upgrade', 'doctor',
+      'list', 'next', 'show', 'new', 'draft', 'import', 'accept', 'note', 'move', 'recommend', 'run', 'status', 'handoff', 'summary', 'usage',
+      'review', 'answer', 'approve', 'changes', 'merge', 'release', 'gate', 'verify', 'verify', 'ports', 'ui', 'live', 'notify', 'init', 'upgrade', 'doctor',
     ]);
   });
 });
