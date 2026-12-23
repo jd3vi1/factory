@@ -165,7 +165,7 @@ describe('ui actions', () => {
     for (const over of [{ origin: 'http://evil.test' }, { origin: undefined }, { 'x-factory-key': 'wrong' }, { 'x-factory-key': undefined }]) expect((await post(ui, note, over)).status).toBe(403);
     expect((await post(ui, note, { 'content-type': 'text/plain' })).status).toBe(415);
     expect((await post(ui, '{')).status).toBe(400);
-    expect((await post(ui, { ...note, text: 'x'.repeat(300_000) })).status).toBe(413);
+    expect((await post(ui, { ...note, text: 'x'.repeat(8_000_000) })).status).toBe(413);
     // The key is in no answer: reading the board must not be enough to change it.
     for (const path of ['/', '/api/state']) expect((await get(ui, path)).body).not.toContain(ui.key!);
     const closed = await serve({ port: 0, readOnly: true });

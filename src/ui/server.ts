@@ -51,11 +51,12 @@ function page(response: ServerResponse): void {
 async function readBody(request: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
+  // Read to the end even when it is too long: stopping early closes the connection, and the answer is lost with it.
   for await (const chunk of request as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > BODY_LIMIT) throw new Refused('That is too long.', 413);
-    chunks.push(chunk);
+    if (size <= BODY_LIMIT) chunks.push(chunk);
   }
+  if (size > BODY_LIMIT) throw new Refused('That is too long.', 413);
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {
