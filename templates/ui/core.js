@@ -301,7 +301,7 @@ function about() {
   $('offline').textContent = app.online ? '' : 'No connection. ' + (app.savedAt ? 'This is from ' + clock(app.savedAt) + '. ' : '') + 'Trying again by itself.';
   if (!today) return;
   $('project').textContent = today.project;
-  $('version').textContent = 'factory ' + today.factory;
+  $('number').textContent = today.factory;
   document.title = (current.module?.title ? current.module.title + ', ' : '') + today.project;
   firstVersion ||= today.factory;
   const news = today.installed ? 'factory ' + today.installed + ' is installed, but this board still runs ' + today.factory + '. '

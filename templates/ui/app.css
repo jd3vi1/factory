@@ -86,7 +86,9 @@ img, video { max-width: 100%; } iframe { border: 0; }
 .choice button { flex: 1; border-color: transparent; background: none; padding: 9px 8px; } .choice button[aria-pressed=true] { background: var(--panel); border-color: var(--line); }
 
 #top { background: var(--panel); border-bottom: 1px solid var(--line); padding: calc(10px + env(safe-area-inset-top)) 16px 10px; }
-#brand { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; } #project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #version { flex: none; }
+#brand { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; } #project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #version { flex: none; white-space: nowrap; }
+/* Pixel art, sharp only at whole multiples of its 73 by 20 grid. Its last row is a shadow below the letters. */
+#version svg { width: 73px; height: 20px; margin-right: 4px; vertical-align: -1px; }
 #new, #nav .wide { display: none; }
 main { max-width: 1240px; padding: 20px 16px calc(96px + env(safe-area-inset-bottom)); }
 #nav { position: fixed; inset: auto 0 0; z-index: 3; display: flex; background: var(--panel); border-top: 1px solid var(--line); padding: 0 4px env(safe-area-inset-bottom); }
@@ -107,7 +109,7 @@ dialog form { display: flex; flex-direction: column; gap: 20px; }
   body { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 100vh; }
   h1 { font-size: 30px; }
   #top { position: sticky; top: 0; height: 100vh; overflow-y: auto; border: 0; border-right: 1px solid var(--line); padding: 24px 16px; display: flex; flex-direction: column; gap: 16px; }
-  #brand { flex-direction: column; gap: 0; padding: 0 12px; } #project { font-size: 18px; white-space: normal; }
+  #brand { flex-direction: column; gap: 6px; padding: 0 12px; } #project { font-size: 18px; white-space: normal; }
   #new { display: inline-flex; }
   #nav { position: static; flex-direction: column; gap: 4px; border: 0; padding: 0; } #nav .wide { display: flex; } #nav .to-new, #nav .icon { display: none; }
   #nav a { flex: none; min-height: 44px; flex-direction: row; justify-content: space-between; padding: 8px 12px; border-radius: 8px; font-size: 16px; color: var(--text); }
