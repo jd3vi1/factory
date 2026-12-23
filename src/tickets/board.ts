@@ -33,7 +33,7 @@ export function renderBoard(ctx: Context, tickets: Ticket[]): string {
     lines.push(`|---|---|---|---|---|${finished ? '---|' : ''}`);
     for (const t of list) {
       const link = relative(dirname(boardPath), join(dir, t.file)).split(sep).join('/');
-      lines.push(`| [${t.id}](${link}) | ${t.title}${t.draft ? ' (draft)' : ''} | ${t.type} | ${t.priority} | ${t.epic} |${finished ? ` ${t.version ?? ''} |` : ''}`);
+      lines.push(`| [${t.id}](${link}) | ${t.title.replace(/\|/g, '\\|')}${t.draft ? ' (draft)' : ''} | ${t.type} | ${t.priority} | ${t.epic} |${finished ? ` ${t.version ?? ''} |` : ''}`);
     }
     lines.push('');
   }

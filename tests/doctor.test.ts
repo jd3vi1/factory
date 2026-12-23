@@ -180,7 +180,8 @@ describe('doctor', () => {
     git(root, 'remote', 'add', 'origin', 'https://example.com/demo.git');
     failing(check('git-mode'), /not on GitHub/);
     git(root, 'remote', 'set-url', 'origin', 'https://github.com/example/demo.git');
-    failing(check('git-mode'), /gh CLI/);
+    // Without the system folders: some machines have gh there.
+    failing(doctor(root, { ...deps, env: envWith('claude') }).find((c) => c.id === 'git-mode')!, /gh CLI/);
     const withGh = { ...deps, env: { PATH: `${envWith('gh', 'claude').PATH}:/usr/bin:/bin` } };
     expect(doctor(root, withGh).find((c) => c.id === 'git-mode')!.ok).toBe(true);
   });

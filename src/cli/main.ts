@@ -18,9 +18,11 @@ import { printCompletion, showHelp } from './output.ts';
 import { runSetup, SETUP_COMMANDS } from './setup.ts';
 import { showSummary, verifyMainCommand } from './unattended.ts';
 import { showStatus } from './status.ts';
+import { uiCommand, type UiValues } from './ui.ts';
 import { runCommand, type RunValues } from './run.ts';
 import { factoryCli } from './specs.ts';
 import { draftCommand, type DraftValues } from './draft.ts';
+import { importCommand, type ImportValues } from './import.ts';
 import { runTicketCommand, type TicketValues } from './tickets.ts';
 
 /** Help and completion work outside a project too, with the default settings. */
@@ -93,6 +95,7 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
     return verifyMain(ctx).some(({ ok }) => !ok) ? 1 : 0;
   }
   if (command?.name === 'status') return showStatus(ctx, values.json === true);
+  if (command?.name === 'ui') return uiCommand(ctx, values as UiValues);
   if (command && command.name !== 'show' && args.length < required(command)) {
     console.error(painter(useColor()).fail(`Missing arguments for ${command.name}.`));
     showHelp(ctx, cli, command.name);
@@ -102,6 +105,10 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
   if (command?.name === 'summary') return showSummary(ctx, values.json === true);
   if (command?.name === 'draft') {
     await draftCommand(ctx, args, values as DraftValues);
+    return 0;
+  }
+  if (command?.name === 'import') {
+    importCommand(ctx, args, values as ImportValues);
     return 0;
   }
   runTicketCommand(ctx, command?.name ?? 'list', args, values as TicketValues);

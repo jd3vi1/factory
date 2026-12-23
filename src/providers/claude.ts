@@ -171,8 +171,8 @@ export const claude: Provider = {
   id: 'claude',
   name: 'Claude Code',
   models: {
-    opus: { id: 'claude-opus-5-5' },
-    sonnet: { id: 'claude-sonnet-5-5' },
+    opus: { id: 'claude-opus-5-6' },
+    sonnet: { id: 'claude-sonnet-5-6' },
     haiku: { id: 'claude-haiku-5-5' },
     fable: { id: 'claude-fable-5-2' },
   },

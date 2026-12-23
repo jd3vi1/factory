@@ -23,8 +23,8 @@ describe('choosing an agent', () => {
   };
 
   it('runs the recommendation unless another agent, model or effort is given', () => {
-    expect(pick(recommended, {})).toEqual(['claude', 'claude-opus-5-5', 'high', 'ticket recommendation']);
-    expect(pick(recommended, { effort: 'max' })).toEqual(['claude', 'claude-opus-5-5', 'max', 'ticket recommendation, overridden']);
+    expect(pick(recommended, {})).toEqual(['claude', 'claude-opus-5-6', 'high', 'ticket recommendation']);
+    expect(pick(recommended, { effort: 'max' })).toEqual(['claude', 'claude-opus-5-6', 'max', 'ticket recommendation, overridden']);
     expect(pick(recommended, { provider: 'codex' })).toEqual(['codex', 'gpt-6.2-sol', 'medium', 'chosen agent']);
     expect(pick(recommended, {}, 'codex')).toEqual(['codex', 'gpt-6.2-sol', 'medium', 'chosen agent']);
     expect(pick(undefined, {})).toEqual(['codex', 'gpt-6.2-sol', 'medium', 'default agent']);

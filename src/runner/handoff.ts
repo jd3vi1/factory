@@ -6,7 +6,7 @@
  */
 import type { Context } from '../context.ts';
 import { mainRef, readTicketBranches, type TicketBranch } from '../git/branches.ts';
-import { getProvider, resolveEffort, type Providers } from '../providers/index.ts';
+import { getProvider, modelProblem, resolveEffort, type Providers } from '../providers/index.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { builderRuns } from '../usage/usage.ts';
 import { addNote } from '../tickets/store.ts';
@@ -18,6 +18,8 @@ export function parseHandoff(providers: Providers, spec: string): Handoff {
   const [provider, model, effort, extra] = spec.split('/');
   if (!provider || extra !== undefined) throw new Error('--handoff takes <agent>[/<model>[/<effort>]], e.g. claude or claude/opus/high.');
   const resolved = getProvider(providers, provider);
+  const problem = model ? modelProblem(providers, resolved, model) : undefined;
+  if (problem) throw new Error(`${problem}.`);
   if (effort) resolveEffort(resolved, effort);
   return { provider, ...(model && { model }), ...(effort && { effort }) };
 }

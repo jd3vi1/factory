@@ -11,9 +11,24 @@ export type { Provider } from './types.ts';
 
 export type Providers = Record<string, Provider>;
 
+/** `agents.models`: provider id, then alias, then model id. */
+export type ModelOverrides = Partial<Record<string, Record<string, string>>>;
+
+/** A copy with the configured aliases: the adapters are shared by every context. */
+function withModels(provider: Provider, overrides: Record<string, string> | undefined): Provider {
+  if (!overrides) return provider;
+  const added = Object.entries(overrides).map(([alias, id]): [string, ModelSpec] => {
+    // Rates belong to a model id, not to its alias: another model's price would be wrong.
+    const rates = Object.values(provider.models).find((model) => model.id === id)?.rates;
+    return [alias, { id, ...(rates && { rates }) }];
+  });
+  return { ...provider, models: { ...provider.models, ...Object.fromEntries(added) } };
+}
+
 /** The adapters a run can use. The test stub joins them only when FACTORY_STUB names its script. */
-export function createProviders(env: NodeJS.ProcessEnv = process.env): Providers {
-  return { codex, claude, agy, ...(env.FACTORY_STUB ? { stub: stubProvider(env.FACTORY_STUB, env) } : {}) };
+export function createProviders(env: NodeJS.ProcessEnv = process.env, models: ModelOverrides = {}): Providers {
+  const real = Object.fromEntries([codex, claude, agy].map((provider) => [provider.id, withModels(provider, models[provider.id])]));
+  return { ...real, ...(env.FACTORY_STUB ? { stub: stubProvider(env.FACTORY_STUB, env) } : {}) };
 }
 
 export function getProvider(providers: Providers, id: string): Provider {
@@ -28,6 +43,21 @@ export function resolveModel(providers: Providers, provider: Provider, name = pr
   const owner = Object.values(providers).find((other) => other !== provider && name in other.models && !(name in provider.models));
   if (owner) throw new Error(`"${name}" is a ${owner.id} model, not a ${provider.id} one. Use --provider ${owner.id}, or one of: ${Object.keys(provider.models).join(', ')}.`);
   return provider.models[name] ?? Object.values(provider.models).find(({ id }) => id === name) ?? { id: name };
+}
+
+const knows = (provider: Provider, name: string) =>
+  Object.hasOwn(provider.models, name) || Object.values(provider.models).some(({ id }) => id === name);
+
+/**
+ * Why `name` cannot be written down as this agent's model, or nothing. A hyphen marks a full model id, so a new
+ * release needs no new factory while a mistyped alias is still caught.
+ */
+export function modelProblem(providers: Providers, provider: Provider, name: string): string | undefined {
+  if (knows(provider, name)) return undefined;
+  const owner = Object.values(providers).find((other) => other !== provider && knows(other, name));
+  if (!owner && name.includes('-')) return undefined;
+  const wrong = owner ? `is a ${owner.id} model, not a ${provider.id} one` : `is not a ${provider.id} model`;
+  return `"${name}" ${wrong}; ${provider.id} models are ${Object.keys(provider.models).join(', ')}, or a full model id`;
 }
 
 export function resolveEffort(provider: Provider, effort = provider.defaultEffort): string {

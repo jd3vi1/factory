@@ -2,6 +2,7 @@
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { Context } from '../context.ts';
 import { painter } from '../style.ts';
+import { withBranchRecords, writeRecord } from './records.ts';
 import type { Ticket } from './schema.ts';
 import { today, updateTicket } from './store.ts';
 
@@ -18,9 +19,10 @@ export function addReview(ctx: Context, ticket: Ticket, path: string, what: stri
 
 /** Tick the owner-approval criteria, clear the review list and leave a note. Returns how many were ticked. */
 export function approveTicket(ctx: Context, ticket: Ticket): number {
-  const pending = approvalCriteria(ticket);
+  // A run records its progress on its branch, so the approval has to land there too.
+  const pending = approvalCriteria(withBranchRecords(ctx, [ticket])[0]!);
   if (!pending.length) throw new Error(`${ticket.id} has no owner-approval criterion waiting. See it with ${ctx.commands.tickets} show ${ticket.id}.`);
-  updateTicket(ctx, ticket.file, (current) => ({
+  writeRecord(ctx, ticket, (current) => ({
     criteria: current.criteria.map((c) => (!c.checked && APPROVAL.test(c.text) ? { ...c, checked: true } : c)),
     review: undefined,
     changes: undefined,
@@ -32,7 +34,7 @@ export function approveTicket(ctx: Context, ticket: Ticket): number {
 /** Record what the owner wants changed. The next run hands it to the agent instead of asking for approval again. */
 export function requestChanges(ctx: Context, ticket: Ticket, changes: string): void {
   if (!changes.trim()) throw new Error(`Say what should change: ${ctx.commands.tickets} changes <id> "<what to change>"`);
-  updateTicket(ctx, ticket.file, (current) => ({
+  writeRecord(ctx, ticket, (current) => ({
     changes: changes.trim(),
     notes: [...(current.notes ?? []), { date: today(), text: `Owner asked for changes: ${changes.trim()}` }],
   }));

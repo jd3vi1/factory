@@ -1,10 +1,13 @@
 /**
  * Paths a run may change but not release by itself: the runner's settings, CI, and the settings of tests,
  * linters and type checks. What counts is the net difference against main, renames and deletions included.
+ * A `<glob>#<key-glob>` entry guards only those top-level keys of a JSON file, for files that mix such settings
+ * with dependencies.
  * The globs and a ticket's `allows` are read from main, so an agent's own edits to them change nothing.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { Context } from '../context.ts';
 import { CONFIG_FILE } from '../config/defaults.ts';
 import { parseConfig } from '../config/load.ts';
@@ -77,25 +80,79 @@ export function onlyVersion(ctx: Context, path: string, base: string, after: str
 
 const lines = (text: string) => text.split('\0').filter(Boolean);
 
+/** A `protected` or `allows` entry: a whole file, or with `key` some of its top-level JSON keys. */
+type Entry = { path: RegExp; key?: RegExp };
+
+function parseEntry(entry: string): Entry {
+  const at = entry.indexOf('#');
+  return at < 0 ? { path: globToRegExp(entry) } : { path: globToRegExp(entry.slice(0, at)), key: globToRegExp(entry.slice(at + 1)) };
+}
+
+/** A JSON file's top-level keys; a missing file, or one that holds no object, has none. Undefined when it is not JSON. */
+function topLevel(text: string | undefined): Record<string, unknown> | undefined {
+  if (text === undefined) return {};
+  try {
+    const value: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  } catch {
+    return undefined;
+  }
+}
+
+/** The top-level keys that were added, removed or given another value; undefined when either side cannot be judged. */
+function changedKeys(before: string | undefined, after: string | undefined): string[] | undefined {
+  const a = topLevel(before);
+  const b = topLevel(after);
+  if (!a || !b) return undefined;
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .filter((key) => !Object.hasOwn(a, key) || !Object.hasOwn(b, key) || !isDeepStrictEqual(a[key], b[key]));
+}
+
+/** The file in the checkout, as Git would store it: a link is its target, not what it points to. */
+function inCheckout(ctx: Context, path: string): string | undefined {
+  const full = join(ctx.root, path);
+  try {
+    return lstatSync(full).isSymbolicLink() ? readlinkSync(full) : readFileSync(full, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The protected paths that differ between `base` and `head` (a ref; the checkout, uncommitted and untracked
- * files included, when left out), less what the ticket allows.
+ * files included, when left out), less what the ticket allows. A guarded key is named as `path#key`.
  */
 export function protectedHits(ctx: Context, { base, file, head }: { base: string; file: string; head?: string }): string[] {
-  const globs = protectedGlobs(ctx, base).map(globToRegExp);
-  if (!globs.length) return [];
-  const allowed = (mainTicket(ctx, base, file)?.allows ?? []).map(globToRegExp);
+  const guarded = protectedGlobs(ctx, base).map(parseEntry);
+  if (!guarded.length) return [];
+  const allowed = (mainTicket(ctx, base, file)?.allows ?? []).map(parseEntry);
   const changed = head
     ? lines(ctx.gitRaw('diff', '--name-only', '--no-renames', '-z', `${base}...${head}`))
     : [...lines(ctx.gitRaw('diff', '--name-only', '--no-renames', '-z', base)), ...lines(ctx.gitRaw('ls-files', '--others', '--exclude-standard', '-z'))];
   const log = logSettings(ctx.config);
   const own = new Set([log?.path, log?.archivePath]);
   const { source } = ctx.config.version;
-  return [...new Set(changed)].filter((path) => {
-    if (own.has(path) || isTicketEdit(ctx, path) || !globs.some((glob) => glob.test(path)) || allowed.some((glob) => glob.test(path))) return false;
-    if (path !== source) return true;
-    const after = head ? showAt(ctx, head, path) : existsSync(join(ctx.root, path)) ? readFileSync(join(ctx.root, path), 'utf8') : undefined;
-    return !onlyVersion(ctx, path, base, after);
+  // Keys are compared with where the branch left main: what main changed since is not the run's doing.
+  const from = head && changed.length ? ctx.git('merge-base', base, head) : base;
+  const after = (path: string) => (head ? showAt(ctx, head, path) : inCheckout(ctx, path));
+  return [...new Set(changed)].flatMap((path) => {
+    if (own.has(path) || isTicketEdit(ctx, path)) return [];
+    const guards = guarded.filter((entry) => entry.path.test(path));
+    const allows = allowed.filter((entry) => entry.path.test(path));
+    if (!guards.length || allows.some((entry) => !entry.key)) return [];
+    const whole = guards.some((entry) => !entry.key);
+    if (whole) {
+      if (path === source && onlyVersion(ctx, path, base, after(path))) return [];
+      if (!allows.length) return [path];
+    }
+    const keys = changedKeys(showAt(ctx, from, path), after(path));
+    if (!keys) return [path];
+    // The version in the version source is the runner's to bump.
+    const judged = keys.filter((key) => !(path === source && key === 'version'));
+    const refused = judged.filter((key) => (whole || guards.some((entry) => entry.key!.test(key))) && !allows.some((entry) => entry.key!.test(key)));
+    if (!whole) return refused.map((key) => `${path}#${key}`);
+    // A whole file changed in no key (layout only) is still changed.
+    return refused.length || !judged.length ? [path] : [];
   }).sort();
 }
 

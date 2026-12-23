@@ -1,0 +1,97 @@
+/**
+ * Runs started from the page: each is a `factory run --parallel` process of its own, so the checkout is never
+ * switched, and it goes on when the page or its server stops. Only what this server started can be stopped here.
+ */
+import { spawn, type ChildProcess } from 'node:child_process';
+import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
+import type { Context } from '../context.ts';
+import { ensureIgnored } from '../runner/ignore.ts';
+import { CLI_PATH } from '../runner/reload.ts';
+
+type Job = { id: number; ids: string[]; command: string; startedAt: string; log: string; child: ChildProcess; stopping: boolean; exitCode?: number | null; error?: string };
+export type JobView = { id: number; ids: string[]; command: string; startedAt: string; state: 'running' | 'stopping' | 'finished' | 'needs you' | 'budget reached' | 'stopped' | 'failed'; last: string | null };
+export type RunRequest = { ids: string[]; parallel: number; budget?: number };
+
+const KEEP_FINISHED = 20;
+
+export const withoutRoot = (ctx: Context, text: string) => text.replaceAll(`${ctx.root}/`, '').replaceAll(ctx.root, '.');
+
+function state({ exitCode, stopping, error }: Job): JobView['state'] {
+  if (error) return 'failed';
+  if (exitCode === undefined) return stopping ? 'stopping' : 'running';
+  if (stopping) return 'stopped';
+  return exitCode === 0 ? 'finished' : exitCode === 2 ? 'needs you' : exitCode === 3 ? 'budget reached' : 'failed';
+}
+
+export class Jobs {
+  private jobs: Job[] = [];
+  private next = 1;
+
+  start(ctx: Context, { ids, parallel, budget }: RunRequest): JobView {
+    const args = ['run', ...ids, '--parallel', String(parallel), ...budget === undefined ? [] : ['--budget', String(budget)]];
+    const runs = join(ctx.root, ctx.config.paths.runs);
+    ensureIgnored(ctx, runs);
+    mkdirSync(join(runs, 'ui'), { recursive: true });
+    const id = this.next++;
+    const startedAt = new Date().toISOString();
+    const log = join(runs, 'ui', `${startedAt.replace(/[:.]/g, '-')}-${id}.log`);
+    const fd = openSync(log, 'w');
+    // Its output goes to a file, not a pipe that would break when this server ends.
+    const env: NodeJS.ProcessEnv = { ...ctx.env, NO_COLOR: '1' };
+    delete env.FORCE_COLOR; // It would win over NO_COLOR.
+    const child = spawn(process.execPath, [...process.execArgv, CLI_PATH, ...args], {
+      cwd: ctx.root, env, stdio: ['ignore', fd, fd], detached: true,
+    });
+    closeSync(fd);
+    child.unref();
+    const job: Job = { id, ids, command: [ctx.commands.run, ...args.slice(1)].join(' '), startedAt, log, child, stopping: false };
+    child.once('error', (error) => { job.error = error.message; job.exitCode = 1; });
+    child.once('exit', (code) => { job.exitCode = code; });
+    this.jobs.push(job);
+    const finished = this.jobs.filter(({ exitCode }) => exitCode !== undefined);
+    if (finished.length > KEEP_FINISHED) this.dismiss(finished[0]!.id);
+    return this.view(ctx, job);
+  }
+
+  /** The runner stops its agents and keeps their work, as it does on Ctrl-C. */
+  stop(id: number): boolean {
+    const job = this.jobs.find((one) => one.id === id && one.exitCode === undefined);
+    if (!job) return false;
+    // A second interrupt would kill the agents outright.
+    if (!job.stopping) job.child.kill('SIGINT');
+    job.stopping = true;
+    return true;
+  }
+
+  dismiss(id: number): boolean {
+    const job = this.jobs.find((one) => one.id === id && one.exitCode !== undefined);
+    this.jobs = this.jobs.filter((one) => one !== job);
+    return job !== undefined;
+  }
+
+  output(ctx: Context, id: number): string | undefined {
+    const job = this.jobs.find((one) => one.id === id);
+    if (!job) return undefined;
+    return withoutRoot(ctx, stripVTControlCharacters(readFileSync(job.log, 'utf8'))).slice(-100_000) + (job.error ?? '');
+  }
+
+  list(ctx: Context): JobView[] {
+    return this.jobs.map((job) => this.view(ctx, job));
+  }
+
+  running(): number {
+    return this.jobs.filter(({ exitCode }) => exitCode === undefined).length;
+  }
+
+  private view(ctx: Context, job: Job): JobView {
+    const { id, ids, command, startedAt } = job;
+    const now = state(job);
+    // While it works, each run's phase says more than its last line.
+    const quiet = now === 'running' || now === 'stopping' || now === 'finished';
+    // Not the runner's closing pointer to a summary that is not on the page.
+    const last = quiet ? null : this.output(ctx, id)!.trim().split('\n').findLast((line) => line.trim() && !line.includes('summary above')) ?? null;
+    return { id, ids, command, startedAt, state: now, last };
+  }
+}

@@ -21,6 +21,7 @@ import { releaseGaps } from './gaps.ts';
 import { gateSummary, gateTicket } from './gate.ts';
 import { currentVersion } from './prepare.ts';
 import { protectedHits, protectedNote, restoreAllows } from './protected.ts';
+import { removedTests, removedTestsNote } from './removed-tests.ts';
 import { addNote } from '../tickets/store.ts';
 import { reviewWork } from './review.ts';
 import { setPhase } from './status.ts';
@@ -36,6 +37,12 @@ export function commitTicket(ctx: Context, run: TicketRun): void {
   const hits = protectedHits(ctx, { base: run.base.sha, file: run.ticket.file });
   if (hits.length) addNote(ctx, run.ticket, protectedNote(hits));
   ctx.git('add', '-A');
+  // Read from the index, where a file moved by hand shows as a rename.
+  const gone = removedTests(ctx, { base: run.base.sha });
+  if (gone.length) {
+    addNote(ctx, run.ticket, removedTestsNote(gone));
+    ctx.git('add', '-A');
+  }
   if (!releasesInRun(ctx.config)) keepBaseBoard(ctx, run.base.sha);
   ctx.git('commit', '--quiet', '-m', subject(ctx, run));
 }
@@ -127,6 +134,8 @@ async function release(ctx: Context, run: TicketRun, inWorktree: boolean): Promi
   const ticket = reload(ctx, run.ticket)!;
   const version = currentVersion(ctx);
   const hits = protectedHits(ctx, { base: run.base.sha, file: ticket.file, head: run.branch });
+  const gone = removedTests(ctx, { base: run.base.sha, head: run.branch });
+  const notice = [hits.length ? protectedNote(hits) : '', gone.length ? removedTestsNote(gone) : ''].filter(Boolean).join('\n\n');
   let { mode } = ctx.config.git;
   const gh = ghCommand(ctx);
   // Merging by itself is what protection stops: offer a pull request if one can be opened, else leave the branch.
@@ -139,10 +148,11 @@ async function release(ctx: Context, run: TicketRun, inWorktree: boolean): Promi
     checkout: inWorktree ? 'stay' : 'switch',
     gateSummary: gateLine(ctx),
     logText: logEntry(ctx, version, ticket.id),
-    ...hits.length && { notice: protectedNote(hits) },
+    ...notice && { notice },
   });
   if (result.merged) noteMain(ctx);
   ctx.log(painter(useColor()).ok(result.message));
+  if (gone.length) ctx.log(painter(useColor()).fail(`${ticket.id}: ${removedTestsNote(gone)}`));
   if (hits.length) ctx.log(painter(useColor()).fail(`${ticket.id}: ${protectedNote(hits)}${ctx.config.git.mode === 'merge' ? ` A person must look and merge it (git switch ${mainBranch} && git merge --no-ff ${run.branch}).` : ''}`));
   // The finished branch waits for a person, so the next ticket starts from main.
   if (mode !== 'merge' && !inWorktree && git('branch', '--show-current') !== mainBranch) git('switch', '--quiet', mainBranch);

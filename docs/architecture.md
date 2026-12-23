@@ -8,6 +8,7 @@
 | `src/context.ts` | `Context`: `{ root, config, git, gitRaw, commands, log, providers, env }`, made once by the CLI and passed down |
 | `src/git/` | branches and main sync, parking and rebasing, the batch worktree, `withSnapshotWorktree` for read-only agents |
 | `src/runner-status/` | `status.json` and the `factory status` view |
+| `src/ui/` | `factory ui`: `server.ts` (local; changes need the printed key), `state.ts` (what the page shows, read only), `actions.ts` (what it may change, through the commands' own code), `jobs.ts` (runs it started); the page is `templates/ui.html` |
 | `src/tickets/` | store, schema, queue selection, board, views |
 | `src/runner/` | the stages `checkout`, `select`, `branch`, `prepare`, `build` (with `attempt`, `gate` and `gaps`), `publish`, and `run.ts` which only calls them; `batch`, `handoff`, `reload` |
 | `src/gate/` | steps and `reporters/` |
@@ -17,10 +18,12 @@
 | `src/runner/review.ts`, `approval.ts` | The review station, and `diffPrint`: the hash of the ticket's own diff that an approval covers |
 | `src/runner/planning.ts`, `src/tickets/plan.ts` | The planning run, and what a plan means for a ticket (`needsPlan`, `acceptPlan`) |
 | `src/runner/human.ts`, `src/tickets/human.ts`, `records.ts` | `needs-human`: asking, setting the branch aside, answering, and reading tickets as their branches have them |
-| `src/runner/protected.ts` | Paths a run may not release by itself, read from main; `allows` |
+| `src/runner/protected.ts` | Paths and JSON keys a run may not release by itself, read from main; `allows` |
+| `src/runner/removed-tests.ts` | Names the test files a run deleted, without holding the release |
 | `src/providers/` | one adapter per agent CLI, plus `stub` for tests |
 | `src/init/`, `src/doctor/` | detection, scaffolding, managed blocks; invariants |
 | `src/draft/` | `factory draft`: the prompt and the answer's shape; the agent works in a throwaway copy of the checkout |
+| `src/import/` | `factory import github`: the `gh` read, and the pure mapping from an issue to a draft |
 | `src/budget/`, `src/unattended/`, `src/verify-main/` | cost estimates and the session ledger; the unattended run and its summary; `afterRelease` checks |
 | `src/usage/`, `src/verify/`, `src/cli/` | usage maths and views; focused checks and port probe; command specs, help, completion |
 | `tests/helpers/` | `tempRepo()` (Git repo plus bare remote) and the stub provider |
@@ -74,8 +77,9 @@ export function nextPatch(version: string): string;
 | `quickCheck` | `[]` | Cheap commands run right after the agent, before the gate |
 | `ports` | absent | `reserved`, `probe` (any names), `perRun { base, size }` |
 | `designs` | absent | `{ folder, command }`: skip tickets whose design export is missing |
+| `agents.models` | absent | Model aliases by agent, added to the built-in ones or replacing them |
 | `agents.idleMinutes` | `10` | Stop an agent that has produced no output for this long |
 | `release.requireCriteria` | `true` | Refuse to release with an unchecked criterion |
 | `release.when` | `"in-run"` | Or `after-merge` |
-| `protected` | config file | Globs a run may not change and release by itself |
+| `protected` | config file | Globs (and `#` key globs) a run may not change and release by itself |
 | `review`, `plan` | off | Optional stations |

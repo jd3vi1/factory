@@ -1,0 +1,197 @@
+/**
+ * What the page can change. Each action does what the command of the same name does, through the same code, and is
+ * refused unless the board offers it for that ticket now (`allowed`), so a stale page cannot do what a fresh one would not.
+ */
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import { createContext, type Context } from '../context.ts';
+import { mainRef } from '../git/branches.ts';
+import { unavailable } from '../runner/preflight.ts';
+import { acceptTicket } from '../tickets/accept.ts';
+import { writeBoard } from '../tickets/board.ts';
+import { answerTicket } from '../tickets/human.ts';
+import { isClosed, waitsOn } from '../tickets/queue.ts';
+import { writeRecord } from '../tickets/records.ts';
+import { approveTicket, requestChanges, waitingOnOwner } from '../tickets/review.ts';
+import { vocabulary, type Ticket } from '../tickets/schema.ts';
+import { createTicket, moveTicket, readTicket, recommend, today, updateTicket } from '../tickets/store.ts';
+import { ticketWorktrees } from '../unattended/records.ts';
+import type { Jobs } from './jobs.ts';
+
+export type Allowed = 'answer' | 'accept' | 'approve' | 'changes' | 'note' | 'move' | 'recommend' | 'edit' | 'run';
+
+/** A refusal the page shows as it is. */
+export class Refused extends Error {
+  readonly status: number;
+  constructor(message: string, status = 409) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export type Standing = { live: boolean; pending: boolean };
+
+/** What a person may do with a ticket as it stands. `ticket` is its newest record, `tickets` the board. */
+export function allowed(ctx: Context, ticket: Ticket, tickets: Ticket[], { live, pending }: Standing): Allowed[] {
+  // A run is writing the ticket: a change now would be lost or conflict with it.
+  if (live) return [];
+  if (isClosed(ctx, ticket)) return ['move'];
+  const { needsHuman } = vocabulary(ctx.config).status;
+  if (pending) return ['move'];
+  const can: Allowed[] = ['note', 'move'];
+  const waiting = ticket.status === needsHuman;
+  const owner = !waiting && !ticket.draft && waitingOnOwner(ticket);
+  if (waiting && !ticket.answer) can.push('answer');
+  if (ticket.draft || (waiting && ticket.plan && !ticket.plan.approved)) can.push('accept');
+  if (owner) can.push('approve', 'changes');
+  // Once there is work on a branch, a run holds the ticket to the criteria and agent it started with.
+  if (!hasBranch(ctx, ticket.id)) can.push('edit', 'recommend');
+  if (!waiting && !owner && !ticket.draft && !waitsOn(ctx, ticket, tickets).length) can.push('run');
+  return can;
+}
+
+function hasBranch(ctx: Context, id: string): boolean {
+  const heads = ctx.git('for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n');
+  return Object.keys(ctx.providers).some((provider) => heads.includes(`${provider}/${id}`));
+}
+
+/** Changes when the ticket file does, so an edit begun on an older copy is refused rather than overwriting it. */
+export const fingerprint = (ticket: Ticket) => createHash('sha256').update(JSON.stringify(ticket)).digest('hex').slice(0, 16);
+
+const id = z.string().min(1).max(100);
+const line = z.string().trim().min(1).max(300).regex(/^[^\r\n]*$/, 'must be one line');
+const prose = z.string().trim().min(1).max(20_000);
+const fields = {
+  title: line, type: line, priority: line, epic: line,
+  what: z.string().trim().max(20_000),
+  criteria: z.array(z.string().trim().min(1).max(1000)).max(50),
+};
+const actionSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('answer'), id, text: prose }),
+  z.strictObject({ action: z.literal('accept'), id }),
+  z.strictObject({ action: z.literal('approve'), id }),
+  z.strictObject({ action: z.literal('changes'), id, text: prose }),
+  z.strictObject({ action: z.literal('note'), id, text: prose }),
+  z.strictObject({ action: z.literal('move'), id, status: line }),
+  z.strictObject({ action: z.literal('recommend'), id, agent: line, model: line, effort: line.optional(), why: line }),
+  z.strictObject({ action: z.literal('create'), ...fields, ready: z.boolean() }),
+  z.strictObject({ action: z.literal('edit'), id, version: line, ...fields }),
+  z.strictObject({ action: z.literal('run'), ids: z.array(id).max(50), parallel: z.number().int().min(1).max(32), budget: z.number().positive().optional() }),
+  z.strictObject({ action: z.literal('stop'), job: z.number().int() }),
+  z.strictObject({ action: z.literal('dismiss'), job: z.number().int() }),
+]);
+export type Action = z.infer<typeof actionSchema>;
+
+/** The ticket's worktree when it has one, where a stopped run left its newest record; else this checkout. */
+function home(ctx: Context, ticketId: string): Context {
+  const dir = ticketWorktrees(ctx).get(ticketId)?.dir;
+  return dir && dir !== ctx.root ? createContext(dir, ctx.config, ctx.env) : ctx;
+}
+
+function checkWords(ctx: Context, { type, priority }: { type: string; priority: string }): void {
+  const { types, priorities } = vocabulary(ctx.config);
+  if (!types.includes(type)) throw new Refused(`Type must be one of ${types.join(', ')}.`, 400);
+  if (!priorities.includes(priority)) throw new Refused(`Priority must be one of ${priorities.join(', ')}.`, 400);
+}
+
+function move(ctx: Context, ticket: Ticket, current: Ticket, status: string, pending: boolean): string {
+  const { status: words, statuses, statusNames } = vocabulary(ctx.config);
+  if (!statuses.includes(status) || status === words.needsHuman) throw new Refused(`A ticket cannot be moved to "${status}".`, 400);
+  // A person who moves a waiting ticket on has dealt with its question.
+  const settled = current.status === words.needsHuman ? { question: undefined, answer: undefined } : {};
+  if (ticket.status === words.needsHuman) updateTicket(ctx, ticket.file, () => ({ status, ...settled }));
+  else moveTicket(ctx, ticket, status);
+  // A stopped run's record hides main's while the ticket is open. A finished one keeps saying so on its branch.
+  if (!pending && !isClosed(ctx, { ...ticket, status })) writeRecord(ctx, ticket, () => ({ status, ...settled }));
+  return `${ticket.id} moved to ${statusNames[status]}.`;
+}
+
+export type Board = { tickets: Ticket[]; standing: (ticketId: string) => Standing };
+
+function start(ctx: Context, jobs: Jobs, { ids, parallel, budget }: { ids: string[]; parallel: number; budget?: number }): string {
+  const problems = unavailable(ctx);
+  if (problems.length) throw new Refused(problems.join('\n'));
+  try {
+    ctx.git('rev-parse', '--verify', '--quiet', mainRef(ctx));
+  } catch {
+    throw new Refused(`There is no ${ctx.config.git.main} branch. Commit on it first.`);
+  }
+  if (!ids.length && jobs.list(ctx).some((job) => !job.ids.length && (job.state === 'running' || job.state === 'stopping'))) throw new Refused('The queue is already running.');
+  jobs.start(ctx, { ids, parallel, budget });
+  return ids.length ? `Started ${ids.join(', ')}.` : 'Started the queue.';
+}
+
+/** Does it, and returns what to tell the person. `board` is read just before, so the check is of the present. */
+export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown): { message: string; id?: string } {
+  const parsed = actionSchema.safeParse(body);
+  if (!parsed.success) {
+    const { path, message } = parsed.error.issues[0]!;
+    throw new Refused(`${path.join(' ') || 'Request'}: ${message}`, 400);
+  }
+  const act = parsed.data;
+  if (act.action === 'stop') {
+    if (!jobs.stop(act.job)) throw new Refused('That run has already ended.');
+    return { message: 'Stopping. The work so far is kept.' };
+  }
+  if (act.action === 'dismiss') {
+    if (!jobs.dismiss(act.job)) throw new Refused('That run is still going.');
+    return { message: 'Dismissed.' };
+  }
+  const check = (ticketId: string, action: Allowed): Ticket => {
+    const current = board.tickets.find((ticket) => ticket.id === ticketId);
+    if (!current) throw new Refused(`There is no ticket ${ticketId}.`, 404);
+    const standing = board.standing(ticketId);
+    if (!allowed(ctx, current, board.tickets, standing).includes(action)) {
+      throw new Refused(standing.live ? `${ticketId} is being run. Wait for the run to end, or stop it.` : `${ticketId} has changed, and this no longer applies to it.`);
+    }
+    return current;
+  };
+  if (act.action === 'run') {
+    const ids = [...new Set(act.ids)];
+    for (const one of ids) check(one, 'run');
+    return { message: start(ctx, jobs, { ...act, ids }) };
+  }
+  if (act.action === 'create') {
+    checkWords(ctx, act);
+    const { ready, backlog } = vocabulary(ctx.config).status;
+    const agent = ctx.providers[ctx.config.agents.default]!;
+    const ticket = createTicket(ctx, act.type, act.priority, act.epic, act.title, {
+      what: act.what, criteria: act.criteria.map((text) => ({ checked: false, text })), status: act.ready ? ready : backlog,
+      recommended: { agent: agent.id, model: agent.defaultModel, effort: agent.defaultEffort, why: 'The default agent.' },
+    });
+    writeBoard(ctx);
+    return { message: `Created ${ticket.id}.`, id: ticket.id };
+  }
+  const current = check(act.id, act.action);
+  const place = home(ctx, act.id);
+  const own = readTicket(ctx, act.id);
+  let message: string;
+  switch (act.action) {
+    case 'answer': answerTicket(ctx, own, act.text); message = `Answered ${act.id}. It is ready to run.`; break;
+    case 'accept': acceptTicket(ctx, own); message = `Accepted ${act.id}. It is ready to run.`; break;
+    case 'approve': approveTicket(place, readTicket(place, act.id)); message = `Approved ${act.id}. Run it to finish and release.`; break;
+    case 'changes': requestChanges(place, readTicket(place, act.id), act.text); message = `Recorded the changes for ${act.id}. The next run makes them.`; break;
+    case 'note':
+      writeRecord(place, readTicket(place, act.id), (data) => ({ notes: [...(data.notes ?? []), { date: today(), text: act.text.replace(/\s+/g, ' ') }] }));
+      message = `Noted on ${act.id}.`;
+      break;
+    case 'move': message = move(ctx, own, current, act.status, board.standing(act.id).pending); break;
+    case 'recommend': {
+      const { agent, model, effort, why } = act;
+      recommend(ctx, own, { agent, model, ...effort && { effort }, why });
+      message = `${act.id} will run with ${agent} ${model}.`;
+      break;
+    }
+    case 'edit': {
+      if (fingerprint(own) !== act.version) throw new Refused(`${act.id} changed while you were editing it. Copy your text, reopen the ticket and try again.`);
+      checkWords(ctx, act);
+      const { title, type, priority, epic, what, criteria } = act;
+      // A criterion keeps its tick only while its words stay the same.
+      const ticked = new Set(own.criteria.filter(({ checked }) => checked).map(({ text }) => text));
+      updateTicket(ctx, own.file, () => ({ title, type, priority, epic, what, criteria: criteria.map((text) => ({ checked: ticked.has(text), text })) }));
+      message = `Saved ${act.id}.`;
+    }
+  }
+  writeBoard(ctx);
+  return { message };
+}

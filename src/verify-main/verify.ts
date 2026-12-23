@@ -36,7 +36,8 @@ function releaseName(ctx: Context): string {
 
 /** File the failure, unless an open ticket already says this check fails. */
 function fileBug(ctx: Context, name: string, command: string[], release: string, log: string): string {
-  const open = loadTickets(ctx).find((ticket) => !isClosed(ctx, ticket) && ticket.title.startsWith(titleStart(name)));
+  // An issue's title must not pass for a report already filed.
+  const open = loadTickets(ctx).find((ticket) => !isClosed(ctx, ticket) && !(ticket.draft && ticket.source) && ticket.title.startsWith(titleStart(name)));
   if (open) {
     ctx.log(`${open.id} is already open for ${name}; not filed again.`);
     return open.id;

@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board</title>
+<style nonce="{{nonce}}">
+:root { color-scheme: light dark; --bg: #f1f3f6; --panel: #fff; --sunk: #e1e5eb; --text: #0f1217; --dim: #434a55; --line: #b4bbc6; --accent: #0a4db0; --on-accent: #fff; --warn: #7a3f00; --bad: #9c0618; --good: #0f5a30; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0c0e11; --panel: #252a33; --sunk: #161920; --text: #f5f6f8; --dim: #c0c6d0; --line: #4d5563; --accent: #9cc0ff; --on-accent: #0b1a30; --warn: #ffc670; --bad: #ffa9ad; --good: #8ce0ae; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, sans-serif; overflow-wrap: anywhere; }
+main { padding: 0 20px 32px; }
+h1 { font-size: 19px; line-height: 1.3; margin: 0; }
+h2 { font-size: 18px; line-height: 1.3; margin: 0 0 10px; }
+h3 { font-size: 15px; margin: 0 0 6px; }
+p { margin: 0; }
+ul { margin: 0; padding-left: 18px; }
+main > section { margin-top: 28px; }
+header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.grow { flex: 1 1 180px; min-width: 0; }
+.dim { color: var(--dim); }
+.small { font-size: 13px; }
+.warn { color: var(--warn); }
+.bad { color: var(--bad); }
+.good { color: var(--good); }
+span.warn, span.bad, span.good { font-weight: 600; }
+.banner { border: 1px solid var(--line); background: var(--panel); padding: 8px 12px; border-radius: 6px; margin-top: 12px; white-space: pre-wrap; }
+.banner.bad { border-color: var(--bad); }
+button, input, select, textarea { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; max-width: 100%; }
+button { cursor: pointer; }
+button:hover { border-color: var(--dim); }
+button:disabled { opacity: 0.55; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.link { border: 0; background: none; padding: 0; color: var(--accent); text-align: left; }
+button.link:hover { text-decoration: underline; }
+textarea { width: 100%; min-height: 64px; resize: vertical; display: block; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+code { font: 13px/1.55 ui-monospace, monospace; background: var(--sunk); border-radius: 4px; padding: 2px 5px; }
+pre { font: 13px/1.55 ui-monospace, monospace; background: var(--sunk); border-radius: 6px; padding: 8px 10px; margin: 6px 0; overflow: auto; max-height: 420px; white-space: pre; overflow-wrap: normal; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; display: grid; gap: 8px; }
+.text { white-space: pre-wrap; }
+#board { display: flex; gap: 16px; align-items: flex-start; overflow-x: auto; padding-bottom: 8px; }
+.column { flex: 1 0 250px; min-width: 0; background: var(--sunk); border: 1px solid transparent; border-radius: 8px; padding: 12px; }
+.column h2 { font-size: 15px; margin: 0; }
+.column.over { border-color: var(--accent); }
+.collapsed { flex: 0 0 auto; }
+.card { position: relative; display: grid; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; margin-top: 10px; padding: 11px 13px; }
+.card:hover { border-color: var(--dim); }
+.card .title { border: 0; background: none; padding: 0; text-align: left; font-weight: 650; line-height: 1.4; }
+/* The whole card opens the ticket; its own buttons sit above that. */
+.card .title::after { content: ''; position: absolute; inset: 0; border-radius: 6px; }
+.card .title:focus-visible { outline: 0; }
+.card .title:focus-visible::after { outline: 2px solid var(--accent); }
+.card .bar button { position: relative; z-index: 1; padding: 2px 10px; }
+dialog { border: 0; background: var(--panel); color: var(--text); padding: 0; }
+dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+#panel { margin: 0 0 0 auto; height: 100%; max-height: 100%; width: min(680px, 100%); max-width: 100%; border-left: 1px solid var(--line); overflow-y: auto; }
+#panel .top { position: sticky; top: 0; background: var(--panel); border-bottom: 1px solid var(--line); padding: 14px 20px; display: grid; gap: 10px; }
+#panel .top > .bar:first-child { flex-wrap: nowrap; align-items: flex-start; }
+#panel .body { padding: 20px 20px 36px; display: grid; gap: 24px; }
+#panel .body li + li { margin-top: 4px; }
+#panel h2 { font-size: 20px; margin: 0; flex: 1; }
+#form, #output { width: min(560px, calc(100% - 24px)); max-height: calc(100% - 24px); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; overflow-y: auto; }
+#output { width: min(860px, calc(100% - 24px)); }
+#form form { display: grid; gap: 12px; }
+#form h2 { font-size: 18px; margin: 0; }
+label { display: grid; gap: 4px; font-weight: 600; }
+label { min-width: 0; }
+label > input, label > select { width: 100%; }
+label > * { font-weight: 400; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.end { justify-content: flex-end; }
+#toast button { background: none; border-color: currentColor; margin-left: 8px; padding: 2px 10px; }
+::placeholder { color: var(--dim); opacity: 1; }
+#toast { position: fixed; inset: auto auto 20px 50%; transform: translateX(-50%); margin: 0; max-width: calc(100% - 24px); border: 1px solid var(--line); border-radius: 8px; background: var(--text); color: var(--bg); padding: 9px 14px; }
+@media (max-width: 640px) { main { padding: 0 12px 24px; } header { padding: 10px 12px; } #board { flex-direction: column; align-items: stretch; } .column { flex: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="project">Board</h1>
+  <span id="spend" class="dim small"></span>
+  <span id="updated" class="dim small grow">Loading</span>
+  <input id="filter" type="search" placeholder="Filter tickets" aria-label="Filter tickets by id, title, epic or agent">
+  <button id="queue" type="button" hidden>Run queue</button>
+  <button id="create" type="button" class="primary" hidden>New ticket</button>
+</header>
+<main>
+  <div id="notice" class="banner bad" role="alert" hidden></div>
+  <div id="access" class="banner dim" hidden></div>
+  <p id="summary" class="dim banner" hidden></p>
+  <section id="needs" aria-label="Needs you" hidden></section>
+  <section id="runs" aria-label="Runs" hidden></section>
+  <p id="empty" class="banner" hidden></p>
+  <section id="board" aria-label="Board"></section>
+</main>
+<dialog id="panel" aria-labelledby="panel-title"></dialog>
+<dialog id="form" aria-labelledby="form-title"></dialog>
+<dialog id="output" aria-labelledby="output-title"></dialog>
+<div id="toast" role="status" popover="manual"></div>
+<script nonce="{{nonce}}">
+'use strict';
+const $ = (id) => document.getElementById(id);
+const drawn = {};
+const expanded = new Set();
+/** What was typed into parts that are redrawn, by the field's key. */
+const typed = {};
+let state, updatedAt, timer, opened, changes, toastTimer, busy = false;
+const diffs = new Map();
+
+// The key comes after the # of the printed address. Keep it for reloads of this tab, and out of the address bar.
+let key = null;
+const given = /^#key=([\w-]+)$/.exec(location.hash);
+try {
+  if (given) sessionStorage.setItem('factory-key', given[1]);
+  key = sessionStorage.getItem('factory-key');
+} catch { key = given && given[1]; }
+if (given) history.replaceState(null, '', location.pathname);
+
+/** Ticket text may come from strangers, so it only ever becomes text nodes. */
+function el(tag, props, ...children) {
+  const node = document.createElement(tag);
+  const { key: name, since, aria, ...rest } = props || {};
+  Object.assign(node, rest);
+  if (name) node.dataset.key = name;
+  if (aria) node.setAttribute('aria-label', aria);
+  if (since) { node.dataset.since = since; node.textContent = ago(since); }
+  node.append(...children.flat(3).filter((child) => child !== null && child !== undefined && child !== false && child !== '' && child !== 0));
+  return node;
+}
+const list = (items) => el('ul', null, items.map((item) => el('li', null, item)));
+const button = (label, onclick, props) => el('button', { type: 'button', onclick, ...props }, label);
+const bar = (...children) => el('div', { className: 'bar' }, ...children);
+const count = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
+const canAct = () => state && !state.readOnly && Boolean(key);
+const can = (t, action) => canAct() && t.can.includes(action);
+const ticket = (id) => state.tickets.find((t) => t.id === id);
+const words = (value) => el('p', { className: 'text' }, value);
+
+function ago(iso) {
+  const total = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)) || 0;
+  const minutes = Math.floor(total / 60);
+  return total < 60 ? total + 's' : minutes < 60 ? minutes + 'm ' + (total % 60) + 's' : Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm';
+}
+
+/** Redraw a part only when its data changed, and leave the reader where they were: focus, caret and scroll. */
+function draw(part, data, render) {
+  const next = JSON.stringify([data, canAct(), busy]);
+  if (drawn[part] === next) return;
+  drawn[part] = next;
+  const active = document.activeElement;
+  const name = active && active.dataset.key;
+  const caret = active && active.tagName === 'TEXTAREA' ? [active.selectionStart, active.selectionEnd] : null;
+  const scroll = $(part).scrollTop, across = $(part).scrollLeft;
+  render();
+  $(part).scrollTop = scroll;
+  $(part).scrollLeft = across;
+  if (!name || document.activeElement.dataset.key === name) return;
+  focusKey(name);
+  if (caret && document.activeElement.dataset.key === name) document.activeElement.setSelectionRange(...caret);
+}
+function focusKey(name) {
+  const target = [...document.querySelectorAll('[data-key]')].find((node) => node.dataset.key === name);
+  if (target) target.focus({ preventScroll: true });
+}
+
+function toast(message, ...extra) {
+  clearTimeout(toastTimer);
+  $('toast').replaceChildren(message, ...extra);
+  if ($('toast').matches(':popover-open')) $('toast').hidePopover();
+  $('toast').showPopover(); // Above any open dialog.
+  toastTimer = setTimeout(() => $('toast').hidePopover(), 5000);
+}
+
+/** Send one change. Returns the answer, or throws with what to tell the person. */
+async function send(body) {
+  let response, answer;
+  busy = true;
+  update();
+  try {
+    response = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Factory-Key': key || '' }, body: JSON.stringify(body) });
+    answer = await response.json();
+  } catch {
+    throw new Error('The server did not answer. Nothing may have changed.');
+  } finally {
+    busy = false;
+    update();
+  }
+  if (!response.ok) throw new Error(answer.error);
+  toast(answer.message);
+  await poll();
+  return answer;
+}
+/** For a plain button: a failure is shown in the toast. */
+const act = (body, then) => async () => {
+  try {
+    const answer = await send(body);
+    if (then) then(answer);
+  } catch (error) { toast(error.message); }
+};
+
+/**
+ * A dialog with fields, drawn once so that polling never touches what is being typed. `submit` gets the values and
+ * may throw; the dialog then stays open and says why.
+ */
+function ask({ title, note, fields = [], label, submit }) {
+  const inputs = {};
+  const error = el('p', { className: 'bad text', role: 'alert', hidden: true });
+  const make = (f) => {
+    const { name, options, type = 'text', value = '', hint, title: text, ...rest } = f;
+    const input = options ? el('select', null, options.map((o) => { const [id, shown] = Array.isArray(o) ? o : [o, o]; return el('option', { value: id }, shown); }))
+      : type === 'textarea' ? el('textarea', { rows: f.rows || 4 }) : el('input', { type });
+    Object.assign(input, { name, ...rest });
+    if (!options || value !== '') input.value = value;
+    inputs[name] = input;
+    return el('label', null, text, input, hint && el('span', { className: 'dim small' }, hint));
+  };
+  const go = el('button', { type: 'submit', className: 'primary' }, label);
+  const form = el('form', { onsubmit: async (event) => {
+    event.preventDefault();
+    go.disabled = true;
+    error.hidden = true;
+    try {
+      await submit(Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()])));
+      $('form').close();
+    } catch (problem) {
+      error.textContent = problem.message;
+      error.hidden = false;
+    }
+    go.disabled = false;
+  } },
+  el('h2', { id: 'form-title' }, title), note,
+  fields.map((f) => Array.isArray(f) ? el('div', { className: 'pair' }, f.map(make)) : make(f)),
+  error, el('div', { className: 'bar end' }, button('Cancel', () => $('form').close()), go));
+  $('form').replaceChildren(form);
+  $('form').showModal();
+  return inputs;
+}
+
+const lines = (text) => text.split('\n').map((line) => line.trim().replace(/^[-*]\s+(\[[ xX]\]\s+)?/, '')).filter(Boolean);
+function ticketFields(t) {
+  return [
+    { name: 'title', title: 'Title', value: t.title, required: true, maxLength: 300 },
+    { name: 'what', title: 'What to build', type: 'textarea', rows: 6, value: t.what, hint: 'The agent reads this cold. Name the behaviour, the inputs and the result.' },
+    { name: 'criteria', title: 'Done when', type: 'textarea', rows: 5, value: t.criteria.map((c) => c.text).join('\n'), hint: 'One check per line. A run is held to these.' },
+    [{ name: 'type', title: 'Type', options: state.types, value: t.type }, { name: 'priority', title: 'Priority', options: state.priorities, value: t.priority },
+      { name: 'epic', title: 'Epic', value: t.epic, required: true, maxLength: 300 }],
+  ];
+}
+function createForm() {
+  const last = state.tickets.at(-1);
+  ask({
+    title: 'New ticket', label: 'Create',
+    fields: [...ticketFields({ title: '', what: '', criteria: [], type: state.types[0], priority: state.priorities[1] || state.priorities[0], epic: last ? last.epic : 'General' }),
+      { name: 'ready', title: 'Add it to', options: [['yes', state.labels.ready], ['no', state.labels.backlog]], value: 'yes' }],
+    submit: async ({ ready, criteria, ...rest }) => { open((await send({ action: 'create', ...rest, criteria: lines(criteria), ready: ready === 'yes' })).id); },
+  });
+}
+function editForm(t) {
+  ask({
+    title: 'Edit ' + t.id, label: 'Save', fields: ticketFields(t),
+    submit: ({ criteria, ...rest }) => send({ action: 'edit', id: t.id, version: t.fingerprint, ...rest, criteria: lines(criteria) }),
+  });
+}
+function agentForm(t) {
+  const now = t.recommended || { agent: state.agents[0].id, model: '', effort: '', why: '' };
+  const of = (id) => state.agents.find((a) => a.id === id) || state.agents[0];
+  const fill = (select, options) => select.replaceChildren(...options.map((o) => el('option', { value: o }, o || 'default')));
+  const inputs = ask({
+    title: 'Agent for ' + t.id, label: 'Save',
+    fields: [[{ name: 'agent', title: 'Agent', options: state.agents.map((a) => a.id), value: now.agent },
+      { name: 'model', title: 'Model', options: [...new Set([...of(now.agent).models, now.model].filter(Boolean))], value: now.model },
+      { name: 'effort', title: 'Effort', options: ['', ...of(now.agent).efforts], value: now.effort || '' }],
+    { name: 'why', title: 'Why', value: now.why, required: true, maxLength: 300 }],
+    submit: ({ effort, ...rest }) => send({ action: 'recommend', id: t.id, ...rest, ...(effort && { effort }) }),
+  });
+  inputs.effort.options[0].textContent = 'default';
+  inputs.agent.onchange = () => { fill(inputs.model, of(inputs.agent.value).models); fill(inputs.effort, ['', ...of(inputs.agent.value).efforts]); };
+}
+const textForm = (t, action, title, label, hint) => ask({
+  title, label, fields: [{ name: 'text', title: hint, type: 'textarea', required: true }], submit: ({ text }) => send({ action, id: t.id, text }),
+});
+
+/** What a run ends in, said before it starts. */
+function ending() {
+  const { mode, main, push } = state.git;
+  if (mode === 'merge') return 'When the checks pass, the work is merged into ' + main + (push ? ' and pushed, with nobody asked first.' : ', with nobody asked first. Nothing is pushed.');
+  return mode === 'pr' ? 'When the checks pass, a pull request is opened for you to merge.' : 'When the checks pass, the work waits on its own branch for you to merge.';
+}
+function runForm(t) {
+  if (state.problem) return ask({ title: 'Runs are not set up yet', note: words(state.problem), label: 'Close', submit: () => {} });
+  const ready = state.tickets.filter((one) => one.can.includes('run'));
+  ask({
+    title: t ? 'Run ' + t.id : 'Run the queue', label: t ? 'Run' : 'Run the queue',
+    note: el('div', null,
+      t ? el('p', null, t.title + (t.agent ? ', with ' + t.agent : '') + '.')
+        : el('p', null, 'Works through what is in progress, then ready, then the backlog: ' + count(ready.length, 'ticket') + ' now. Drafts and tickets waiting for you are left alone.'),
+      el('p', { className: state.git.mode === 'merge' ? 'warn' : 'dim' }, ending()),
+      el('p', { className: 'dim' }, 'This uses your agent’s allowance. Your checkout stays as it is, except that ticket edits are committed first.')),
+    fields: [[...(t ? [] : [{ name: 'parallel', title: 'At the same time', type: 'number', min: 1, max: 8, value: 2, required: true }]),
+      { name: 'budget', title: 'Budget (' + state.budgetUnit + ')', type: 'number', min: 0.01, step: 'any', hint: 'Optional. A ticket the rest is not likely to cover is not started.' }]],
+    submit: ({ parallel, budget }) => send({ action: 'run', ids: t ? [t.id] : [], parallel: Number(parallel || 1), ...(budget && { budget: Number(budget) }) }),
+  });
+}
+function moveTo(t, status) {
+  const to = state.statuses.find((s) => s.id === status);
+  if (!to || t.status === status) return;
+  if (!to.closed) return act({ action: 'move', id: t.id, status })();
+  ask({
+    title: 'Move ' + t.id + ' to ' + to.label + '?', label: 'Move', note: el('p', null, (t.needs && t.needs.kind === 'merge' ? 'This closes the ticket without merging its finished branch, which is kept.' : 'This closes the ticket without running it.') + ' Tickets that depend on it stop waiting.'),
+    submit: () => send({ action: 'move', id: t.id, status }),
+  });
+}
+
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast('Copied.'); } catch { toast('Could not copy. Select the text instead.'); }
+}
+const command = (text) => bar(el('code', null, text), button('Copy', () => copy(text), { aria: 'Copy ' + text }));
+const link = (id, where) => ticket(id) ? button(id, () => open(id), { className: 'link', key: where + ':' + id }) : el('strong', null, id);
+const runButton = (t, where, props) => can(t, 'run') && button(t.attempts ? 'Continue' : 'Run', () => runForm(t), { key: where + '-run:' + t.id, aria: (t.attempts ? 'Continue ' : 'Run ') + t.id, ...props });
+
+function header() {
+  const { totals } = state;
+  document.title = state.project + ' board';
+  $('project').textContent = state.project;
+  $('spend').textContent = [totals.cost, totals.time && totals.time + ' agent time'].filter(Boolean).join(' · ');
+  $('summary').textContent = state.unattended || '';
+  $('summary').hidden = !state.unattended;
+  $('queue').hidden = $('create').hidden = !canAct();
+  $('access').hidden = canAct();
+  $('access').textContent = state.readOnly ? 'Read-only: this board was started with --read-only.' : 'Read-only: open the full address printed by ' + state.commands.ui + ' to answer, edit and run tickets.';
+}
+
+/** The box a person answers in, used in the list on top and in the panel. */
+function reply(t, where) {
+  const name = where + '-text:' + t.id;
+  const { kind, commands, question } = t.needs;
+  const answering = can(t, 'answer'), owner = can(t, 'approve');
+  const field = (answering || owner) && el('textarea', { key: name, rows: 2, value: typed[name] || '', aria: answering ? 'Answer for ' + t.id : 'Changes for ' + t.id,
+    placeholder: answering ? 'Your answer' : 'What to change, if anything', oninput: (event) => { typed[name] = event.target.value; } });
+  const submit = (action) => () => {
+    const text = (typed[name] || '').trim();
+    if (!text) { toast(action === 'answer' ? 'Write an answer first.' : 'Say what to change first.'); field.focus(); return; }
+    act({ action, id: t.id, text }, () => { delete typed[name]; drawn[where] = ''; update(); const now = ticket(t.id); if (now && can(now, 'run')) toast('Recorded. ', button('Run ' + t.id, () => runForm(now))); })();
+  };
+  return [
+    words(question),
+    t.plan && el('details', { open: where === 'panel' }, el('summary', null, 'The plan'), words(t.plan)),
+    kind === 'approve' && t.review.length > 0 && el('div', null, el('h3', null, 'Look at'), list(t.review.map((r) => [el('code', null, r.path), ' ' + r.what]))),
+    field,
+    answering && bar(can(t, 'accept') && button('Approve plan', act({ action: 'accept', id: t.id }), { className: 'primary', disabled: busy }),
+      button('Send answer', submit('answer'), { className: can(t, 'accept') ? '' : 'primary', disabled: busy, key: where + '-send:' + t.id })),
+    owner && bar(button('Approve', act({ action: 'approve', id: t.id }), { className: 'primary', disabled: busy }), button('Ask for changes', submit('changes'), { disabled: busy })),
+    kind === 'merge' && commands.map(command),
+    kind !== 'merge' && !field && commands.map(command),
+  ];
+}
+function needs() {
+  const waiting = state.tickets.filter((t) => t.needs);
+  const drafts = state.tickets.filter((t) => t.draft && !t.needs && !state.statuses.find((s) => s.id === t.status).closed);
+  $('needs').hidden = !waiting.length && !drafts.length;
+  $('needs').replaceChildren(el('h2', null, 'Needs you (' + (waiting.length + (drafts.length ? 1 : 0)) + ')'), ...waiting.map((t) => el('div', { className: 'row' },
+    bar(link(t.id, 'need'), el('strong', null, t.title)), reply(t, 'needs'))),
+  ...(drafts.length ? [el('div', { className: 'row' }, bar(el('strong', null, count(drafts.length, 'draft') + ' to read and accept'), drafts.slice(0, 12).map((t) => link(t.id, 'draft')), drafts.length > 12 && 'and ' + (drafts.length - 12) + ' more'))] : []));
+}
+
+const runTone = { running: 'good', stopping: 'warn', stopped: 'dim', finished: 'good', 'needs you': 'warn', 'budget reached': 'warn', failed: 'bad', dead: 'bad' };
+function runs() {
+  const jobOf = (run) => run.state === 'running' && state.jobs.find((job) => ['running', 'stopping'].includes(job.state) && (job.ids.includes(run.ticket)));
+  const joined = new Set(state.runs.map(jobOf).filter((job) => job && job.ids.length === 1).map((job) => job.id));
+  const controls = (job) => canAct() && [
+    button('Output', () => showOutput(job), { key: 'output:' + job.id }),
+    job.state === 'running' && button('Stop', act({ action: 'stop', job: job.id }), { disabled: busy }),
+    !['running', 'stopping'].includes(job.state) && button('Dismiss', act({ action: 'dismiss', job: job.id }), { disabled: busy }),
+  ];
+  const jobs = state.jobs.filter((job) => !joined.has(job.id));
+  $('runs').hidden = !state.runs.length && !jobs.length;
+  $('runs').replaceChildren(el('h2', null, 'Runs'), ...jobs.map((job) => el('div', { className: 'row' },
+    bar(job.ids.length ? job.ids.map((id) => link(id, 'job')) : el('strong', null, 'The queue'), el('span', { className: runTone[job.state] }, job.state),
+      el('span', { className: 'dim small' }, 'started ', el('span', { since: job.startedAt }), ' ago'), controls(job)),
+    job.last && el('p', { className: 'text small' }, job.last))),
+  ...state.runs.map((run) => {
+    const job = jobOf(run), t = ticket(run.ticket);
+    return el('div', { className: 'row' }, bar(link(run.ticket, 'run'), t && el('strong', null, t.title)),
+      bar(el('span', { className: run.state === 'dead' ? 'bad' : 'good' }, run.state === 'dead' ? 'Died during: ' + run.phase : job && job.state === 'stopping' ? 'stopping' : run.phase),
+        el('span', { className: 'dim small' }, run.provider + ' ' + run.model),
+        el('span', { className: 'dim small' }, 'for ', el('span', { since: run.startedAt })),
+        run.state !== 'dead' && el('span', { className: 'dim small' }, 'last output ', el('span', { since: run.lastOutputAt }), ' ago'),
+        job && joined.has(job.id) && controls(job), run.state === 'dead' && t && runButton(t, 'runs')));
+  }));
+}
+
+function card(t) {
+  const done = t.criteria.filter((c) => c.checked).length;
+  const node = el('div', { className: 'card', draggable: can(t, 'move') && !t.draft, ondragstart: (event) => event.dataTransfer.setData('text/plain', t.id) },
+    el('span', { className: 'dim small' }, [t.id, t.priority, t.type, t.version].filter(Boolean).join(' · ')),
+    button(t.title, () => open(t.id), { className: 'title', key: 'card:' + t.id }),
+    el('span', { className: 'dim small' }, [t.criteria.length > 0 && done + ' of ' + t.criteria.length + ' done', t.agent].filter(Boolean).join(' · ')),
+    t.draft && el('span', { className: 'small warn' }, 'Draft: read it, then accept it'),
+    t.waitingOn.length > 0 && el('span', { className: 'small warn' }, 'Waits on ' + t.waitingOn.join(', ')),
+    t.needs && t.needs.kind === 'merge' && el('span', { className: 'small good' }, 'Finished, waiting to be merged'),
+    t.live ? el('span', { className: 'small good' }, 'Running: ' + t.live) : t.lastOutcome && t.lastOutcome !== 'Check passed' && !t.version && el('span', { className: 'small bad' }, 'Last run: ' + t.lastOutcome.toLowerCase()),
+    can(t, 'run') && bar(runButton(t, 'card')));
+  return node;
+}
+function board() {
+  const query = $('filter').value.trim().toLowerCase();
+  const shown = state.tickets.filter((t) => !query || [t.id, t.title, t.epic, t.agent, t.type, t.priority].join(' ').toLowerCase().includes(query));
+  $('empty').hidden = state.tickets.length > 0;
+  $('empty').replaceChildren('No tickets yet. ', canAct() ? button('Create the first one', createForm) : el('code', null, state.commands.create));
+  $('board').hidden = !state.tickets.length;
+  $('board').replaceChildren(...state.statuses.filter((s) => !s.asks || shown.some((t) => t.column === s.id)).map((status) => {
+    const tickets = shown.filter((t) => t.column === status.id);
+    const title = status.label + ' (' + tickets.length + ')';
+    // Finished columns grow without end: a count until asked for, or until a filter looks into them.
+    const visible = !status.closed || expanded.has(status.id) || query;
+    const heading = status.closed ? button((visible ? 'Hide ' : 'Show ') + title, () => { if (!expanded.delete(status.id)) expanded.add(status.id); drawn.board = ''; update(); },
+      { key: 'column:' + status.id, ariaExpanded: String(Boolean(visible)) }) : title;
+    const column = el('div', { className: visible ? 'column' : 'column collapsed' }, el('h2', null, heading), visible && (tickets.length ? tickets.map(card) : el('p', { className: 'dim small' }, query ? 'No match.' : 'Nothing here.')));
+    if (canAct() && !status.asks) {
+      column.ondragover = (event) => { event.preventDefault(); column.classList.add('over'); };
+      column.ondragleave = (event) => { if (!column.contains(event.relatedTarget)) column.classList.remove('over'); };
+      column.ondrop = (event) => { event.preventDefault(); column.classList.remove('over'); const t = ticket(event.dataTransfer.getData('text/plain')); if (t && can(t, 'move')) moveTo(t, status.id); };
+    }
+    return column;
+  }));
+}
+
+function fileDiff(branch, f) {
+  const name = branch + '\n' + f.path;
+  const size = f.added === null ? 'binary' : '+' + f.added + ' -' + f.deleted;
+  const shown = diffs.get(name);
+  return el('div', null, button(f.path + '  ' + size, async () => {
+    if (diffs.delete(name)) return update();
+    diffs.set(name, 'Loading');
+    update();
+    try {
+      const response = await fetch('/api/diff?' + new URLSearchParams({ id: opened, branch, path: f.path }));
+      const answer = await response.json();
+      if (diffs.has(name)) diffs.set(name, response.ok ? answer.diff + (answer.cut ? '\n(cut: see the rest with git diff)' : '') : answer.error);
+    } catch { diffs.set(name, 'Could not read the diff.'); }
+    update();
+  }, { className: 'link', key: 'file:' + name, ariaExpanded: String(shown !== undefined) }), shown !== undefined && el('pre', { tabIndex: 0 }, shown));
+}
+function changedFiles() {
+  if (!changes) return el('p', { className: 'dim' }, 'Loading');
+  if (changes.error) return el('p', { className: 'bad' }, changes.error);
+  if (!changes.branches.length) return el('p', { className: 'dim' }, 'Nothing committed on a branch yet.');
+  return changes.branches.map((branch) => el('div', null, el('p', { className: 'dim small' }, branch.name), branch.files.map((f) => fileDiff(branch.name, f))));
+}
+function panel() {
+  const t = ticket(opened);
+  const close = button('Close', () => $('panel').close(), { key: 'panel-close' });
+  const part = (title, ...content) => content.flat().some(Boolean) && el('section', null, el('h3', null, title), ...content);
+  if (!t) return $('panel').replaceChildren(el('div', { className: 'top' }, bar(el('h2', { id: 'panel-title' }, opened + ' is no longer on the board.'), close)));
+  const rec = t.recommended;
+  const status = state.statuses.find((s) => s.id === t.status);
+  const targets = state.statuses.filter((s) => !s.asks || s.id === t.status);
+  const actions = [
+    can(t, 'accept') && !t.needs && button('Accept draft', act({ action: 'accept', id: t.id }), { className: 'primary', disabled: busy, key: 'panel-accept' }),
+    runButton(t, 'panel', { className: 'primary' }),
+    can(t, 'edit') && button('Edit', () => editForm(t), { key: 'panel-edit' }),
+    can(t, 'recommend') && button('Agent', () => agentForm(t), { key: 'panel-agent' }),
+    can(t, 'note') && button('Add note', () => textForm(t, 'note', 'Note on ' + t.id, 'Add', 'The next run reads recent notes'), { key: 'panel-note' }),
+    can(t, 'move') && el('select', { key: 'panel-move', aria: 'Move to', disabled: busy, onchange: (event) => { const to = event.target.value; event.target.value = t.status; moveTo(t, to); } },
+      targets.map((s) => el('option', { value: s.id, selected: s.id === t.status }, s.label))),
+  ].filter(Boolean);
+  $('panel').replaceChildren(
+    el('div', { className: 'top' }, bar(el('h2', { id: 'panel-title' }, t.title), close),
+      el('p', { className: 'dim small' }, [t.id, status.label, t.priority, t.type, t.epic, t.version, t.draft && 'draft'].filter(Boolean).join(' · ')),
+      t.live && el('p', { className: 'good' }, 'Running: ' + t.live + '. It can be changed again when the run ends.'), actions.length > 0 && bar(...actions)),
+    el('div', { className: 'body' },
+      t.draft && t.source && el('p', { className: 'warn' }, 'Imported from ' + t.source + '. Anyone can write an issue, and an agent with a shell will act on this text. Read all of it before accepting.'),
+      t.needs && part('Needs you', el('div', { className: 'row' }, reply(t, 'panel'))),
+      part('What', words(t.what || 'Nothing written.')),
+      part('Done when', t.criteria.length ? list(t.criteria.map((c) => [el('span', { className: c.checked ? 'good' : 'dim' }, c.checked ? 'Done: ' : 'Open: '), c.text])) : el('p', { className: 'warn' }, 'No criteria yet.'),
+        t.criteria.length > 0 && t.warnings.map((w) => el('p', { className: 'warn small' }, 'Has ' + w))),
+      t.dependsOn.length > 0 && part('Depends on', list(t.dependsOn.map((id) => [link(id, 'dependency'), t.waitingOn.includes(id) ? ' still open' : ' closed']))),
+      rec && part('Agent', words(rec.agent + ' ' + rec.model + (rec.effort ? ', ' + rec.effort + ' effort' : '') + '. ' + rec.why)),
+      part('Attempts', el('p', null, t.attempts ? [count(t.attempts, 'attempt') + ', last: ' + t.lastOutcome.toLowerCase(), t.spend.time, t.spend.cost, t.spend.tokens].filter(Boolean).join(' · ') : 'None yet.')),
+      part('Changed files', changedFiles()),
+      t.notes.length > 0 && part('Recent notes', list(t.notes.map((n) => n.date + ': ' + n.text))),
+      t.source && !t.draft && part('Source', words(t.source))));
+}
+async function loadChanges(id) {
+  let answer;
+  try { answer = await (await fetch('/api/changes?id=' + encodeURIComponent(id))).json(); } catch { answer = { error: 'Could not read the changed files.' }; }
+  if (opened !== id) return;
+  changes = answer;
+  update();
+}
+function open(id) {
+  if (!$('panel').open) $('panel').dataset.from = document.activeElement.dataset.key || 'card:' + id;
+  opened = id;
+  changes = undefined;
+  diffs.clear();
+  drawn.panel = '';
+  update();
+  if (!$('panel').open) $('panel').showModal();
+  $('panel').scrollTop = 0;
+  focusKey('panel-close');
+  loadChanges(id);
+}
+
+let shownJob;
+async function showOutput(job) {
+  shownJob = job.id;
+  const text = el('pre', { tabIndex: 0 }, 'Loading');
+  $('output').replaceChildren(bar(el('h2', { id: 'output-title', className: 'grow' }, job.ids.length ? 'Run of ' + job.ids.join(', ') : 'The queue'), button('Close', () => $('output').close())), el('p', { className: 'dim small' }, job.command), text);
+  $('output').showModal();
+  while ($('output').open && shownJob === job.id) {
+    try {
+      const answer = await (await fetch('/api/output?id=' + job.id)).json();
+      const next = answer.text || answer.error || 'Nothing printed yet.';
+      const atEnd = text.scrollHeight - text.scrollTop - text.clientHeight < 40;
+      if (text.textContent !== next) { text.textContent = next; if (atEnd) text.scrollTop = text.scrollHeight; }
+    } catch { /* The notice says the server is gone. */ }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+}
+
+function update() {
+  if (!state) return;
+  draw('project', [state.project, state.totals, state.unattended], header);
+  draw('needs', state.tickets.map((t) => [t.id, t.status, t.title, t.draft, t.needs, t.can, t.plan, t.review]), needs);
+  draw('runs', [state.runs, state.jobs, state.tickets.map((t) => [t.id, t.title, t.can])], runs);
+  draw('board', [state.statuses, state.tickets, $('filter').value], board);
+  if (opened) draw('panel', [ticket(opened), changes, [...diffs]], panel);
+}
+function notice(message) {
+  $('notice').hidden = !message;
+  if ($('notice').textContent !== message) $('notice').textContent = message;
+}
+async function poll() {
+  clearTimeout(timer);
+  if (document.hidden) return;
+  try {
+    const response = await fetch('/api/state', { signal: AbortSignal.timeout(10000) });
+    const data = await response.json();
+    if (response.ok) {
+      const before = state && opened && ticket(opened);
+      state = data;
+      updatedAt = new Date().toISOString();
+      notice('');
+      update();
+      const after = opened && ticket(opened);
+      // A run that moved on may have committed.
+      if (before && after && (before.live !== after.live || before.attempts !== after.attempts)) loadChanges(opened);
+    } else notice(data.error);
+  } catch {
+    notice('The server stopped answering. Start it again with ' + (state ? state.commands.ui : 'the ui command') + ', then open the new address it prints.');
+  }
+  clearTimeout(timer);
+  timer = setTimeout(poll, 3000);
+}
+
+setInterval(() => {
+  for (const node of document.querySelectorAll('[data-since]')) node.textContent = ago(node.dataset.since);
+  if (updatedAt) $('updated').textContent = 'updated ' + ago(updatedAt) + ' ago';
+}, 1000);
+$('filter').addEventListener('input', update);
+$('create').addEventListener('click', () => createForm());
+$('queue').addEventListener('click', () => runForm());
+// The card may have been redrawn while the panel was open, so find it again by key.
+$('panel').addEventListener('close', () => { opened = undefined; focusKey($('panel').dataset.from); });
+document.addEventListener('visibilitychange', poll);
+document.addEventListener('keydown', (event) => {
+  if (event.key !== '/' || event.metaKey || event.ctrlKey || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || document.querySelector('dialog[open]')) return;
+  event.preventDefault();
+  $('filter').focus();
+});
+poll();
+</script>
+</body>
+</html>
