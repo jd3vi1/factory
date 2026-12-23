@@ -75,7 +75,7 @@ export function selectTicket(
   }
   const designs = missingDesigns(ctx, selected);
   if (designs.length) {
-    throw new Error(`${selected.id} needs its design made first: ${designs.join(', ')} ${designs.length > 1 ? 'are' : 'is'} missing. No agent was run. Make the canvas with /design in an interactive session, export it (${ctx.config.designs!.command}), then rerun.`);
+    throw new Error(`${selected.id} needs its design made first: ${designs.join(', ')} ${designs.length > 1 ? 'are' : 'is'} missing. No agent was run. Have an agent draw it, for you to approve: ${ctx.commands.tickets} design ${selected.id}. Or export one there yourself (${ctx.config.designs!.command}), then rerun.`);
   }
   return selected;
 }

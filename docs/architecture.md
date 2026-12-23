@@ -12,7 +12,7 @@
 | `src/ui/` | `factory ui`: `server.ts` (local; changes need the printed key, and behind a proxy everything does), `state.ts` (all the page can show, read only), `views.ts` (that in pieces: Today, the rows of the list, one ticket), `actions.ts` (what it may change on a ticket, through the commands' own code), `commands.ts` (what it starts or sends beyond that), `setup.ts` and `settings.ts` (settings, doctor, restart), `usage.ts` (cost), `jobs.ts` (commands it started), `assets.ts` (the page's files, read at the start and packed), `agents.ts` (usage limits, kept for five minutes), `files.ts` (review files and designs: which may be served, and from where), `key.ts` (the key kept for a proxied board); the page is `templates/ui/`: `core.js` is what every screen shares, and each other script is a screen, loaded when it is opened |
 | `src/notify/` | `send.ts` (ntfy and `notify.run`), `limits.ts` (what changed in the agents' limits, watched by `factory ui`; what was told is kept in `factory-notified.json` in Git's folder), `events.ts` (the same for tickets: questions, reviews, failed checks and stopped runs, in `factory-notified-events.json`) |
 | `src/tickets/` | store, schema, queue selection, board, views |
-| `src/runner/` | the stages `checkout`, `select`, `branch`, `prepare`, `build` (with `attempt`, `gate` and `gaps`), `publish`, and `run.ts` which only calls them; `batch`, `handoff`, `reload` |
+| `src/runner/` | the stages `checkout`, `select`, `branch`, `prepare`, `build` (with `attempt`, `gate`, `design` and `gaps`), `publish`, and `run.ts` which only calls them; `batch`, `handoff`, `reload` |
 | `src/gate/` | steps, `progress.ts` (how far they are) and `reporters/` |
 | `src/release/` | `versionSources.ts`, `log.ts`, `modes.ts` (merge, pr, local), `after-merge.ts` (`factory release`), `merge-finished.ts` (`factory merge`), `pulls.ts` (where a finished branch is reviewed, kept in `factory-pulls.json` in Git's folder) |
 | `src/lock/` | lock files under the Git common directory; `parallel.ts` in `src/runner/` runs tickets side by side |
@@ -100,7 +100,7 @@ export function nextPatch(version: string): string;
 | `git.push` | `true` | In merge mode, push when the remote exists |
 | `quickCheck` | `[]` | Cheap commands run right after the agent, before the gate |
 | `ports` | absent | `reserved`, `probe` (any names), `perRun { base, size }` |
-| `designs` | absent | `{ folder, command }`: skip tickets whose design export is missing |
+| `designs` | absent | `{ folder, command, check, agent }`: skip tickets whose design is missing, and have it drawn ([designs.md](designs.md)) |
 | `agents.models` | absent | Model aliases by agent, added to the built-in ones or replacing them |
 | `agents.idleMinutes` | `10` | Stop an agent that has produced no output for this long |
 | `release.requireCriteria` | `true` | Refuse to release with an unchecked criterion |

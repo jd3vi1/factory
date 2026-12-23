@@ -172,6 +172,7 @@ export const reads: Record<string, Read> = {
     afterRelease: ctx.config.afterRelease.map(({ name }) => name),
     releases: ctx.config.release.when === 'after-merge',
     notifies: notifies(ctx),
+    designs: ctx.config.designs !== undefined,
     issues: findExecutable('gh', ctx.root, ctx.env) !== undefined,
   }),
 };

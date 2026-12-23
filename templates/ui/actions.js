@@ -39,6 +39,8 @@ function groups(today, has) {
     ['Tickets', [
       go('Have an agent write a ticket', 'Say what you want in a line or two. You accept the draft first.', 'new?tab=describe', t + ' draft'),
       go('Write a ticket yourself', 'Opens a form with every field.', 'new?tab=write', t + ' new'),
+      run('Design what is missing', 'Makes a design ticket for every open ticket whose design is not there. Build those to have them drawn.', t + ' design --missing', 'Make the design tickets',
+        () => ({ action: 'design' }), !has.designs && 'Add "designs" to the settings file.'),
       go('Import issues from GitHub', 'Copies open issues into drafts.', 'new?tab=import', t + ' import github', !has.issues && 'Needs the gh CLI. Install it, then run gh auth login.'),
       go('Answer, approve or send back', 'Opens what waits for you.', 'today', t + ' answer'),
       go('Move, note or change the agent', 'Open a ticket from the list.', 'tickets', t + ' move'),

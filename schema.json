@@ -519,6 +519,29 @@
         },
         "command": {
           "$ref": "#/$defs/__schema3"
+        },
+        "check": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/__schema4"
+              },
+              "run": {
+                "$ref": "#/$defs/__schema13"
+              }
+            },
+            "required": [
+              "name",
+              "run"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "agent": {
+          "$ref": "#/$defs/__schema3"
         }
       },
       "required": [

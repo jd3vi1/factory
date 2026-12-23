@@ -88,6 +88,8 @@ const GROUPS: { title: string; fields: Field[] }[] = [
   { title: 'Designs', fields: [
     { key: 'designs.folder', label: 'Designs folder', type: 'text', hint: 'Set both, or neither.' },
     { key: 'designs.command', label: 'Command that exports a design', type: 'text' },
+    { key: 'designs.check', label: 'Checks on a design ticket', type: 'commands', named: {}, ask: RUNS, hint: 'Instead of the gate, such as drawing the pictures. One per line as "name: command words"; {name} is the design.' },
+    { key: 'designs.agent', label: 'Who draws', type: 'text', hint: 'As agent/model/effort. Empty: whoever the ticket recommends.' },
   ] },
 ];
 

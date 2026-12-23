@@ -11,16 +11,17 @@ import { parseHandoff } from '../runner/handoff.ts';
 import { unavailable } from '../runner/preflight.ts';
 import { acceptTicket } from '../tickets/accept.ts';
 import { writeBoard } from '../tickets/board.ts';
+import { canDesign, designMissing, designTicket, type Designed } from '../tickets/design.ts';
 import { answerTicket } from '../tickets/human.ts';
 import { isClosed, missingDesigns, waitsOn } from '../tickets/queue.ts';
 import { writeRecord } from '../tickets/records.ts';
 import { approveTicket, requestChanges, waitingOnOwner } from '../tickets/review.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
-import { createTicket, moveTicket, readTicket, recommend, today, updateTicket } from '../tickets/store.ts';
+import { createTicket, loadTickets, moveTicket, readTicket, recommend, today, updateTicket } from '../tickets/store.ts';
 import { ticketWorktrees } from '../unattended/records.ts';
 import type { Jobs, RunRequest } from './jobs.ts';
 
-export type Allowed = 'answer' | 'accept' | 'approve' | 'changes' | 'note' | 'move' | 'recommend' | 'edit' | 'run';
+export type Allowed = 'answer' | 'accept' | 'approve' | 'changes' | 'note' | 'move' | 'recommend' | 'edit' | 'run' | 'design';
 
 /** A refusal the page shows as it is. */
 export class Refused extends Error {
@@ -49,6 +50,7 @@ export function allowed(ctx: Context, ticket: Ticket, tickets: Ticket[], { live,
   // Once there is work on a branch, a run holds the ticket to the criteria and agent it started with.
   if (!hasBranch(ctx, ticket.id)) can.push('edit', 'recommend');
   if (!waiting && !owner && !ticket.draft && !waitsOn(ctx, ticket, tickets).length && !missingDesigns(ctx, ticket).length) can.push('run');
+  if (canDesign(ctx, ticket, tickets)) can.push('design');
   return can;
 }
 
@@ -102,6 +104,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('create'), ...fields, ...who, ready: z.boolean() }),
   z.strictObject({ action: z.literal('edit'), id, version: line, ...fields }),
   z.strictObject({ action: z.literal('run'), ids: z.array(id).max(50), parallel: z.number().int().min(1).max(32), budget: z.number().positive().optional(), epic: line.optional(), ...who, wait: z.boolean().optional(), retries: z.number().int().min(0, 'must be from 0 to 3').max(3, 'must be from 0 to 3').optional(), unattended: z.boolean().optional() }),
+  z.strictObject({ action: z.literal('design'), id: id.optional(), text: z.string().trim().max(5000).optional() }),
   z.strictObject({ action: z.literal('stop'), job: z.number().int() }),
   z.strictObject({ action: z.literal('dismiss'), job: z.number().int() }),
 ]);
@@ -233,6 +236,20 @@ export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown): 
     });
     writeBoard(ctx);
     return { message: `Created ${ticket.id}.`, id: ticket.id };
+  }
+  if (act.action === 'design') {
+    if (act.id) check(act.id, 'design');
+    let designed: Designed;
+    try {
+      designed = act.id ? designTicket(ctx, readTicket(ctx, act.id), board.tickets, { changes: act.text }) : designMissing(ctx, () => loadTickets(ctx));
+    } catch (error) {
+      throw new Refused((error as Error).message);
+    }
+    writeBoard(ctx);
+    const { made, joined } = designed;
+    const names = (some: Ticket[]) => some.map((one) => one.id).join(', ');
+    if (!made.length && !joined.length) return { message: 'No open ticket is missing its design.' };
+    return { message: made.length ? `Created ${names(made)}. Build ${made.length > 1 ? 'them' : 'it'} to have the design drawn.` : `${act.id ?? 'They'} now waits for ${names(joined)}.`, id: (made[0] ?? joined[0])!.id };
   }
   const current = check(act.id, act.action);
   const place = home(ctx, act.id);

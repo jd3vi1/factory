@@ -65,6 +65,8 @@ function buildSchema(ctx: Context) {
     recommended: recommended.optional(),
     /** Tickets that must be closed before this one can run; the queue skips it until then. */
     dependsOn: z.array(id).optional(),
+    /** Set on a design ticket: the only folder it may change, which a person approves. A person writes it, on main. */
+    design: z.string().regex(/^(?!\/)(?!(?:.*\/)?\.{1,2}\/)(?:[\w@.-]+\/)+$/, 'must be a folder in the project, ending in /').optional(),
     /** Protected paths (globs, or `<glob>#<key-glob>` for keys of a JSON file) this ticket may change. A person writes it, on main. */
     allows: z.array(text).optional(),
     notes: z.array(z.strictObject({ date: z.iso.date(), text })).optional(),

@@ -119,6 +119,7 @@ export function renderTicket(ticket: Ticket): string {
     ticket.id + ' ' + ticket.title + '\n' + summary(ticket),
     block('## Waiting for your answer', ticket.answer ? '' : ticket.question ?? ''),
     block(ticket.plan?.approved ? '## Plan (approved)' : '## Plan', ticket.plan?.text ?? ''),
+    block('## Draws', ticket.design ?? ''),
     block('## What', ticket.what),
     block('## Start here', list(ticket.startHere ?? [])),
     block('## Done when', ticket.criteria.map(formatCriterion).join('\n')),

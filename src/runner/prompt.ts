@@ -1,5 +1,6 @@
 /** What an agent is told: the rules, the ticket, the project's current state and any failure to fix. */
 import type { Context } from '../context.ts';
+import { designRules } from './design.ts';
 import { portVariable } from './run-ports.ts';
 import { defaultPromptRules } from '../init/templates.ts';
 import { currentState, logSettings } from '../release/log.ts';
@@ -20,11 +21,11 @@ function runFacts(ctx: Context, ticket: Ticket, version: string): string {
     version && `${source} is already ${version}; don't change the version.`,
     !releasesInRun(ctx.config) && `This project releases after the merge: don't change the version${paths.log === undefined ? '' : ` or ${paths.log}`}, and add no log entry.${paths.log === undefined ? '' : ' Instead, before you return ready, set "logText": { "built": "what you built", "checked": "the checks you actually ran" } in the ticket file, one line each.'}`,
     releasesInRun(ctx.config) && paths.log !== undefined && `${paths.log} has this ticket's log entry open. Replace its TODO lines (Built, Checked) with what you built and the checks you actually ran.`,
-    kinds.length && `Focused checks: ${commands.verify} <${kinds.join('|')}> <arguments>.`,
+    !ticket.design && kinds.length && `Focused checks: ${commands.verify} <${kinds.join('|')}> <arguments>.`,
     perRun && env.FACTORY_PORT_BASE !== undefined && `This checkout has its own ports, ${env.FACTORY_PORT_BASE} to ${Number(env.FACTORY_PORT_BASE) + perRun.size - 1}${Object.keys(ports?.probe ?? {}).map((name) => `, ${name} ${env[portVariable(name)]}`).join('')}. Start servers and tests on these only (FACTORY_PORT_* holds them); others may be in use.`,
-    quickCheck.length && `Before returning ready, run these once: ${quickCheck.map(({ run }) => `\`${run.join(' ')}\``).join(', ')}.`,
+    !ticket.design && quickCheck.length && `Before returning ready, run these once: ${quickCheck.map(({ run }) => `\`${run.join(' ')}\``).join(', ')}.`,
     ports?.reserved.length && `Never use these ports: ${ports.reserved.join(', ')}.`,
-    approvalCriteria(ticket).length && `If the only open criterion needs the owner's approval, record each file they must look at with ${commands.tickets} review ${ticket.id} add <path> <what to check>, and return blocked.`,
+    !ticket.design && approvalCriteria(ticket).length && `If the only open criterion needs the owner's approval, record each file they must look at with ${commands.tickets} review ${ticket.id} add <path> <what to check>, and return blocked.`,
   ].filter(Boolean).join('\n');
 }
 
@@ -43,7 +44,7 @@ export function buildPrompt(
   };
   const state = log && currentState(log, progress);
   return [
-    ...(prompt.rules ?? defaultPromptRules()).map((rule) => rule.replace(/\{(\w+(?::[\w-]+)?)\}/g, (match, key: string) =>
+    ...(ticket.design ? designRules(ctx, ticket) : prompt.rules ?? defaultPromptRules()).map((rule) => rule.replace(/\{(\w+(?::[\w-]+)?)\}/g, (match, key: string) =>
       Object.hasOwn(variables, key) ? variables[key]! : match)),
     runFacts(ctx, ticket, version),
     ticketContext(ctx, ticket),

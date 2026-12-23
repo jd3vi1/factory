@@ -141,7 +141,7 @@ function find(ctx: Context, id: string): Found | undefined {
     files: [
       ...review,
       ...designs.filter(({ path }, index) => !reviewed.has(path) && designs.findIndex((other) => other.path === path) === index),
-      ...missing.map((path): TicketFile => ({ group: 'design', path, what: '', kind: 'page', url: null, problem: 'Not exported yet. Make it with /design in an interactive session, then export it here.' })),
+      ...missing.map((path): TicketFile => ({ group: 'design', path, what: '', kind: 'page', url: null, problem: 'Not made yet. Make a design ticket for it, or export one here yourself.' })),
     ],
   };
 }

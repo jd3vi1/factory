@@ -95,7 +95,7 @@ const TICKETS = [
   { slug: 'order-mail', title: 'Send a confirmation after an order', epic: 'Checkout', status: 'ready', priority: 'P2', type: 'feature', dependsOn: ['T-004'],
     what: 'Send one mail for each order. It waits until T-004 is closed.', criteria: open('One order sends exactly one mail') },
   { slug: 'gift-wrap', title: 'Offer gift wrapping', epic: 'Checkout', status: 'ready', priority: 'P3', type: 'feature',
-    what: 'Its design is not made yet, so it cannot be run.', criteria: open('Make the canvas with /design and export it to designs/gift-wrap/', 'Wrapping adds 3.00 to the total') },
+    what: 'Its design is not made yet, so it cannot be run. Try it: press Make its design, build the ticket that makes, then approve the drawing.', criteria: open('Make the canvas with /design and export it to designs/gift-wrap/', 'Wrapping adds 3.00 to the total') },
   { slug: 'sign-in', title: 'Sign in with email and password', epic: 'Accounts', status: 'ready', priority: 'P1', type: 'feature',
     what: 'Build it as in designs/sign-in.svg. Try it: this run asks a question of its own.', criteria: open('A wrong password says so without saying which part was wrong', 'Five wrong tries lock the account for ten minutes') },
   { slug: 'password-reset', title: 'Reset a forgotten password', epic: 'Accounts', status: 'ready', priority: 'P2', type: 'feature',

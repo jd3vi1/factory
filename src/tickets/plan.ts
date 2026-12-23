@@ -7,7 +7,7 @@ import { today } from './store.ts';
 
 /** Whether the next run plans instead of building. A ticket already worked on is not sent back to plan. */
 export const needsPlan = (ctx: Context, ticket: Ticket) =>
-  ctx.config.plan.approval && !ticket.plan?.approved && !builderRuns(ticket.agentUsage).length;
+  ctx.config.plan.approval && !ticket.design && !ticket.plan?.approved && !builderRuns(ticket.agentUsage).length;
 
 /** The ticket waits for a person to approve its plan. */
 export function planWaiting(ctx: Context, ticket: Ticket): boolean {

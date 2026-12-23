@@ -96,7 +96,15 @@ export const configSchema = z.strictObject({
     probe: z.record(key, port).default({}),
     perRun: z.strictObject({ base: port, size: z.number().int().positive() }).optional(),
   }).optional(),
-  designs: z.strictObject({ folder: path, command: line }).optional(),
+  designs: z.strictObject({
+    folder: path,
+    /** How a person exports a design; `{name}` is its folder's name. */
+    command: line,
+    /** Steps that replace the gate on a design ticket, such as drawing its pictures. `{name}` and `{folder}` are filled in. */
+    check: z.array(z.strictObject({ name: key, run: command })).default([]),
+    /** Who draws, as `<agent>/<model>[/<effort>]`. Left out, whoever the ticket recommends. */
+    agent: line.optional(),
+  }).optional(),
   agents: z.strictObject({
     default: z.enum(AGENTS).default('claude'),
     /** How each agent runs: by its own CLI, or through OpenCode. */

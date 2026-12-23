@@ -131,6 +131,16 @@ export function factoryCli(ctx: Context): Cli {
       examples: [`${t} draft "Export the report as CSV"`, `${t} draft --edit ${prefix}141 "Leave the totals out"`],
     },
     {
+      name: 'design', summary: 'Make the ticket that draws a design another ticket needs, or redraws it. You approve the drawing before anything is built from it.',
+      positionals: [{ ...id, optional: true }, { name: 'changes', desc: 'What to change in a design that is there already, or what to mind in a new one.', rest: true, optional: true }],
+      options: [
+        { name: 'missing', desc: 'For every open ticket whose design is missing, instead of one.' },
+        { name: 'folder', arg: 'path', desc: 'Which design to redo, when the ticket names several.', values: 'file' },
+      ],
+      notes: ['It draws into the folder the ticket\u2019s criteria name under `designs.folder`, or a new one when they name none.'],
+      examples: [`${t} design ${prefix}141`, `${t} design --missing`, `${t} design ${prefix}141 "Lead with the total; drop the side panel"`],
+    },
+    {
       name: 'import', summary: 'Copy open GitHub issues into drafts, using gh. Nothing runs one until you accept it.',
       positionals: [{ name: 'github', desc: 'The tracker to read; only github.', values: ['github'] }, { name: 'numbers', desc: 'Only these issues, e.g. 12 15.', rest: true, optional: true }],
       options: [

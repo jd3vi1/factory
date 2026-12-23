@@ -141,7 +141,7 @@ describe('ui merge, release and checks', () => {
     project({ afterRelease: [{ name: 'slow', run: ['node', 'check.mjs'] }], verify: { commands: { unit: { run: ['node', 'check.mjs'] } } }, notify: { run: ['node', '-e', 'require("fs").writeFileSync(".factory/told", process.env.FACTORY_EVENT)'] } });
     repo.write('.factory/.keep', '');
     await serve();
-    expect((await read<object>('/api/commands')).data).toEqual({ gate: ['check'], verify: ['unit'], afterRelease: ['slow'], releases: true, notifies: true, issues: true });
+    expect((await read<object>('/api/commands')).data).toEqual({ gate: ['check'], verify: ['unit'], afterRelease: ['slow'], releases: true, notifies: true, designs: false, issues: true });
     const said = await post({ action: 'verify-main' });
     expect(command(said)).toBe('factory verify-main');
     await ended(said, 'finished');
@@ -272,5 +272,27 @@ describe('ui run options', () => {
     await post({ ...run, unattended: false, wait: false });
     expect(jobs()[0]!.command).toBe('factory run T-001 --rerun --parallel 1');
     await expect.poll(() => jobs()[0]!.state, { timeout: 45_000, interval: 100 }).toBe('finished');
+  });
+});
+
+describe('ui design tickets', () => {
+  it('makes one for the ticket that needs it, or for all of them', async () => {
+    project({ designs: { folder: 'designs', command: 'export' } });
+    const criteria = (name: string) => [{ checked: false, text: `The design is exported to designs/${name}/.` }];
+    repo.ticket(1, { criteria: criteria('home') });
+    repo.ticket(2, { criteria: criteria('shop') });
+    await serve();
+    const shown = async (id: string) => (await read<{ can: string[]; waitingOn: string[]; draws: string | null }>(`/api/ticket?id=${id}`)).data;
+    expect((await shown('T-001')).can).toContain('design');
+    expect(await post({ action: 'design', id: 'T-001', text: 'Mind the phone' })).toMatchObject({ status: 200, id: 'T-003' });
+    expect(await shown('T-003')).toMatchObject({ draws: 'designs/home/' });
+    expect((await shown('T-003')).can).toContain('run');
+    expect((await shown('T-003')).can).not.toContain('design');
+    expect((await shown('T-001')).waitingOn).toEqual(['T-003']);
+    // Asked for once is enough.
+    expect((await shown('T-001')).can).not.toContain('design');
+    expect(await post({ action: 'design', id: 'T-001' })).toMatchObject({ status: 409 });
+    expect(await post({ action: 'design' })).toMatchObject({ status: 200, id: 'T-004' });
+    expect(await post({ action: 'design' })).toMatchObject({ status: 200, message: 'No open ticket is missing its design.' });
   });
 });

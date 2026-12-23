@@ -11,6 +11,7 @@ import { INTERRUPTED, RUNNING } from '../runner/record.ts';
 import { pendingReleases } from '../runner/select.ts';
 import { statusData } from '../runner-status/status.ts';
 import { reviewItems, waitingOnOwner } from '../tickets/review.ts';
+import { madeDesigns } from '../tickets/design.ts';
 import { isClosed, missingDesigns, waitsOn } from '../tickets/queue.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { loadTickets } from '../tickets/store.ts';
@@ -185,6 +186,8 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
         plan: ticket.plan && !ticket.plan.approved ? ticket.plan.text : null,
         review: reviewItems(ticket).map(({ path, what }) => ({ path: withoutRoot(ctx, path), what })),
         designs: hasDesigns(ctx, ticket),
+        designed: !closed && madeDesigns(ctx, ticket).length > 0,
+        draws: ticket.design ?? null,
         missingDesigns: closed ? [] : missingDesigns(ctx, ticket),
         warnings: closed || pending.has(id) ? [] : ticketWarnings(ticket),
         source: ticket.source?.url ?? null,

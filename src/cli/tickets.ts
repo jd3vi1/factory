@@ -5,10 +5,11 @@ import { pendingReleases } from '../runner/select.ts';
 import { performHandoff, parseHandoff, recordHandoff } from '../runner/handoff.ts';
 import { painter, useColor } from '../style.ts';
 import { writeBoard } from '../tickets/board.ts';
+import { designMissing, designTicket } from '../tickets/design.ts';
 import { renderTicketList } from '../tickets/list.ts';
 import { answerTicket, waitingMessage } from '../tickets/human.ts';
 import { withBranchRecords, writeRecord } from '../tickets/records.ts';
-import { isClosed, matchesEpic, nextTicket } from '../tickets/queue.ts';
+import { isClosed, matchesEpic, nextTicket, waitsOn } from '../tickets/queue.ts';
 import { acceptTicket } from '../tickets/accept.ts';
 import { ticketWarnings } from '../tickets/quality.ts';
 import { addReview, approveTicket, renderReview, requestChanges, reviewPaths } from '../tickets/review.ts';
@@ -23,6 +24,7 @@ import { show } from './output.ts';
 
 export type TicketValues = {
   suggest?: boolean;
+  missing?: boolean; folder?: string;
   epic?: string; status?: string; field?: string; full?: boolean; brief?: boolean; json?: boolean; open?: boolean;
 };
 
@@ -144,6 +146,20 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
     writeBoard(ctx);
     console.log(p.ok(`Created ${p.bold(ticketPath(ctx, ticket))}`));
     warnAbout(ctx, ticket);
+  } else if (command === 'design') {
+    if (values.missing ? args.length || values.folder !== undefined : !args.length) throw new Error(`Name one ticket, or use --missing alone: ${ctx.commands.tickets} design <id> ["<what to change>"], or ${ctx.commands.tickets} design --missing`);
+    const { made, joined } = values.missing ? designMissing(ctx, () => loadTickets(ctx))
+      : designTicket(ctx, readTicket(ctx, args[0]), loadTickets(ctx), { changes: args.slice(1).join(' '), folder: values.folder });
+    writeBoard(ctx);
+    for (const one of made) console.log(p.ok(`Created ${p.bold(one.id)}`) + ` ${one.title} ${p.dim(`(${one.design})`)}`);
+    for (const one of joined) console.log(`${p.bold(one.id)} draws ${one.design} already; the ticket now waits for it.`);
+    if (!made.length && !joined.length) console.log(p.dim('No open ticket is missing its design.'));
+    // Those that wait for another design cannot be drawn until that one is approved.
+    const now = loadTickets(ctx);
+    const all = [...new Map([...made, ...joined].map((one) => [one.id, one])).values()];
+    const ids = all.filter((one) => !waitsOn(ctx, one, now).length).map((one) => one.id);
+    if (ids.length && ids.length < all.length) console.log(p.dim(`${all.length - ids.length} of them wait for another design to be approved first.`));
+    if (ids.length) console.log(p.dim(`Draw ${ids.length > 1 ? 'them' : 'it'} with ${p.command(`${ctx.commands.run} ${ids.join(' ')} --parallel ${Math.min(ids.length, 2)}`)}, then look: ${p.command(`${ctx.commands.tickets} review ${ids[0]} --open`)}`));
   } else if (command === 'accept' && args.length >= 1) {
     const message = acceptTicket(ctx, readTicket(ctx, args[0]));
     writeBoard(ctx);

@@ -3,11 +3,13 @@ import { rmSync, writeFileSync } from 'node:fs';
 import type { Context } from '../context.ts';
 import { describeFailures } from '../gate/reporters/describe.ts';
 import { quickLog, runGate } from '../gate/run.ts';
+import type { GateProgress } from '../gate/progress.ts';
 import type { GateResult } from '../gate/types.ts';
 import { painter, useColor } from '../style.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { moveTicket } from '../tickets/store.ts';
+import { checkDesign, designFolder } from './design.ts';
 import { setPhase } from './status.ts';
 import { treeFingerprint } from './tree.ts';
 import type { TicketRun } from './types.ts';
@@ -21,20 +23,26 @@ export const gateRecord = (gate: GateResult) => ({
 export const gateSummary = (gate: Extract<GateResult, { ok: false }>) =>
   gate.failures.length ? gate.failures.map(({ file, name }) => `${file} > ${name}`).join('; ') : gate.command;
 
+/** The checks a passing run went through, for its reviewer. */
+export const gateNames = (ctx: Context, run: TicketRun) => (designFolder(ctx, run)
+  ? ['design check', ...(ctx.config.designs?.check ?? []).map(({ name }) => name)] : ctx.config.gate.map(({ name }) => name)).join(', ');
+
 export function gateTicket(ctx: Context, run: TicketRun, ticket: Ticket, version: string | undefined): GateResult {
   const p = painter(useColor());
   const { status } = vocabulary(ctx.config);
   moveTicket(ctx, ticket, status.done, version);
   writeBoard(ctx);
   setPhase(run, 'gate');
-  const result = runGate(ctx, run.files.log, unchecked(ctx, run), undefined, undefined, (gate) => setPhase(run, 'gate', { gate }));
+  const folder = designFolder(ctx, run);
+  const onStep = (gate: GateProgress) => setPhase(run, 'gate', { gate });
+  const result = folder ? checkDesign(ctx, run, folder, onStep) : runGate(ctx, run.files.log, unchecked(ctx, run), undefined, undefined, onStep);
   if (result.ok) {
-    ctx.log(p.ok(`Gate passed in ${result.seconds}s.`));
+    ctx.log(p.ok(`${folder ? 'Design check' : 'Gate'} passed in ${result.seconds}s.`));
     if (result.flaky.length) ctx.log(`Timeouts that passed when rerun alone:\n${describeFailures(result.flaky, 1200)}`);
     rmSync(run.files.log, { force: true });
     rmSync(run.files.failure, { force: true });
   } else {
-    ctx.log(p.fail(`Gate failed at ${result.step} in ${result.seconds}s.`));
+    ctx.log(p.fail(`${folder ? 'Design check' : 'Gate'} failed at ${result.step} in ${result.seconds}s.`));
     moveTicket(ctx, ticket, status.inProgress);
     writeBoard(ctx);
     writeFileSync(run.files.failure, result.excerpt);
@@ -57,7 +65,7 @@ function unchecked(ctx: Context, run: TicketRun) {
 /** The shorter checks between the agent's "ready" and the gate, so a cheap mistake costs little. */
 export function quickCheckTicket(ctx: Context, run: TicketRun): GateResult | undefined {
   run.quickPassed = undefined;
-  if (!ctx.config.quickCheck.length) return undefined;
+  if (!ctx.config.quickCheck.length || designFolder(ctx, run)) return undefined;
   setPhase(run, 'quick check');
   const log = quickLog(run.files.logDir);
   // Taken before the steps run, so a step that rewrites files leaves the gate to check them all again.

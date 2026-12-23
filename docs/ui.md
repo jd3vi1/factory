@@ -39,7 +39,7 @@ When such a run asks a question, **Today** shows it first under what needs you, 
 
 ## Designs
 
-Name a design by its path in a ticket's text or criteria, such as `designs/home.png` or a folder, `designs/checkout/` (with the slash). The agent reads the same path, and the ticket shows the pictures, pages, videos and PDFs found there. With `designs` configured, a ticket whose export is missing says so and cannot be run until it is there.
+Name a design by its path in a ticket's text or criteria, such as `designs/home.png` or a folder, `designs/checkout/` (with the slash). The agent reads the same path, and the ticket shows the pictures, pages, videos and PDFs found there. With `designs` configured, a ticket whose design is missing says so and cannot be run until it is there. **Make its design** creates the ticket that draws it, and **More** offers to redo a design or to design a ticket first: see [designs.md](designs.md).
 
 Files are read from the ticket's worktree or branch when it has one, else from this checkout. Only files a ticket lists are shown, plus what a listed page loads from its own folder; never anything outside the project, `.git` or `.env` files. A page runs in a sandbox: its scripts cannot reach the board or the network, so fonts and scripts loaded as modules do not work there. Open such a page from disk with `factory review <id> --open`.
 
@@ -51,6 +51,7 @@ Files are read from the ticket's worktree or branch when it has one, else from t
 | Approve, ask for changes | `factory approve`, `changes` |
 | New ticket, edit | `factory new`, and editing the ticket's file |
 | Have an agent write or revise a ticket | `factory draft`, with `--edit <id>` to revise |
+| Make a design ticket, or one for every missing design | `factory design <id>`, `factory design --missing` |
 | Import issues | `factory import github <number>` |
 | Move, agent, note, file to review | `factory move`, `recommend`, `note`, `review <id> add` |
 | Build a ticket, with an optional budget | `factory run <id> --rerun --parallel 1` |

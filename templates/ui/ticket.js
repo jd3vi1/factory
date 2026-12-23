@@ -67,6 +67,19 @@ function askAgent(ticket) {
     for (const [name, values] of [['model', models(id)], ['effort', ['', ...of(id).efforts]]]) menu(name).replaceChildren(...options(values).map(([value, shown]) => el('option', { value }, shown)));
   };
 }
+/** Makes the ticket that draws the design, then opens it: building that one is what draws. */
+function askDesign(ticket) {
+  const missing = ticket.missingDesigns.length > 0, redo = !missing && ticket.designed;
+  ask({
+    title: (redo ? 'Redo the design of ' : 'Design ') + ticket.id, label: 'Make the design ticket',
+    note: 'An agent draws it when you build that ticket, and you approve the drawing. ' + ticket.id + ' waits until then.',
+    fields: [{ key: 'text', label: redo ? 'What should change?' : 'Anything to mind, if you like', type: 'textarea', required: redo }],
+    submit: async ({ text }) => {
+      const { id } = await send({ action: 'design', id: ticket.id, ...text && { text } });
+      if (id) navigate('ticket/' + id);
+    },
+  });
+}
 function askWords(ticket) {
   ask({
     title: 'Note on ' + ticket.id, label: 'Add the note',
@@ -119,8 +132,8 @@ function asked(ticket) {
   if (needs?.kind === 'approve') {
     const waiting = outbox().find((one) => one.id === id);
     return {
-      head: 'Your review', tone: 'warn', words: 'Built, and waits for your review',
-      body: [text('Look at it, then approve it or say what should change.'), bar(go('See the files', 'files/' + enc(id))), ...(waiting ? held(ticket, waiting) : [])],
+      head: 'Your review', tone: 'warn', words: (ticket.draws ? 'Drawn' : 'Built') + ', and waits for your review',
+      body: [text(ticket.draws ? 'Look at the design, then approve it or say what should change. What depends on it is built from what you approve.' : 'Look at it, then approve it or say what should change.'), ticket.draws && drawn(ticket), bar(go('See the files', 'files/' + enc(id))), ...(waiting ? held(ticket, waiting) : [])],
       main: [mayChange(ticket) && button('Ask for changes', () => askChanges(ticket), { key: 'changes' }),
         can(ticket, 'approve') && button('Approve', approve(ticket), { className: 'primary', disabled: app.busy, key: 'approve' })],
     };
@@ -152,19 +165,36 @@ function asked(ticket) {
   if (closed(ticket)) return { head: null, tone: 'good', words: ticket.version ? 'Released in ' + ticket.version : 'Finished', body: [], main: [] };
   if (can(ticket, 'run')) return { head: null, tone: 'info', words: 'Ready to build', body: [], main: [go('Build', route, { className: 'button primary' })] };
   const why = ticket.waitingOn.length ? 'It waits for ' + ticket.waitingOn.join(', ') + '.' : ticket.missingDesigns.length ? 'It needs its design first: ' + ticket.missingDesigns.join(', ') + '.' : null;
-  return { head: why && 'Not ready yet', words: why ? 'Not ready yet' : app.today.statuses.find((one) => one.id === ticket.status)?.label, tone: 'info', body: [why && text(why)], main: [] };
+  const design = can(ticket, 'design') && ticket.missingDesigns.length > 0;
+  return {
+    head: why && 'Not ready yet', words: why ? 'Not ready yet' : app.today.statuses.find((one) => one.id === ticket.status)?.label, tone: 'info',
+    body: [why && text(why), design && ticket.waitingOn.length > 0 && text('It also needs its design: ' + ticket.missingDesigns.join(', ') + '.')],
+    main: [design && button('Make its design', () => askDesign(ticket), { className: 'primary', key: 'design' })],
+  };
 }
 const closed = (ticket) => ticket.group === 'finished' || ticket.group === 'against';
+
+/** The files of one kind as buttons, a picture as itself. */
+const thumbs = (ticket, files, key, width) => el('div', { className: 'pair' }, files.map((file) => el('a', { className: 'button stack', href: '#/' + fileRoute(ticket.id, file), key: key + file.path },
+  file.kind === 'image' && file.url && picture(file, width),
+  el('span', null, file.path.split('/').at(file.path.endsWith('/') ? -2 : -1)),
+  file.what && !ticket.draws && el('span', { className: 'dim small' }, file.what),
+  file.problem && el('span', { className: 'small warn' }, 'Missing'))));
+
+/** A design is reviewed by looking at it, so its pictures come first and large. */
+function drawn(ticket) {
+  const { files } = kept()[ticket.id] || {};
+  const found = Array.isArray(files) ? files.filter((one) => one.group === 'review') : [];
+  return found.length > 0 && thumbs(ticket, found, 'drawn:', 320);
+}
 
 function filesParts(ticket) {
   const { files, changes } = kept()[ticket.id] || {};
   const group = (name, heading) => {
     const found = Array.isArray(files) ? files.filter((one) => one.group === name) : [];
-    return found.length > 0 && part(heading, el('div', { className: 'pair' }, found.map((file) => el('a', { className: 'button stack', href: '#/' + fileRoute(ticket.id, file), key: 'thumb:' + name + file.path },
-      file.kind === 'image' && file.url && picture(file, 140),
-      el('span', null, file.path.split('/').at(file.path.endsWith('/') ? -2 : -1)),
-      file.what && el('span', { className: 'dim small' }, file.what),
-      file.problem && el('span', { className: 'small warn' }, 'Missing')))));
+    // Those of a design that waits for its review are in the box above.
+    if (name === 'review' && ticket.draws && ticket.needs?.kind === 'approve') return false;
+    return found.length > 0 && part(heading, thumbs(ticket, found, 'thumb:' + name, 140));
   };
   const changed = Array.isArray(changes) ? changes.flatMap((branch) => branch.files.map((file) => ({ ...file, group: 'change', branch: branch.name }))) : [];
   return [
@@ -182,6 +212,7 @@ function more(ticket) {
     can(ticket, 'edit') && go('Edit', 'new?edit=' + enc(id)),
     ticket.draft && can(ticket, 'edit') && go('Redraft', 'new?redraft=' + enc(id)),
     can(ticket, 'recommend') && button('Agent', () => askAgent(ticket), { key: 'agent' }),
+    can(ticket, 'design') && !ticket.missingDesigns.length && button(ticket.designed ? 'Redo the design' : 'Design it first', () => askDesign(ticket), { key: 'design' }),
     can(ticket, 'note') && button('Add note', () => askWords(ticket), { key: 'note' }),
     can(ticket, 'note') && button('Add a file to review', () => askFile(ticket), { key: 'file' }),
     can(ticket, 'move') && button('Move', () => askMove(ticket), { key: 'move' }),

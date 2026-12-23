@@ -19,7 +19,9 @@
 | `verify.commands`, `logPrefix`, `summaryPattern` | none | The focused checks behind `factory verify <kind>` |
 | `ports.reserved`, `probe` | none | Ports never to touch, and ports `factory ports` checks |
 | `ports.perRun` | none | `{ base, size }`: each worktree of `--parallel` or `--worktree` gets its own range ([parallel.md](parallel.md#ports)) |
-| `designs` | none | `{ folder, command }`: skip a ticket whose design export is missing |
+| `designs.folder`, `command` | none | Where designs are kept, a folder each, and how a person exports one. A ticket whose design is missing is skipped until it is drawn: see [designs.md](designs.md) |
+| `designs.check` | none | Steps that replace the gate on a design ticket, such as drawing its pictures: `[{ "name": "pictures", "run": ["npm", "run", "designs", "{name}"] }]`. `{name}` is the design's folder name, `{folder}` its path |
+| `designs.agent` | none | Who draws, such as `claude/opus/high`. Left out, whoever the ticket recommends |
 | `agents.default`, `maxMinutes`, `idleMinutes` | `claude`, `45`, `10` | Which agent (`claude`, `codex`, `agy` or `opencode`), and when to stop one |
 | `agents.through` | `direct` for each | `{ claude, codex, agy }`, each `direct` (its own CLI) or `opencode`. See [OpenCode](#opencode) |
 | `agents.opencode.live`, `port`, `url` | `false`, `4799`, none | Run through one OpenCode server for the project, which can be watched, typed to and answered ([ui.md](ui.md#live-view-and-questions)). `port` is that server's. `url` is the address a browser uses to reach it from another device |

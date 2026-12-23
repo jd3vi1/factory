@@ -19,7 +19,7 @@ import { NeedsHuman } from './human.ts';
 import { releaseTag } from './branch.ts';
 import { assertRefs } from './build.ts';
 import { releaseGaps } from './gaps.ts';
-import { gateSummary, gateTicket } from './gate.ts';
+import { gateNames, gateSummary, gateTicket } from './gate.ts';
 import { currentVersion } from './prepare.ts';
 import { protectedHits, protectedNote, restoreAllows } from './protected.ts';
 import { removedTests, removedTestsNote } from './removed-tests.ts';
@@ -71,7 +71,7 @@ export async function commitClosedTicket(ctx: Context, run: TicketRun): Promise<
   if (!dirty) throw new Error(`${finished.id} has no changes to commit.`);
   const outcome = gateTicket(ctx, run, finished, finished.version);
   if (!outcome.ok) throw new Error(`${finished.id} failed the gate (${gateSummary(outcome)}).\n${outcome.excerpt}`);
-  const asked = await reviewWork(ctx, run, gateLine(ctx), { sent: 0 });
+  const asked = await reviewWork(ctx, run, gateLine(ctx, run), { sent: 0 });
   if (asked !== undefined) throw new Error(`${finished.id}: the reviewer asked for changes. Rerun with ${ctx.commands.run} ${finished.id} to give them to the agent.\n${asked}`);
   commitTicket(ctx, run);
 }
@@ -94,7 +94,7 @@ function logEntry(ctx: Context, version: string | undefined, id: string): string
   return logEntryFor(log, readFileSync(join(ctx.root, log.path), 'utf8'), version ?? id);
 }
 
-const gateLine = (ctx: Context) => `Passed: ${ctx.config.gate.map(({ name }) => name).join(', ')}`;
+const gateLine = (ctx: Context, run: TicketRun) => `Passed: ${gateNames(ctx, run)}`;
 
 /**
  * Releases are one at a time, and a merge is always of a branch checked against the main it lands on. A review
@@ -118,7 +118,7 @@ async function reviewAgain(ctx: Context, run: TicketRun): Promise<void> {
   ctx.log(painter(useColor()).dim(`\n${run.ticket.id} is not the change that was approved; reviewing it again.`));
   let asked: string | undefined;
   try {
-    asked = await reviewWork(ctx, run, gateLine(ctx), { sent: 0 });
+    asked = await reviewWork(ctx, run, gateLine(ctx, run), { sent: 0 });
   } catch (error) {
     // A question for a person is committed with the branch by whoever sets it aside.
     if (error instanceof NeedsHuman) throw error;
@@ -147,7 +147,7 @@ async function release(ctx: Context, run: TicketRun, inWorktree: boolean): Promi
     mode, git, gh, branch: run.branch, mainBranch, remote, push, version, tag, ticket,
     // A batch worktree stays on its ticket branch, and main is usually checked out elsewhere.
     checkout: inWorktree ? 'stay' : 'switch',
-    gateSummary: gateLine(ctx),
+    gateSummary: gateLine(ctx, run),
     logText: logEntry(ctx, version, ticket.id),
     ...notice && { notice },
   });

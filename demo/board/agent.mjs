@@ -52,6 +52,20 @@ async function draft(prompt) {
   });
 }
 
+/** A design ticket: two screens and a note, and nothing outside its folder. */
+function drawDesign(prompt, ticket, read, file) {
+  const colour = prompt.includes('asked for these changes') ? '#25506b' : '#7a3b1d';
+  const screen = (title, lines) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 560" width="320" height="560" font-family="sans-serif"><rect width="320" height="560" fill="#fffaf3"/><rect width="320" height="72" fill="${colour}"/><text x="20" y="45" font-size="22" fill="#fff">${title}</text>${lines.map((line, at) => `<rect x="20" y="${100 + at * 76}" width="280" height="60" rx="8" fill="#fff" stroke="${colour}"/><text x="36" y="${136 + at * 76}" font-size="16" fill="#222">${line}</text>`).join('')}</svg>\n`;
+  write(`${ticket.design}Choose.svg`, screen('Gift wrapping', ['No wrapping', 'Plain paper, 3.00', 'Add a card']));
+  write(`${ticket.design}Overview.svg`, screen('Your order', ['Two mugs, 18.00', 'Gift wrapping, 3.00', 'Total, 21.00']));
+  write(`${ticket.design}README.md`, '# Gift wrapping\n\nChoose.svg is the choice, Overview.svg the order with it. To decide: is the card free?\n');
+  const now = read();
+  now.criteria = now.criteria.map((c) => (/owner.*approv/i.test(c.text) ? c : { ...c, checked: true }));
+  if (prompt.includes('"logText"')) now.logText = { built: `${ticket.title}.`, checked: 'The design check.' };
+  writeFileSync(file, `${JSON.stringify(now, null, 2)}\n`);
+  finish({ status: 'blocked', handoff: 'Two screens to look at. Start with Choose.svg.', question: '' });
+}
+
 async function work(prompt) {
   if (prompt.startsWith('You are writing one ticket')) return draft(prompt);
   // A resumed session is told only the ticket's number and what failed.
@@ -76,6 +90,8 @@ async function work(prompt) {
   }
 
   if (step.asks && !ticket.answer) return finish({ status: 'blocked', handoff: 'Waiting for a decision.', question: step.asks });
+
+  if (ticket.design) return drawDesign(prompt, ticket, read, file);
 
   const source = `src/${name}.js`;
   // Wrong the first time, so the gate catches it and the retry puts it right.

@@ -133,6 +133,7 @@ factory merge T-001           # merge a finished ticket
 | `factory show <id> [--brief]` | One ticket |
 | `factory new` | Create a ticket |
 | `factory draft` | An agent proposes a ticket from one line, in a throwaway copy of your checkout; `--edit <id>` revises it. Nothing runs a draft |
+| `factory design` | Have an agent draw a design a ticket needs, for you to approve |
 | `factory import github` | Copy open GitHub issues into drafts, using `gh` ([details](docs/import.md)) |
 | `factory accept` | Make a draft ready, or approve a plan |
 | `factory note` | Add a dated note |
@@ -193,6 +194,7 @@ factory merge T-001           # merge a finished ticket
 
 - [Installing and undoing](docs/install.md)
 - [The board in a browser](docs/ui.md)
+- [Designs an agent draws and you approve](docs/designs.md)
 - [Demo: five tickets in a throwaway project](docs/demo.md)
 
 **Go further**

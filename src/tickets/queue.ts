@@ -14,20 +14,22 @@ export const isClosed = (ctx: Context, ticket: Ticket) => {
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/**
- * Design folders an open criterion says a /design canvas is exported to, that the project lacks. Runner agents
- * launch without skills, so they cannot make the canvas and would stop blocked. Empty without `designs` config.
- */
-export function missingDesigns(ctx: Context, ticket: Ticket): string[] {
+/** The folders under `designs.folder` that these texts name. Empty without `designs` config. */
+export function designsNamed(ctx: Context, texts: string[]): string[] {
   const folder = ctx.config.designs?.folder;
   if (!folder) return [];
-  const named = new RegExp(`${escape(folder)}/([\\w.-]+)/`, 'g');
-  const folders = new Set<string>();
-  for (const { checked, text } of ticket.criteria) {
-    if (checked || !/(?:^|[\s(])\/design\b/.test(text)) continue;
-    for (const [, name] of text.matchAll(named)) folders.add(`${folder}/${name}/`);
-  }
-  return [...folders].filter((path) => !existsSync(join(ctx.root, path)));
+  const named = new RegExp(`(?<![\\w/.-])${escape(folder)}/([\\w.-]+)/`, 'g');
+  return [...new Set(texts.flatMap((text) => [...text.matchAll(named)].map(([, name]) => `${folder}/${name}/`)))];
+}
+
+/**
+ * Design folders an open criterion says a design is exported to, that the project lacks: the ticket would be built
+ * without its design. A design ticket makes its own. Empty without `designs` config.
+ */
+export function missingDesigns(ctx: Context, ticket: Ticket): string[] {
+  if (ticket.design) return [];
+  const asks = ticket.criteria.filter(({ checked, text }) => !checked && /(?:^|[\s(])\/design\b|\bexported to\b/i.test(text));
+  return designsNamed(ctx, asks.map(({ text }) => text)).filter((path) => !existsSync(join(ctx.root, path)));
 }
 
 /** The tickets this one depends on that are not closed yet. An id missing from the board counts as open. */
@@ -48,7 +50,7 @@ export function stuckReason(ctx: Context, ticket: Ticket, tickets: Ticket[]): st
   const waiting = waitsOn(ctx, ticket, tickets);
   if (waiting.length) return `waits on ${waiting.join(', ')}`;
   const designs = missingDesigns(ctx, ticket);
-  if (designs.length) return `needs its /design canvas exported first (${designs.join(', ')} missing); runner agents cannot run /design`;
+  if (designs.length) return `needs its design first (${designs.join(', ')} missing); have it drawn with ${ctx.commands.tickets} design ${ticket.id}`;
   if (builderRuns(ticket.agentUsage).at(-1)?.outcome === 'Blocked' && !ticket.changes && !ticket.answer && !waitingOnOwner(ticket)) {
     return 'its last run stopped blocked; name it to run it again';
   }
