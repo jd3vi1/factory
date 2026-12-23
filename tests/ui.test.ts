@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { writeStatus } from '../src/runner-status/status.ts';
 import { uiCommand } from '../src/cli/ui.ts';
+import { Agents, stateOf } from '../src/ui/agents.ts';
 import { startUi, type Ui } from '../src/ui/server.ts';
 import { uiState } from '../src/ui/state.ts';
 import { tempRepo, type Repo } from './helpers/repo.ts';
@@ -291,6 +292,40 @@ describe('ui actions', () => {
     await expect.poll(() => ui.jobs.list(ctx)[0]!.state, { timeout: 45_000, interval: 100 }).toBe('stopped');
     expect(repo.exists('.claude/worktrees/ticket-T-001/half.txt')).toBe(true);
     expect((await post(ui, { action: 'stop', job: 1 })).status).toBe(409);
+  });
+});
+
+describe('ui agents', () => {
+  it('says how full each agent is, asks once, and falls back to the last run', async () => {
+    const soon = Math.ceil(Date.now() / 1000) + 3600;
+    repo = tempRepo({ remote: false });
+    const { dir } = repo;
+    // Stand-ins: no test asks a real agent.
+    const fake = (name: string, script: string) => {
+      const file = join(dir, name);
+      writeFileSync(file, `#!/bin/sh\n${script}\n`);
+      chmodSync(file, 0o755);
+      return file;
+    };
+    writeFileSync(join(dir, '.git/factory-limits-agy.json'), JSON.stringify({ capturedAt: '2026-01-01T00:00:00.000Z', windows: [
+      { name: '5h', minutes: 300, usedPercent: 10, resetsAt: 1700000000 }, { name: 'limit', minutes: null, usedPercent: 100, resetsAt: soon }] }));
+    writeFileSync(join(dir, 'usage'), JSON.stringify({ result: 'Current session: 96% used\nCurrent week (Sonnet only): 100% used' }));
+    const ctx = repo.context();
+    ctx.env = { ...ctx.env, CODEX_BIN: '/no/such', AGY_BIN: fake('agy', 'exit 1'),
+      CLAUDE_BIN: fake('claude', `echo x >> '${join(dir, 'asked')}'\ncat '${join(dir, 'usage')}'`) };
+    const agents = new Agents();
+    const views = Object.fromEntries((await agents.read(ctx)).map((agent) => [agent.id, agent]));
+    expect(views.claude).toMatchObject({ state: 'nearly out', from: 'live', windows: [{ name: '5h', usedPercent: 96, resetsAt: null }, { name: 'weekly sonnet', usedPercent: 100 }] });
+    expect(views.codex).toMatchObject({ state: 'missing', windows: [] });
+    expect(views.agy).toMatchObject({ state: 'out', from: 'run', windows: [{ name: 'limit', usedPercent: 100, resetsAt: soon }] });
+    await agents.read(ctx);
+    await agents.read(ctx, true);
+    expect(readFileSync(join(dir, 'asked'), 'utf8')).toBe('x\n');
+  });
+
+  it('calls an agent ready, filling or out by the windows all its models share', () => {
+    const at = (usedPercent: number, name = '5h') => stateOf({ warnAt: 60, stopAt: 95 }, [{ name, usedPercent, resetsAt: null }]);
+    expect([at(10), at(60), at(95), at(100), at(100, 'weekly sonnet'), stateOf({ warnAt: 60, stopAt: 95 }, [])]).toEqual(['ready', 'filling', 'nearly out', 'out', 'ready', 'unknown']);
   });
 });
 

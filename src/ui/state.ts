@@ -108,6 +108,7 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
     project: ctx.config.project.name ?? basename(ctx.root),
     readOnly,
     git: { mode, main, push },
+    limits: { warnAt: ctx.config.agents.limits.warnAt, stopAt: ctx.config.agents.limits.stopAt },
     budgetUnit: ctx.config.budget?.unit ?? 'usd',
     problem: unavailable(ctx).join('\n') || null,
     labels: { ready: words.statusNames[words.status.ready]!, backlog: words.statusNames[words.status.backlog]! },

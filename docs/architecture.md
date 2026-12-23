@@ -8,7 +8,7 @@
 | `src/context.ts` | `Context`: `{ root, config, git, gitRaw, commands, log, providers, env }`, made once by the CLI and passed down |
 | `src/git/` | branches and main sync, parking and rebasing, the batch worktree, `withSnapshotWorktree` for read-only agents |
 | `src/runner-status/` | `status.json` and the `factory status` view |
-| `src/ui/` | `factory ui`: `server.ts` (local; changes need the printed key), `state.ts` (what the page shows, read only), `actions.ts` (what it may change, through the commands' own code), `jobs.ts` (runs it started); the page is `templates/ui.html` |
+| `src/ui/` | `factory ui`: `server.ts` (local; changes need the printed key), `state.ts` (what the page shows, read only), `actions.ts` (what it may change, through the commands' own code), `jobs.ts` (runs it started), `agents.ts` (usage limits, kept for five minutes); the page is `templates/ui.html` |
 | `src/tickets/` | store, schema, queue selection, board, views |
 | `src/runner/` | the stages `checkout`, `select`, `branch`, `prepare`, `build` (with `attempt`, `gate` and `gaps`), `publish`, and `run.ts` which only calls them; `batch`, `handoff`, `reload` |
 | `src/gate/` | steps and `reporters/` |
@@ -38,7 +38,7 @@
 | `src/runner/limited.ts` | Leaving a limited agent's tickets in a list, batch or unattended run. A run in the batch worktree reports its limit in the file named by `FACTORY_LIMIT_REPORT` |
 | `src/runner/tree.ts` | Whether files changed since the quick check, so the gate can skip what it just ran |
 
-A provider may add `fromTrace` (what a stopped run spent, from its saved stream), `readLimits`, and `limit` in its output.
+A provider may add `fromTrace` (what a stopped run spent, from its saved stream), `readLimits`, `readUsage` (`account.ts`: limits only for showing), and `limit` in its output.
 
 ## Stations
 

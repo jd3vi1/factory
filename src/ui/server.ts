@@ -10,6 +10,7 @@ import type { AddressInfo } from 'node:net';
 import type { Context } from '../context.ts';
 import { fill } from '../init/templates.ts';
 import { perform, Refused } from './actions.ts';
+import { Agents } from './agents.ts';
 import { Jobs, withoutRoot } from './jobs.ts';
 import { uiBoard, uiChanges, uiDiff, uiState } from './state.ts';
 
@@ -19,7 +20,7 @@ const BODY_LIMIT = 200_000;
 
 export type Ui = { url: string; port: number; key: string | undefined; jobs: Jobs; close: () => Promise<void> };
 /** `key` is undefined for a read-only board. */
-type Site = { ctx: Context; port: number; key: string | undefined; jobs: Jobs };
+type Site = { ctx: Context; port: number; key: string | undefined; jobs: Jobs; agents: Agents };
 
 const listen = (server: Server, port: number) => new Promise<void>((resolve, reject) => {
   server.once('error', reject);
@@ -88,11 +89,12 @@ async function act(site: Site, request: IncomingMessage, response: ServerRespons
   json(response, 200, perform(ctx, jobs, uiBoard(ctx, jobs.list(ctx)), body));
 }
 
-function look({ ctx, key, jobs }: Site, path: string, query: URLSearchParams, response: ServerResponse): void {
+async function look({ ctx, key, jobs, agents }: Site, path: string, query: URLSearchParams, response: ServerResponse): Promise<void> {
   const id = query.get('id') ?? '';
   const orMissing = (data: unknown, error: string) => (data === undefined ? json(response, 404, { error }) : json(response, 200, data));
   if (path === '/') page(response);
   else if (path === '/api/state') json(response, 200, uiState(ctx, jobs.list(ctx), key === undefined));
+  else if (path === '/api/agents') json(response, 200, await agents.read(ctx, query.has('fresh')));
   else if (path === '/api/changes') orMissing(uiChanges(ctx, id), `No such ticket. List them with ${ctx.commands.tickets} list.`);
   else if (path === '/api/diff') orMissing(uiDiff(ctx, id, query.get('branch') ?? '', query.get('path') ?? ''), 'That file is not among the changes any more.');
   else if (path === '/api/output') {
@@ -112,7 +114,7 @@ async function handle(site: Site, request: IncomingMessage, response: ServerResp
   if (request.method !== method) return send(response, 405, 'text/plain', `${method} only.\n`, { Allow: method });
   try {
     if (acting) await act(site, request, response);
-    else look(site, path, new URLSearchParams(query), response);
+    else await look(site, path, new URLSearchParams(query), response);
   } catch (error) {
     const message = withoutRoot(ctx, (error as Error).message);
     if (error instanceof Refused) return json(response, error.status, { error: message });
@@ -123,7 +125,7 @@ async function handle(site: Site, request: IncomingMessage, response: ServerResp
 
 /** `port` is binding: taken means failure. Without it, `preferred` or else any free one. */
 export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, readOnly = false }: { port?: number; preferred?: number; readOnly?: boolean } = {}): Promise<Ui> {
-  const site: Site = { ctx, port: 0, key: readOnly ? undefined : randomBytes(24).toString('base64url'), jobs: new Jobs() };
+  const site: Site = { ctx, port: 0, key: readOnly ? undefined : randomBytes(24).toString('base64url'), jobs: new Jobs(), agents: new Agents() };
   const server = createServer((request, response) => void handle(site, request, response));
   try {
     await listen(server, port ?? preferred);

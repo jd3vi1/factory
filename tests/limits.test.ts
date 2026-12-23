@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { parseAgyUsage, parseClaudeUsage, parseReset } from '../src/providers/account.ts';
 import { claude } from '../src/providers/claude.ts';
 import { codex } from '../src/providers/codex.ts';
 import { OUT_OF_USAGE } from '../src/providers/types.ts';
@@ -184,5 +185,41 @@ describe('telling a usage limit from other errors', () => {
 
   it.each(['Credit balance is too low', "You've hit your Opus limit", 'insufficient_quota'])('counts %s', (message) => {
     expect(OUT_OF_USAGE.test(message)).toBe(true);
+  });
+});
+
+describe('the usage the CLIs report', () => {
+  const now = Date.parse('2026-12-23T09:00:00Z');
+  const iso = (seconds: number | null) => new Date(seconds! * 1000).toISOString();
+
+  it('reads Claude Code\'s windows, one model\'s apart', () => {
+    const text = `You are using your subscription
+
+Current session: 53% used · 1h 43m of 5h · resets Dec 23 at 4:50pm (Asia/Kolkata)
+Current week (all models): 20% used · resets Dec 27 at 12:30am (Asia/Kolkata)
+Current week (Sonnet only): 4% used
+
+Last 24h · 82% of something`;
+    expect(parseClaudeUsage(text, now)?.windows).toEqual([
+      { name: '5h', minutes: 300, usedPercent: 53, resetsAt: Date.parse('2026-12-23T11:20:00Z') / 1000 },
+      { name: 'weekly', minutes: 10080, usedPercent: 20, resetsAt: Date.parse('2026-12-26T19:00:00Z') / 1000 },
+      { name: 'weekly sonnet', minutes: 10080, usedPercent: 4, resetsAt: null },
+    ]);
+    expect(parseClaudeUsage('Unknown command: /usage', now)).toBeUndefined();
+  });
+
+  it('reads a reset without a date, over New Year and in an unknown zone', () => {
+    expect(iso(parseReset('resets 9:30am (UTC)', now))).toBe('2026-12-23T09:30:00.000Z');
+    expect(iso(parseReset('resets 8am (UTC)', now))).toBe('2026-12-24T08:00:00.000Z');
+    expect(iso(parseReset('resets Jan 2 at 12am (America/New_York)', now))).toBe('2027-01-02T05:00:00.000Z');
+    expect(parseReset('resets 8am (Nowhere/Here)', now)).toBeNull();
+  });
+
+  it('reads Antigravity\'s groups', () => {
+    const group = (name: string) => ({ name, buckets: [{ window: 'weekly', remaining_fraction: 0.898, reset_time: '2026-12-29T15:57:58Z' }] });
+    const report = (...groups: object[]) => ({ command: { data: { groups } } });
+    expect(parseAgyUsage(report(group('Gemini Models')), now)?.windows).toEqual([{ name: 'weekly', minutes: 10080, usedPercent: 10.2, resetsAt: Date.parse('2026-12-29T15:57:58Z') / 1000 }]);
+    expect(parseAgyUsage(report(group('Gemini Models'), group('Other Models')), now)?.windows.map(({ name }) => name)).toEqual(['weekly gemini', 'weekly other']);
+    expect(parseAgyUsage({ status: 'ERROR' }, now)).toBeUndefined();
   });
 });

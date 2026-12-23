@@ -123,6 +123,8 @@ export interface Provider {
   fromTrace?(trace: string, model: ModelSpec): Partial<RunOutput>;
   /** The account's usage windows, where they can be read without a model request. */
   readLimits?(request: { cwd: string; env?: NodeJS.ProcessEnv; codexClientName?: string }): Promise<LimitSnapshot | undefined>;
+  /** The same for showing to a person, where it is too slow or too loosely worded to hold runs back on. */
+  readUsage?(request: { env?: NodeJS.ProcessEnv }): Promise<LimitSnapshot | undefined>;
 }
 
 /**

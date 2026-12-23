@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { Cost, LimitSnapshot, LimitWindow, Tokens } from '../usage/usage.ts';
 import { windowName } from '../usage/usage.ts';
+import { readClaudeUsage } from './account.ts';
 import { ClaudeSpend } from './claude-usage.ts';
 import { runJsonLines } from './process.ts';
 import { ClaudeStats } from './stats.ts';
@@ -180,6 +181,7 @@ export const claude: Provider = {
   defaultEffort: 'medium',
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   resumes: true,
+  readUsage: ({ env }) => readClaudeUsage(env),
   fromTrace(trace, model) {
     const stream = collect(model.id);
     for (const event of traceEvents(trace)) stream.observe(event);
