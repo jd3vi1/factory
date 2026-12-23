@@ -10,6 +10,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import type { Context } from '../context.ts';
+import { factoryVersion } from '../factory-version.ts';
 import { fill } from '../init/templates.ts';
 import { watchLimits } from '../notify/limits.ts';
 import { notifies } from '../notify/send.ts';
@@ -27,7 +28,7 @@ const BODY_LIMIT = 200_000;
 
 export type Ui = { url: string; port: number; key: string | undefined; jobs: Jobs; close: () => Promise<void> };
 /** `key` is undefined for a read-only board on this computer. `allowHost` is the name a proxy serves the board under. */
-type Site = { ctx: Context; port: number; key: string | undefined; readOnly: boolean; allowHost: string | undefined; jobs: Jobs; agents: Agents; files: Files };
+type Site = { ctx: Context; port: number; key: string | undefined; readOnly: boolean; allowHost: string | undefined; jobs: Jobs; agents: Agents; files: Files; html: string };
 
 const listen = (server: Server, port: number) => new Promise<void>((resolve, reject) => {
   server.once('error', reject);
@@ -48,20 +49,30 @@ function send(response: ServerResponse, status: number, type: string, body: stri
 const json = (response: ServerResponse, status: number, data: unknown) => send(response, status, 'application/json; charset=utf-8', JSON.stringify(data));
 
 /** The page asks every few seconds, often from a phone: an answer it already has is not sent again, and a new one is packed. */
-function state(site: Site, { headers }: IncomingMessage, response: ServerResponse): void {
+function state(site: Site, request: IncomingMessage, response: ServerResponse): void {
+  const { headers } = request;
   const project = projectName(site.ctx);
-  const app = { manifest: `/manifest.webmanifest${site.allowHost ? `?pass=${appPass(site)}` : ''}`, icon: iconPath(project) };
+  const app = { manifest: manifestPath(site), icon: iconPath(project) };
   const body = JSON.stringify({ ...uiState(site.ctx, site.jobs.list(site.ctx), site.readOnly), app });
   const mark = createHash('sha256').update(body).digest('base64url').slice(0, 22);
+  // They have the key, so the next page they load may carry the project's name.
+  if (!knowsName(site, request)) response.setHeader('Set-Cookie', `${appCookie(site)}=${appPass(site)}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${headers.host?.toLowerCase() === site.allowHost ? '; Secure' : ''}`);
   if (headers['x-factory-have'] === mark) return send(response, 204, 'application/json; charset=utf-8', '');
   const packed = /\bgzip\b/.test(String(headers['accept-encoding'] ?? ''));
   send(response, 200, 'application/json; charset=utf-8', packed ? gzipSync(body) : body, { 'X-Factory-State': mark, ...packed && { 'Content-Encoding': 'gzip' } });
 }
 
-function page(response: ServerResponse): void {
+const escaped = (text: string) => text.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
+
+/** A phone names an installed app after the page as it was sent, so the name is in it from the start for those who may know it. */
+function page(site: Site, request: IncomingMessage, response: ServerResponse): void {
   // A new nonce each time: only the page's own style and script run.
   const nonce = randomBytes(16).toString('base64');
-  const html = fill(readFileSync(new URL('../../templates/ui.html', import.meta.url), 'utf8'), { nonce });
+  const project = knowsName(site, request) ? projectName(site.ctx) : undefined;
+  const html = fill(site.html, {
+    nonce, app: escaped(project ?? 'Factory'), title: escaped(project === undefined ? 'Board' : `${project} board`),
+    manifest: project === undefined ? '/manifest.webmanifest' : manifestPath(site), icon: iconPath(project),
+  });
   send(response, 200, 'text/html; charset=utf-8', html, {
     'Content-Security-Policy': `default-src 'none'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; media-src 'self'; frame-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   });
@@ -124,6 +135,15 @@ const filePass = ({ key }: Site, id: string) => createHmac('sha256', key!).updat
 /** Opens the app's description with the project's name, and nothing else. */
 const appPass = ({ key }: Site) => createHmac('sha256', key!).update('app').digest('base64url');
 
+const manifestPath = (site: Site) => `/manifest.webmanifest${site.allowHost ? `?pass=${appPass(site)}` : ''}`;
+
+/** Cookies are shared between the ports of a name, and so between the boards of several projects. */
+const appCookie = ({ port }: Site) => `factory-app-${port}`;
+
+/** The cookie holds the pass for the name, never the key: it opens nothing else. */
+const knowsName = (site: Site, { headers }: IncomingMessage) => !site.allowHost
+  || (headers.cookie ?? '').split(/;\s*/).some((one) => sameKey(one, `${appCookie(site)}=${appPass(site)}`));
+
 const noKey = (ctx: Context) => new Refused(`This page has no key, or an old one. Open the address that ${ctx.commands.tickets} ui printed.`, 401);
 
 /** Why this request may not change anything, or undefined. */
@@ -155,7 +175,7 @@ async function look(site: Site, path: string, query: URLSearchParams, request: I
   const orMissing = (data: unknown, error: string) => (data === undefined ? json(response, 404, { error }) : json(response, 200, data));
   const named = !allowHost || sameKey(query.get('pass'), appPass(site));
   const app = appFile(path, Number(query.get('color')), named ? projectName(ctx) : undefined);
-  if (path === '/') page(response);
+  if (path === '/') page(site, request, response);
   else if (app) send(response, 200, app.type, app.body, app.policy ? { 'Content-Security-Policy': app.policy } : {});
   else if (path === '/api/state') state(site, request, response);
   else if (path === '/api/agents') json(response, 200, await agents.read(ctx, query.has('fresh')));
@@ -196,7 +216,10 @@ async function handle(site: Site, request: IncomingMessage, response: ServerResp
 /** `port` is binding: taken means failure. Without it, `preferred` or else any free one. */
 export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, readOnly = false, allowHost }: { port?: number; preferred?: number; readOnly?: boolean; allowHost?: string } = {}): Promise<Ui> {
   const key = allowHost ? keptKey(ctx, readOnly) : readOnly ? undefined : randomBytes(24).toString('base64url');
-  const site: Site = { ctx, port: 0, key, readOnly, allowHost, jobs: new Jobs(), agents: new Agents(), files: new Files() };
+  // The page is kept with the version it belongs to: an update on disk must not pair a new page with this older server.
+  factoryVersion();
+  const html = readFileSync(new URL('../../templates/ui.html', import.meta.url), 'utf8');
+  const site: Site = { ctx, port: 0, key, readOnly, allowHost, jobs: new Jobs(), agents: new Agents(), files: new Files(), html };
   const server = createServer((request, response) => void handle(site, request, response));
   try {
     await listen(server, port ?? preferred);

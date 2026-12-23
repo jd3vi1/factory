@@ -3,6 +3,7 @@ import { chmodSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'n
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { newerOnDisk } from '../src/factory-version.ts';
 import { rememberPull } from '../src/release/pulls.ts';
 import { writeStatus } from '../src/runner-status/status.ts';
 import { uiCommand } from '../src/cli/ui.ts';
@@ -19,8 +20,8 @@ afterEach(async () => {
   repo.done();
 });
 
-function project(): Repo {
-  repo = tempRepo({ remote: false, files: { '.gitignore': '.factory/\n' } });
+function project(config = {}): Repo {
+  repo = tempRepo({ remote: false, config, files: { '.gitignore': '.factory/\n' } });
   return repo;
 }
 async function serve(options: Parameters<typeof startUi>[1] = { port: 0 }) {
@@ -528,9 +529,9 @@ describe('ui agents', () => {
 describe('ui behind a proxy', () => {
   const allowHost = 'board.example.test';
   /** As the proxy passes it on: its name as Host, HTTPS outside. */
-  const via = (ui: Ui, path: string, { key, host = allowHost, method = 'GET', body, origin }: { key?: string; host?: string; method?: string; body?: string; origin?: string } = {}) =>
+  const via = (ui: Ui, path: string, { key, host = allowHost, method = 'GET', body, origin, cookie }: { key?: string; cookie?: string; host?: string; method?: string; body?: string; origin?: string } = {}) =>
     new Promise<{ status: number; headers: Record<string, unknown>; body: string }>((resolve, reject) => {
-      const headers = { host, ...key && { 'x-factory-key': key }, ...origin && { origin }, ...body && { 'content-type': 'application/json' } };
+      const headers = { host, ...key && { 'x-factory-key': key }, ...cookie && { cookie }, ...origin && { origin }, ...body && { 'content-type': 'application/json' } };
       request({ host: '127.0.0.1', port: ui.port, path, method, headers }, (response) => {
         let text = '';
         response.on('data', (chunk) => { text += chunk; });
@@ -560,6 +561,28 @@ describe('ui behind a proxy', () => {
     expect((await via(ui, '/')).headers['content-security-policy']).toContain("manifest-src 'self'; worker-src 'self'");
     for (const body of [manifest.body, worker.body]) expect(body).not.toContain(ui.key!);
     expect((await via(ui, '/manifest.webmanifest', { host: 'evil.test' })).status).toBe(403);
+  });
+
+  it('sends the page with the project\'s name to a browser that has shown the key', async () => {
+    project({ project: { name: 'A & "B" <c>' } });
+    const ui = await serve({ port: 0, allowHost });
+    const plain = await via(ui, '/');
+    expect(plain.body).toContain('<meta name="apple-mobile-web-app-title" content="Factory">');
+    expect(plain.body).not.toMatch(/A &|\{\{/);
+    expect((await via(ui, '/api/state')).headers['set-cookie']).toBeUndefined();
+
+    const [given] = (await via(ui, '/api/state', { key: ui.key })).headers['set-cookie'] as string[];
+    expect(given).toMatch(/; HttpOnly; SameSite=Lax; Secure$/);
+    expect(given).not.toContain(ui.key!);
+    const cookie = given!.split(';')[0]!;
+    const { body } = await via(ui, '/', { cookie: `other=1; ${cookie}` });
+    expect(body).toContain('content="A &#38; &#34;B&#34; &#60;c&#62;">');
+    expect(body).toMatch(/<link rel="manifest" href="\/manifest\.webmanifest\?pass=[\w-]+"/);
+    expect(body).toMatch(/<link rel="apple-touch-icon" href="\/icon\.png\?color=\d"/);
+    // It is for the name alone, and is not sent again.
+    expect((await via(ui, '/api/state', { cookie })).status).toBe(401);
+    expect((await via(ui, '/api/state', { key: ui.key, cookie })).headers['set-cookie']).toBeUndefined();
+    expect((await via(ui, '/', { cookie: `${cookie}x` })).body).toContain('content="Factory">');
   });
 
   it('shows nothing without the key, under any name, and takes changes from its own HTTPS page only', async () => {
@@ -625,12 +648,20 @@ describe('ui behind a proxy', () => {
   });
 });
 
+describe('ui after an update', () => {
+  it('tells which version has taken its place on disk', () => {
+    expect(newerOnDisk()).toBeNull();
+    expect(newerOnDisk(() => '99.0.0')).toBe('99.0.0');
+    expect(newerOnDisk(() => { throw new Error('half installed'); })).toBeNull();
+  });
+});
+
 describe('ui page', () => {
   it('never parses text as HTML and asks nothing of other hosts', () => {
     project();
     const page = readFileSync(new URL('../templates/ui.html', import.meta.url), 'utf8');
     expect(page).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
     expect(page).not.toMatch(/https?:\/\/|['"(]\/\/|@import|\ssrc=|\sstyle=/);
-    expect(page.match(/<link[^>]*href="[^"]*"/g)?.map((link) => /href="(.*)"/.exec(link)![1])).toEqual(['/manifest.webmanifest', '/icon.png', '/icon.png']);
+    expect(page.match(/<link[^>]*href="[^"]*"/g)?.map((link) => /href="(.*)"/.exec(link)![1])).toEqual(['{{manifest}}', '{{icon}}', '{{icon}}']);
   });
 });

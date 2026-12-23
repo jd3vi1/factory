@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#252a33" media="(prefers-color-scheme: dark)">
-<meta name="apple-mobile-web-app-title" content="Factory">
-<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
-<link rel="icon" href="/icon.png">
-<link rel="apple-touch-icon" href="/icon.png">
-<title>Board</title>
+<meta name="apple-mobile-web-app-title" content="{{app}}">
+<link rel="manifest" href="{{manifest}}" crossorigin="use-credentials">
+<link rel="icon" href="{{icon}}">
+<link rel="apple-touch-icon" href="{{icon}}">
+<title>{{title}}</title>
 <style nonce="{{nonce}}">
 :root { color-scheme: light dark; --bg: #f1f3f6; --panel: #fff; --sunk: #e1e5eb; --text: #0f1217; --dim: #434a55; --line: #b4bbc6; --accent: #0a4db0; --on-accent: #fff; --warn: #7a3f00; --bad: #9c0618; --good: #0f5a30; }
 @media (prefers-color-scheme: dark) { :root { --bg: #0c0e11; --panel: #252a33; --sunk: #161920; --text: #f5f6f8; --dim: #c0c6d0; --line: #4d5563; --accent: #9cc0ff; --on-accent: #0b1a30; --warn: #ffc670; --bad: #ffa9ad; --good: #8ce0ae; } }
@@ -268,6 +268,7 @@ body:not([data-view=board]) #picked, body:not([data-view=runs]) #runs, body:not(
 </header>
 <main>
   <div id="notice" class="banner bad" role="alert" hidden></div>
+  <div id="update" class="banner warn" role="status" hidden></div>
   <div id="access" class="banner dim" hidden></div>
   <p id="summary" class="dim banner" hidden></p>
   <section id="needs" aria-label="Needs you" hidden></section>
@@ -589,17 +590,40 @@ const command = (text) => bar(el('code', null, text), button('Copy', () => copy(
 const link = (id, where) => ticket(id) ? button(id, () => open(id), { className: 'link', key: where + ':' + id }) : el('strong', null, id);
 const runButton = (t, where, props) => can(t, 'run') && button(t.attempts ? 'Continue' : 'Run', () => runForm(t), { key: where + '-run:' + t.id, aria: (t.attempts ? 'Continue ' : 'Run ') + t.id, ...props });
 
+const appName = () => document.querySelector('meta[name=apple-mobile-web-app-title]');
+/**
+ * A phone names an installed app after the page as it was sent, and the first one is sent before the server knows that
+ * this browser has the key. True when the page was loaded again for its name: once, and only if the key is kept.
+ */
+function loadedAgain() {
+  try {
+    if (appName().content === state.project) { sessionStorage.removeItem('factory-named'); return false; }
+    if (store().getItem('factory-key') !== key || sessionStorage.getItem('factory-named')) return false;
+    sessionStorage.setItem('factory-named', 'yes');
+  } catch { return false; }
+  location.reload();
+  return true;
+}
+let firstVersion = '';
 function header() {
   const { totals } = state;
   document.title = state.project + ' board';
   // Installed from here, the app carries this project's name and colour.
-  document.querySelector('meta[name=apple-mobile-web-app-title]').content = state.project;
-  for (const link of document.querySelectorAll('link')) {
+  appName().content = state.project;
+  if (state.app) for (const link of document.querySelectorAll('link')) {
     const address = link.rel === 'manifest' ? state.app.manifest : state.app.icon;
     if (link.getAttribute('href') !== address) link.setAttribute('href', address);
   }
   $('project').textContent = state.project;
   $('version').textContent = 'factory ' + state.factory;
+  firstVersion = firstVersion || state.factory;
+  const news = state.installed ? 'factory ' + state.installed + ' is installed, but this board still runs ' + state.factory + '. Stop it where it runs, then start it again with the same command.'
+    : firstVersion !== state.factory ? 'This board now runs factory ' + state.factory + '. Reload the page to use it. ' : '';
+  $('update').hidden = !news;
+  if ($('update').dataset.news !== news) {
+    $('update').dataset.news = news;
+    $('update').replaceChildren(news, ...(news && !state.installed ? [button('Reload', () => location.reload())] : []));
+  }
   $('spend').textContent = [totals.cost, totals.time && totals.time + ' agent time'].filter(Boolean).join(' · ');
   $('summary').textContent = state.unattended || '';
   $('summary').hidden = !state.unattended;
@@ -1148,8 +1172,9 @@ async function poll() {
     const data = same ? state : await response.json();
     if (response.ok) {
       if (!same) stateMark = response.headers.get('X-Factory-State');
-      const before = state && opened && ticket(opened);
+      const first = !state, before = state && opened && ticket(opened);
       state = data;
+      if (first && loadedAgain()) return;
       updatedAt = new Date().toISOString();
       notice('');
       update();

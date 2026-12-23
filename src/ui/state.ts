@@ -2,7 +2,7 @@
 import { basename } from 'node:path';
 import { allRuns } from '../cli/status.ts';
 import type { Context } from '../context.ts';
-import { factoryVersion } from '../factory-version.ts';
+import { factoryVersion, newerOnDisk } from '../factory-version.ts';
 import { mainRef, readTicketBranches } from '../git/branches.ts';
 import { pullLink } from '../release/pulls.ts';
 import { unavailable } from '../runner/preflight.ts';
@@ -135,6 +135,7 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
   return {
     project: projectName(ctx),
     factory: factoryVersion(),
+    installed: newerOnDisk(),
     readOnly,
     git: { mode, main, push },
     limits: { warnAt: ctx.config.agents.limits.warnAt, stopAt: ctx.config.agents.limits.stopAt },

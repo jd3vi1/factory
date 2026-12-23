@@ -86,9 +86,11 @@ factory ui --port 4748 --allow-host <machine>.<tailnet>.ts.net:8443
 - **iPhone and iPad:** in Safari, Share, then Add to Home Screen.
 - **Android:** in Chrome, the menu, then Add to Home screen or Install app.
 
-The name is `project.name` in the config, or else the folder's. The app may have storage of its own: if it asks for the key, paste the printed address there once. It shows the board live and keeps no copy of it, so it needs the connection to your server; when the board is out of reach, it says what to check.
+The name is `project.name` in the config, or else the folder's. An app keeps the name it was installed with: to change it, remove the app and add it again. The app may have storage of its own: if it asks for the key, paste the printed address there once. It shows the board live and keeps no copy of it, so it needs the connection to your server; when the board is out of reach, it says what to check.
 
 On a public name, add a sign-in of the proxy's own in front. A proxy must pass on the `Host` it was asked for (Caddy does; nginx needs `proxy_set_header Host $host;`).
+
+After updating factory, restart the board: until then it goes on with the version it started with, and says so.
 
 To keep it running, use a service under the user that owns the checkout and is signed in to the agents, never root. With systemd, `KillMode=process` lets runs go on when the board restarts:
 
