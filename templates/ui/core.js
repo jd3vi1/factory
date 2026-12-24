@@ -6,7 +6,7 @@
  * and `needsRows` for the ticket list. `tab` names the menu entry it belongs to. `watch(today, params)` returns the part
  * of `today` it is drawn from, when a redraw for anything else would disturb it.
  */
-import { asks } from './asks.js';
+import { asks, updateNews } from './asks.js';
 
 export const $ = (id) => document.getElementById(id);
 
@@ -348,16 +348,32 @@ function about() {
   $('number').textContent = today.factory;
   document.title = (current.module?.title ? current.module.title + ', ' : '') + today.project;
   firstVersion ||= today.factory;
-  const news = today.installed ? 'factory ' + today.installed + ' is installed, but this board still runs ' + today.factory + '. '
-    : firstVersion !== today.factory ? 'This board now runs factory ' + today.factory + '. ' : '';
-  // Updating is for whoever looks after the board.
-  $('update').hidden = !news || isSimple();
-  draw('update', news + canAct(), () => [news, today.installed ? go('Restart the board', 'project') : button('Reload', () => location.reload())]);
+  const { words, press } = updateNews(today, firstVersion, isSimple());
+  $('update').hidden = !words;
+  draw('update', [mode, words, press, canAct()], () => [words, {
+    reload: () => button('Reload', () => location.reload()),
+    restart: () => canAct() && button('Restart the board', askRestart),
+    update: () => canAct() && button('Update', askUpdate),
+    // The reason is on the Project screen, which the simple view does not have.
+    failed: () => (isSimple() ? canAct() && button('Try again', askUpdate) : go('See why', 'project')),
+  }[press]?.()]);
 }
 let firstVersion = '';
 /** Both homes show a list beside what is open, or on a phone the list alone. */
 const wideScreen = matchMedia('(min-width: 900px)');
 export const isWide = () => wideScreen.matches;
+export const askRestart = () => ask({
+  title: 'Restart the board?', label: 'Restart the board', note: 'It closes and starts again with the factory that is installed. That takes a few seconds, and this page finds it by itself.',
+  submit: () => send({ action: 'restart' }),
+});
+/** Installs the newer factory that the page has just named. */
+export function askUpdate() {
+  const version = app.today.update.latest;
+  ask({
+    title: 'Update to factory ' + version + '?', label: 'Update', note: 'It is installed, and the board closes and starts again with it. This page finds it by itself. Nothing can be built meanwhile.',
+    submit: () => send({ action: 'update', version }),
+  });
+}
 
 export function redraw() {
   about();

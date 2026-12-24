@@ -7,7 +7,7 @@ import { readTicket } from '../src/tickets/store.ts';
 import { uiState } from '../src/ui/state.ts';
 import { today } from '../src/ui/views.ts';
 // @ts-expect-error The page's modules are plain JavaScript.
-import { afterYes, asks, headline, markOf, standing, technical, unsettled } from '../templates/ui/asks.js';
+import { afterYes, asks, headline, markOf, standing, technical, unsettled, updateNews } from '../templates/ui/asks.js';
 import { tempRepo, type Repo } from './helpers/repo.ts';
 
 let repo: Repo;
@@ -78,6 +78,19 @@ describe('the simple view', () => {
     expect(left(before)).toBe(0);
     expect(left(at('answered', { at: '10:00', attempts: 1 }))).toBe(0);
     expect(left(at('approve', { at: '10:05', attempts: 2 }))).toBe(1);
+  });
+
+  it('offers an update in both views', () => {
+    const news = (today: object, simple: boolean) => (updateNews as (today: object, first: string, simple: boolean) => { press: string | null; words: string })({ factory: '1.0.0', installed: null, ...today }, '1.0.0', simple);
+    const cases: [object, string | null][] = [
+      [{ update: { latest: '1.1.0', state: 'waiting' } }, 'update'], [{ update: { latest: '1.1.0', state: 'failed' } }, 'failed'],
+      [{ update: { latest: '1.1.0', state: 'installing' } }, null], [{ installed: '1.1.0' }, 'restart'], [{ factory: '1.1.0' }, 'reload'],
+    ];
+    for (const [today, press] of cases) for (const simple of [true, false]) {
+      expect(news(today, simple).press).toBe(press);
+      expect(news(today, simple).words).not.toBe('');
+    }
+    expect(news({}, true).words).toBe('');
   });
 
   it('says where work stands without the board\'s own terms', () => {

@@ -40,3 +40,14 @@ export function standing(row, names) {
   if (row.noDesign) return 'Has to be drawn first';
   return row.draft ? 'A plan to read' : 'Not started yet';
 }
+
+/** What the banner says about factory's own version, and which button goes with it. `first` is the version this page came with. */
+export function updateNews(today, first, simple) {
+  const { latest, state } = today.update || {}, say = (press, plain, detailed) => ({ press, words: simple ? plain : detailed });
+  if (state === 'installing') return say(null, 'Factory is being updated. This page comes back by itself.', 'Installing factory ' + latest + '. The board restarts by itself.');
+  if (today.installed) return say('restart', 'Factory ' + today.installed + ' is ready. It needs a restart, which takes a few seconds. ', 'factory ' + today.installed + ' is installed, but this board still runs ' + today.factory + '. ');
+  if (first !== today.factory) return say('reload', 'Factory was updated to ' + today.factory + '. Load the page again to see it. ', 'This board now runs factory ' + today.factory + '. ');
+  if (latest && state === 'failed') return say('failed', 'The update to Factory ' + latest + ' did not work. Everything still works as before. ', 'Updating to factory ' + latest + ' did not work. ');
+  if (latest) return say('update', 'There is a newer Factory: ' + latest + '. ', 'factory ' + latest + ' is out. This board runs ' + today.factory + '. ');
+  return { press: null, words: '' };
+}

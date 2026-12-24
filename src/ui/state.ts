@@ -24,6 +24,7 @@ import { allowed, fingerprint, ownerOf, type Board } from './actions.ts';
 import { withoutRoot, type JobView } from './jobs.ts';
 import { liveSide } from './live.ts';
 import { builderRuns, formatCosts, formatSeconds, formatTokens, summarizeAgentUsage, type AgentAttempt } from '../usage/usage.ts';
+import type { UpdateView } from './update.ts';
 
 /** Reading a ticket's branch asks Git the same things again for every ticket; within one request the answers hold. */
 function remembering(ctx: Context): Context {
@@ -127,7 +128,7 @@ export function uiBoard(ctx: Context, jobs: readonly JobView[]): Board {
 
 export const projectName = (ctx: Context) => ctx.config.project.name ?? basename(ctx.root);
 
-export function uiState(context: Context, jobs: readonly JobView[] = [], readOnly = false) {
+export function uiState(context: Context, jobs: readonly JobView[] = [], readOnly = false, update?: UpdateView) {
   const ctx = remembering(context);
   const words = vocabulary(ctx.config);
   const { tickets: t } = ctx.commands;
@@ -144,6 +145,7 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
     project: projectName(ctx),
     factory: factoryVersion(),
     installed: newerOnDisk(),
+    ...(update && { update }),
     readOnly,
     git: { mode, main, push },
     limits: { warnAt: ctx.config.agents.limits.warnAt, stopAt: ctx.config.agents.limits.stopAt },

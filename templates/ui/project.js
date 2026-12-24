@@ -1,5 +1,5 @@
 /** Release and health: what waits for a release, whether the setup is sound, the agents, and the board itself. */
-import { act, ago, app, ask, bar, button, canAct, card, checked, clock, count, dim, el, list, meter, navigate, openRow, part, read, redraw, remember, send, tag, text } from './core.js';
+import { act, ago, app, ask, askRestart, askUpdate, bar, button, canAct, card, checked, clock, count, dim, el, list, meter, navigate, openRow, part, read, redraw, remember, send, tag, text } from './core.js';
 
 export const title = 'Project';
 
@@ -93,12 +93,11 @@ function agents() {
 }
 
 function board(today, commands) {
-  const restart = () => ask({
-    title: 'Restart the board?', label: 'Restart the board', note: 'It closes and starts again with the factory that is installed. That takes a few seconds, and this page finds it by itself.',
-    submit: () => send({ action: 'restart' }),
-  });
-  return card(text(today.installed ? 'factory ' + today.installed + ' is installed. This board still runs ' + today.factory + '.' : 'This board runs factory ' + today.factory + '.'),
-    canAct() && bar(button('Restart the board', restart, { className: today.installed ? 'primary' : '' }), commands.notifies && button('Send a test notice', act({ action: 'notify' }))));
+  const { latest, state: updating, said } = today.update || {};
+  return card(text(today.installed ? 'factory ' + today.installed + ' is installed. This board still runs ' + today.factory + '.' : 'This board runs factory ' + today.factory + '.' + (updating === 'installing' ? ' Installing ' + latest + '.' : latest ? ' The newest is ' + latest + '.' : '')),
+    said && el('div', { className: 'stack' }, el('strong', null, 'Updating to ' + latest + ' did not work'), el('pre', { className: 'wrap' }, said)),
+    canAct() && updating !== 'installing' && bar(latest && button(said ? 'Try again' : 'Update to ' + latest, askUpdate, { className: 'primary' }), button('Restart the board', askRestart, { className: today.installed ? 'primary' : '' }), today.update && !latest && button('Look for a newer factory', act({ action: 'update-look' })),
+      commands.notifies && button('Send a test notice', act({ action: 'notify' }))));
 }
 
 export function render({ today, data }) {

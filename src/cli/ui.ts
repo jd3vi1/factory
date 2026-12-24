@@ -5,9 +5,10 @@ import { notifies } from '../notify/send.ts';
 import { CLI_PATH } from '../runner/reload.ts';
 import { keyFile } from '../ui/key.ts';
 import { startUi } from '../ui/server.ts';
+import { Updates } from '../ui/update.ts';
 import { openFiles } from './open.ts';
 
-export type UiValues = { port?: string; open?: boolean; 'read-only'?: boolean; 'allow-host'?: string };
+export type UiValues = { port?: string; open?: boolean; 'read-only'?: boolean; 'allow-host'?: string; update?: string };
 
 /**
  * Between a board and the one it starts when the page asks for a restart, never for anyone else: the key, so that the
@@ -28,7 +29,7 @@ function take(ctx: Context, name: string): string | undefined {
   return value;
 }
 
-export async function uiCommand(ctx: Context, { port, open, 'read-only': readOnly = false, 'allow-host': allowHost }: UiValues): Promise<number> {
+export async function uiCommand(ctx: Context, { port, open, 'read-only': readOnly = false, 'allow-host': allowHost, update }: UiValues): Promise<number> {
   const handed = take(ctx, UI_KEY_ENV);
   const restarted = take(ctx, RESTARTED_ENV) !== undefined && process.send !== undefined;
   if (port !== undefined && !(/^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)) {
@@ -37,12 +38,14 @@ export async function uiCommand(ctx: Context, { port, open, 'read-only': readOnl
   if (allowHost !== undefined && !/^[a-z\d]([a-z\d.-]*[a-z\d])?(:\d+)?$/i.test(allowHost)) {
     throw new Error(`--allow-host takes the name your proxy serves the board under, without https:// or a path, not "${allowHost}". For example: ${ctx.commands.tickets} ui --allow-host board.example.com`);
   }
+  if (update !== undefined && readOnly) throw new Error('--update is for a board that may change things. Leave out --read-only or --update.');
   let again = false;
   let stop = () => {};
   const stopped = new Promise<void>((resolve) => { stop = resolve; });
   const options = {
     port: port === undefined ? undefined : Number(port), readOnly, allowHost: allowHost?.toLowerCase(),
     restart: () => { setTimeout(() => { again = true; stop(); }, RESTART_MS); },
+    updates: update === undefined ? undefined : new Updates(update),
     key: handed,
   };
   const ui = await startUi(ctx, options);

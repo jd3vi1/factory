@@ -30,6 +30,7 @@ import * as live from './live.ts';
 import { Jobs, withoutRoot } from './jobs.ts';
 import * as setup from './setup.ts';
 import { projectName, uiBoard, uiChanges, uiDiff, uiState } from './state.ts';
+import type { Updates } from './update.ts';
 import { Lists, row, today, type State } from './views.ts';
 
 const DEFAULT_PORT = 4747;
@@ -38,7 +39,7 @@ const BODY_LIMIT = 200_000;
 
 export type Ui = { url: string; port: number; key: string | undefined; jobs: Jobs; close: () => Promise<void> };
 /** `key` is undefined for a read-only board on this computer. `allowHost` is the name a proxy serves the board under. */
-type Site = { ctx: Context; port: number; key: string | undefined; readOnly: boolean; allowHost: string | undefined; jobs: Jobs; agents: Agents; files: Files; assets: Assets; lists: Lists; seen?: { at: number; state: State }; configAt: number; restart?: () => void };
+type Site = { ctx: Context; port: number; key: string | undefined; readOnly: boolean; allowHost: string | undefined; jobs: Jobs; agents: Agents; files: Files; assets: Assets; lists: Lists; seen?: { at: number; state: State }; configAt: number; restart?: () => void; updates?: Updates };
 
 const listen = (server: Server, port: number) => new Promise<void>((resolve, reject) => {
   server.once('error', reject);
@@ -62,7 +63,7 @@ const json = (response: ServerResponse, status: number, data: unknown) => send(r
 const SAME_LOOK_MS = 700;
 
 function stateNow(site: Site): State {
-  if (!site.seen || Date.now() - site.seen.at > SAME_LOOK_MS) site.seen = { state: uiState(site.ctx, site.jobs.list(site.ctx), site.readOnly), at: Date.now() };
+  if (!site.seen || Date.now() - site.seen.at > SAME_LOOK_MS) site.seen = { state: uiState(site.ctx, site.jobs.list(site.ctx), site.readOnly, site.updates?.view()), at: Date.now() };
   return site.seen.state;
 }
 
@@ -205,7 +206,7 @@ async function act(site: Site, request: IncomingMessage, response: ServerRespons
 }
 
 /** What the parts of the page beyond tickets work with. */
-const host = (site: Site): Host => ({ ctx: site.ctx, jobs: site.jobs, state: () => stateNow(site), restart: site.restart, allowHost: site.allowHost });
+const host = (site: Site): Host => ({ ctx: site.ctx, jobs: site.jobs, state: () => stateNow(site), restart: site.restart, updates: site.updates, allowHost: site.allowHost });
 
 /** A page's own file. Its address changes with its content, so a browser never asks for it again. */
 function asset({ assets }: Site, address: string, { headers }: IncomingMessage, response: ServerResponse): void {
@@ -278,12 +279,12 @@ async function handle(site: Site, request: IncomingMessage, response: ServerResp
 }
 
 /** `port` is binding: taken means failure. Without it, `preferred` or else any free one. */
-export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, readOnly = false, allowHost, restart, key: handed }: { port?: number; preferred?: number; readOnly?: boolean; allowHost?: string; restart?: () => void; key?: string } = {}): Promise<Ui> {
+export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, readOnly = false, allowHost, restart, updates, key: handed }: { port?: number; preferred?: number; readOnly?: boolean; allowHost?: string; restart?: () => void; updates?: Updates; key?: string } = {}): Promise<Ui> {
   // A board that starts itself again hands its key on, so that the open page keeps working.
   const key = allowHost ? keptKey(ctx, readOnly) : readOnly ? undefined : handed ?? randomBytes(24).toString('base64url');
   // The page is kept with the version it belongs to: an update on disk must not pair a new page with this older server.
   factoryVersion();
-  const site: Site = { ctx, port: 0, key, readOnly, allowHost, jobs: new Jobs(), agents: new Agents(), files: new Files(), assets: readAssets(), lists: new Lists(), configAt: statSync(join(ctx.root, CONFIG_FILE), { throwIfNoEntry: false })?.mtimeMs ?? 0, restart };
+  const site: Site = { ctx, port: 0, key, readOnly, allowHost, jobs: new Jobs(), agents: new Agents(), files: new Files(), assets: readAssets(), lists: new Lists(), configAt: statSync(join(ctx.root, CONFIG_FILE), { throwIfNoEntry: false })?.mtimeMs ?? 0, restart, updates };
   const server = createServer((request, response) => void handle(site, request, response));
   try {
     await listen(server, port ?? preferred);
@@ -295,6 +296,10 @@ export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, re
   }
   site.port = (server.address() as AddressInfo).port;
   const { port: bound, jobs } = site;
+  if (updates) {
+    jobs.hold = () => (updates.view().state === 'installing' ? 'factory is being updated. Start this once the board is back.' : undefined);
+    updates.watch(ctx);
+  }
   // The settings as they are at each look, so a change counts without a restart.
   const latest = () => {
     refresh(site);
@@ -309,6 +314,7 @@ export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, re
     jobs,
     close: () => new Promise((resolve) => {
       for (const unwatch of watched) unwatch();
+      updates?.close();
       server.close(() => resolve());
       server.closeAllConnections();
     }),

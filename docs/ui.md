@@ -20,7 +20,7 @@ The switch at the top chooses a view, and each device remembers its own. **Detai
 
 A yes or an answer in Simple also builds the ticket on, so there is no second step to know about. If it cannot start, the answer is kept and the page says so. With `git.mode: "merge"`, that also means finished work is merged when its checks pass, with nobody asked again.
 
-Merging, stopped runs, usage limits and imported tickets are left to Detailed; Simple only says that something waits there. It is a choice of what to show, not a limit on what a person may do: anyone who can open the board can switch. For a page that can change nothing, use `--read-only`.
+A newer factory is offered in both views. Merging, stopped runs, usage limits and imported tickets are left to Detailed; Simple only says that something waits there. It is a choice of what to show, not a limit on what a person may do: anyone who can open the board can switch. For a page that can change nothing, use `--read-only`.
 
 Agents write in everyday words with the setting [`plainWords`](settings.md#everyday-words).
 
@@ -82,6 +82,7 @@ Files are read from the ticket's worktree or branch when it has one, else from t
 | Send a test notice | `factory notify` |
 | Change a setting | editing `factory.config.json` |
 | Restart the board | Ctrl-C, then `factory ui` again |
+| Update factory | with `--update`, see [Updating from the board](#updating-from-the-board) |
 
 What cannot be undone, costs money or changes main is asked first, with what will happen.
 
@@ -163,6 +164,20 @@ ExecStart=/usr/bin/env factory ui --allow-host board.example.com
 KillMode=process
 Restart=on-failure
 ```
+
+### Updating from the board
+
+```sh
+factory ui --update 'npm install --global @jd3vi1/factory@{version}'
+```
+
+With `--update`, the board asks npm every hour whether there is a newer factory and says so on every screen, with a button. **Project** has one to look right away. Pressing **Update** runs your command, with the version for `{version}`, and restarts the board. Without the option, the board asks nothing and offers nothing.
+
+- It is refused while a ticket is being built, and nothing can be started while it installs.
+- It installs only the version npm names as newest. When the command fails, the board goes on as it was and shows what the command said.
+- The command is run without a shell, as the user the board runs as. That user must be allowed to install factory.
+- Where the board is in a container, the command can ask the host to build a new one. If the board is replaced while the command runs, the page finds the new one by itself.
+- It is an option and not a setting, because agents can change files in the project.
 
 With `--allow-host`:
 
