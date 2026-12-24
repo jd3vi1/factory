@@ -79,6 +79,8 @@ const GROUPS: { title: string; fields: Field[] }[] = [
     { key: 'gate', label: 'Checks before a release', type: 'commands', named: { brackets: true }, ask: RUNS, hint: 'One per line as "name: command words". A run needs at least one. Other keys go after the name: "test [report=junit reportFile=out.xml rerunTimeouts]: npm test".' },
     { key: 'quickCheck', label: 'Quick checks', type: 'commands', named: {}, ask: RUNS, hint: 'Run before the checks above. One per line as "name: command words".' },
     { key: 'afterRelease', label: 'Checks after a release', type: 'commands', named: {}, ask: RUNS, hint: 'Slow checks on main. One per line as "name: command words".' },
+    { key: 'merge.before', label: 'Steps before a merge', type: 'commands', named: {}, ask: RUNS, hint: 'On the branch; what they change is merged with it. One per line as "name: command words".' },
+    { key: 'merge.after', label: 'Steps after a merge', type: 'commands', named: {}, ask: RUNS, hint: 'On the merged main. One per line as "name: command words".' },
     { key: 'verify.commands', label: 'Single checks', type: 'commands', named: { byName: true }, ask: RUNS, hint: 'One per line as "name: command words". A failure pattern stays with its name.' },
     { key: 'install', label: 'Install command', type: 'text', words: true, ask: RUNS, hint: 'Run in a new worktree. Empty: none.' },
   ] },

@@ -1,5 +1,5 @@
 /** One ticket: first what it asks of the person, then what it is, and everything that can be done with it. */
-import { act, agentName, app, ask, back, bar, button, can, canAct, card, checkMeter, count, dim, el, go, link, list, navigate, openRow, outbox, part, read, redraw, remember, send, text, track } from './core.js';
+import { act, agentName, app, ask, back, bar, button, can, canAct, card, checkMeter, count, dim, el, go, link, list, mergeSteps, navigate, openRow, outbox, part, read, redraw, remember, send, text, track } from './core.js';
 import { about, approve, askChanges, fileRoute, held, lineCounts, mayChange, picture } from './files.js';
 import { fold, isShort, prose } from './reading.js';
 import { answerBox, jobOf, liveButtons, questionBox } from './today.js';
@@ -39,7 +39,7 @@ async function askMerge(ticket) {
   ask({
     title: 'Merge ' + ticket.id + '?', label: 'Merge',
     note: [ticket.title, '', pull ? 'Its pull request is merged into ' + main + ' on your Git host.' : 'Its branch is merged into ' + main + '. If ' + main + ' has moved, the branch is brought up to date and checked again first.',
-      !pull && (push && mode !== 'local' ? main + ' is then pushed to the remote.' : 'Nothing is pushed.'), 'This cannot be undone from the board.'].filter((one) => one !== false).join('\n'),
+      !pull && (push && mode !== 'local' ? main + ' is then pushed to the remote.' : 'Nothing is pushed.'), mergeSteps(app.today.git), 'This cannot be undone from the board.'].filter((one) => one !== false).join('\n'),
     fields: releases ? [{ key: 'release', label: 'Release it too', type: 'checkbox', hint: 'Runs the release after the merge.' }] : [],
     submit: async ({ release }) => {
       const answer = await send({ action: 'merge', ids: [ticket.id], release: Boolean(release) });

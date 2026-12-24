@@ -93,6 +93,8 @@ A finished ticket has **Review and merge**, which says what will happen before i
 - With `git.mode` set to `pr` it merges the ticket's pull request with `gh`, and only as it was built and checked here: when someone has added a commit since, look at that first. Your Git host's own rules, such as required reviews, still hold.
 - Otherwise it merges the branch into main here, and pushes unless `git.push` is off. In `local` mode nothing is pushed. When main has moved since the ticket was built, the branch is rebased first, and when more than tickets changed the gate runs again on the two together.
 
+A project can add [its own steps](settings.md#steps-around-a-merge) before and after a merge, such as a version and a tag; the question names them.
+
 A conflict, a failed gate or uncommitted work stops it with what to do, and leaves main and the branch as they were. It never forces anything. With `release.when: "after-merge"` you can release in the same step.
 
 ## Settings from the board

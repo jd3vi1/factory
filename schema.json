@@ -71,14 +71,17 @@
     "budget": {
       "$ref": "#/$defs/__schema33"
     },
-    "afterRelease": {
+    "merge": {
       "$ref": "#/$defs/__schema34"
     },
-    "notify": {
+    "afterRelease": {
       "$ref": "#/$defs/__schema35"
     },
-    "prompt": {
+    "notify": {
       "$ref": "#/$defs/__schema36"
+    },
+    "prompt": {
+      "$ref": "#/$defs/__schema37"
     }
   },
   "required": [
@@ -836,6 +839,53 @@
       "additionalProperties": false
     },
     "__schema34": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "before": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/__schema4"
+              },
+              "run": {
+                "$ref": "#/$defs/__schema13"
+              }
+            },
+            "required": [
+              "name",
+              "run"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "after": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/__schema4"
+              },
+              "run": {
+                "$ref": "#/$defs/__schema13"
+              }
+            },
+            "required": [
+              "name",
+              "run"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema35": {
       "default": [],
       "type": "array",
       "items": {
@@ -855,7 +905,7 @@
         "additionalProperties": false
       }
     },
-    "__schema35": {
+    "__schema36": {
       "default": {},
       "type": "object",
       "properties": {
@@ -881,7 +931,7 @@
       },
       "additionalProperties": false
     },
-    "__schema36": {
+    "__schema37": {
       "default": {},
       "type": "object",
       "properties": {

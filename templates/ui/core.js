@@ -40,6 +40,8 @@ export function icon(name, className = '') {
 
 // Words and numbers.
 export const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
+/** The project's own steps around a merge, for the question before it; false when there are none. */
+export const mergeSteps = ({ before = [], after = [] }) => (before.length + after.length > 0) && [before.length && 'Before it: ' + before.join(', ') + '.', after.length && 'After it: ' + after.join(', ') + '.'].filter(Boolean).join(' ');
 export function ago(iso) {
   const total = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)) || 0, minutes = Math.floor(total / 60), hours = Math.floor(minutes / 60);
   return total < 60 ? total + 's' : minutes < 60 ? minutes + 'm' : hours < 48 ? hours + 'h ' + (minutes % 60) + 'm' : Math.floor(hours / 24) + ' days';

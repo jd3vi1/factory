@@ -23,6 +23,7 @@ const valid: Record<string, unknown> = {
     install: ['npm', 'ci'],
     commands: { tickets: 'npm run tickets --' },
     gate: [{ name: 'test', run: ['npm', 'test'], report: 'vitest-json', rerunTimeouts: true }],
+    merge: { before: [{ name: 'version', run: ['npm', 'run', 'release'] }], after: [{ name: 'tag', run: ['npm', 'run', 'tag'] }] },
     quickCheck: [{ name: 'types', run: ['npm', 'run', 'typecheck'] }],
     verify: { commands: { unit: { run: ['npm', 'test'], failurePattern: 'FAIL' } } },
     ports: { reserved: [3000], probe: { web: 3100 }, perRun: { base: 4000, size: 10 } },

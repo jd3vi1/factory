@@ -1,5 +1,5 @@
 /** Release and health: what waits for a release, whether the setup is sound, the agents, and the board itself. */
-import { act, ago, app, ask, askRestart, askUpdate, bar, button, canAct, card, checked, clock, count, dim, el, list, meter, navigate, openRow, part, read, redraw, remember, send, tag, text } from './core.js';
+import { act, ago, app, ask, askRestart, askUpdate, bar, button, canAct, card, checked, clock, count, dim, el, list, mergeSteps, meter, navigate, openRow, part, read, redraw, remember, send, tag, text } from './core.js';
 
 export const title = 'Project';
 
@@ -31,7 +31,7 @@ function release(today, commands) {
   const listed = (tickets) => el('ul', null, tickets.map((one) => el('li', null, one.id + ' ' + one.title)));
   const merge = () => ask({
     title: releases ? 'Merge and release?' : 'Merge?', label: releases ? 'Merge and release' : 'Merge',
-    note: el('div', { className: 'stack' }, text((git.mode === 'pr' ? 'Their pull requests are merged into ' : 'These are merged into ') + git.main + (git.mode === 'pr' ? ' on your Git host.' : pushes && !releases ? ' and pushed to the remote.' : '.') + after), listed(open)),
+    note: el('div', { className: 'stack' }, text((git.mode === 'pr' ? 'Their pull requests are merged into ' : 'These are merged into ') + git.main + (git.mode === 'pr' ? ' on your Git host.' : pushes && !releases ? ' and pushed to the remote.' : '.') + after), mergeSteps(git) && text(mergeSteps(git)), listed(open)),
     submit: () => start({ action: 'merge', ids: open.map(({ id }) => id), release: releases }),
   });
   const only = () => ask({

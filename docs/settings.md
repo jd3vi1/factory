@@ -36,6 +36,7 @@
 | `agents.limits.wait` | `false` | When out of usage, wait for the reset and carry on, instead of stopping with the time and commands. `factory run --wait` does the same. A limit stop does not use up a retry, is recorded as `Usage limit` and exits 2. In a list, a `--worktree` batch or an unattended run, that agent's other tickets are skipped and the rest go on |
 | `agents.limits.handoff` | `[]` | Agents that take over, in this order, when one runs out of usage, such as `["codex", "claude"]`. For runs with `--parallel` and from the board. The next one that is installed and not out itself gets the branch with its work, and runs with its own default model. With `wait` on, the run waits instead |
 | `budget` | none | `{ perRun, perTicket, unit, assume }`. `unit` is `usd` (default) or `credits`; costs in different units are never added together. See [unattended.md](unattended.md) |
+| `merge.before`, `after` | `[]` | Steps `{ name, run }` around `factory merge`: on the branch, and on the merged main. See [Steps around a merge](#steps-around-a-merge) |
 | `afterRelease` | `[]` | Steps `{ name, run }`: slow checks on main after a release, never part of the gate. A new failure files a bug ticket |
 | `notify.on` | `["limit"]` | What `factory ui` tells you about while it is up: `limit`, `question`, `review`, `checks`, `stopped`. See [notices](ui.md#notices) |
 | `notify.run` | none | A command run for each notice. See [notices](ui.md#notices) |
@@ -54,6 +55,23 @@ With releases made during the run, two branches that are not merged yet both tak
 - A run leaves the version, the log, the tags and the board alone. It writes what it built and checked into the ticket (`logText`), marks it `unreleased`, and puts the same text in the pull request.
 - After merging (merge commit, squash or rebase), run `factory release`. For every ticket that is finished in main and not released, oldest arrival first, it bumps the patch version, writes the log entry, closes the ticket with the version, commits and tags. With no version source or log it only closes tickets. Running it again changes nothing. The `afterRelease` checks run when it released something.
 - It pushes main and the tags only when `git.push` is `true` and `git.mode` is `merge` or `pr`. A protected main will refuse that push; the message gives the command to retry. `local` mode never pushes.
+
+## Steps around a merge
+
+For a project with its own way to make a version. `factory merge`, and **Merge** on the board, run them; both lists are empty by default.
+
+```json
+"merge": {
+  "before": [{ "name": "version", "run": ["npm", "run", "release"] }],
+  "after": [{ "name": "tag", "run": ["npm", "run", "release:tag"] }]
+}
+```
+
+- **`before`** runs on the ticket's branch once main is in it, after `install`. What the steps change is committed there, pushed when there is a pull request, and merged with the ticket. For a pull request, main is merged into its branch first, and when more than tickets changed the gate runs again. A conflict, a failed gate or a failed step stops the merge and leaves the branch as it was.
+- **`after`** runs on the merged main, as the remote has it when it was a pull request, in a detached worktree of its own, after `install`. When a step fails the merge stands, and the message lists the commands left to run by hand.
+- Write steps that are safe to run twice: when the Git host refuses a merge, the next try runs `before` again.
+- `FACTORY_MERGE` holds the ticket's id while they run.
+- They need `git.mode` `pr` or `local`. With `merge` a run merges by itself and would skip them, so that is refused. A merge made on the Git host's own page skips them too.
 
 ## Running tickets side by side
 

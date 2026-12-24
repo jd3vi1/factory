@@ -147,7 +147,7 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
     installed: newerOnDisk(),
     ...(update && { update }),
     readOnly,
-    git: { mode, main, push },
+    git: { mode, main, push, before: ctx.config.merge.before.map(({ name }) => name), after: ctx.config.merge.after.map(({ name }) => name) },
     limits: { warnAt: ctx.config.agents.limits.warnAt, stopAt: ctx.config.agents.limits.stopAt },
     budgetUnit: ctx.config.budget?.unit ?? 'usd',
     problem: unavailable(ctx).join('\n') || null,

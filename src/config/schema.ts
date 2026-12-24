@@ -174,6 +174,11 @@ export const configSchema = z.strictObject({
     /** The likely cost of an attempt when too little history says. */
     assume: z.number().positive().optional(),
   }).optional(),
+  /** The project's own steps around `factory merge`: on the branch, whose changes go in with it, and on the merged main. */
+  merge: z.strictObject({
+    before: z.array(z.strictObject({ name: key, run: command })).default([]),
+    after: z.array(z.strictObject({ name: key, run: command })).default([]),
+  }).prefault({}),
   /** Slow checks run on main after a release, apart from the gate. */
   afterRelease: z.array(z.strictObject({ name: key, run: command })).default([]),
   /** What `factory ui` tells you about, and by which command. The ntfy address is in the environment instead. */
@@ -191,6 +196,9 @@ export const configSchema = z.strictObject({
   unique(config.tickets.types, ['tickets', 'types']);
   unique(config.tickets.priorities, ['tickets', 'priorities']);
   unique(config.gate.map(({ name }) => name), ['gate']);
+  for (const side of ['before', 'after'] as const) {
+    if (config.git.mode === 'merge' && config.merge[side].length) ctx.addIssue({ code: 'custom', path: ['merge', side], message: 'Needs git.mode "pr" or "local": with "merge" a run merges by itself, without these steps' });
+  }
   config.gate.forEach(({ report, rerunTimeouts }, index) => {
     if (rerunTimeouts && (!report || report === 'plain')) {
       ctx.addIssue({ code: 'custom', path: ['gate', index, 'rerunTimeouts'], message: 'Requires a report that names failing tests' });

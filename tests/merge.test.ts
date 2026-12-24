@@ -23,6 +23,25 @@ async function finished(options: RepoOptions, ids = [1], env: NodeJS.ProcessEnv 
 const status = (r: Repo, id: string) => (JSON.parse(r.git('show', `main:docs/tickets/${id}-sample.json`)) as { status: string }).status;
 const worktrees = (r: Repo) => r.git('worktree', 'list', '--porcelain').match(/^worktree /gm)!.length;
 
+/** A `gh` that merges on the remote as the host would, or refuses when told to. */
+function fakeGh(r: Repo): NodeJS.ProcessEnv {
+  const bin = join(r.root, 'bin');
+  r.write('gh', `#!${process.execPath}
+const { execFileSync } = require('node:child_process'), fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(join(r.root, 'calls'))}, args.join(' ') + '\\n');
+if (args[1] === 'list') console.log('[]');
+else if (args[1] !== 'merge') console.log('https://github.com/o/r/pull/1');
+else if (process.env.GH_REFUSES) { console.error('Pull request is not mergeable'); process.exit(1); }
+else {
+  const git = (...rest) => execFileSync('git', ['--git-dir', ${JSON.stringify(r.origin)}, ...rest], { encoding: 'utf8' }).trim();
+  git('update-ref', 'refs/heads/main', git('commit-tree', args[2] + '^{tree}', '-p', 'main', '-p', args[2], '-m', 'merged'));
+}
+`, bin);
+  chmodSync(join(bin, 'gh'), 0o755);
+  return { PATH: `${bin}${delimiter}${process.env.PATH}` };
+}
+
 describe.concurrent('factory merge', { timeout: 120_000 }, () => {
   it('merges local branches one after another, and leaves no worktree or push behind', async () => {
     const { r, ids } = await finished({ config: { release: afterMerge, git: { mode: 'local' } } }, [1, 2]);
@@ -102,22 +121,7 @@ describe.concurrent('factory merge', { timeout: 120_000 }, () => {
   it('merges a pull request with gh, only as it was checked here', async () => {
     const r = tempRepo({ config: { release: afterMerge, git: { mode: 'pr' } } });
     repos.push(r);
-    const bin = join(r.root, 'bin');
-    // Merges on the remote as the host would, or refuses when told to.
-    r.write('gh', `#!${process.execPath}
-const { execFileSync } = require('node:child_process'), fs = require('node:fs');
-const args = process.argv.slice(2);
-fs.appendFileSync(${JSON.stringify(join(r.root, 'calls'))}, args.join(' ') + '\\n');
-if (args[1] === 'list') console.log('[]');
-else if (args[1] !== 'merge') console.log('https://github.com/o/r/pull/1');
-else if (process.env.GH_REFUSES) { console.error('Pull request is not mergeable'); process.exit(1); }
-else {
-  const git = (...rest) => execFileSync('git', ['--git-dir', ${JSON.stringify(r.origin)}, ...rest], { encoding: 'utf8' }).trim();
-  git('update-ref', 'refs/heads/main', git('commit-tree', args[2] + '^{tree}', '-p', 'main', '-p', args[2], '-m', 'merged'));
-}
-`, bin);
-    chmodSync(join(bin, 'gh'), 0o755);
-    const env = { PATH: `${bin}${delimiter}${process.env.PATH}` };
+    const env = fakeGh(r);
     const id = r.ticket(1);
     r.plan({ [id]: [{ write: { 'one.txt': '1' } }] });
     expect((await r.cli(['run', id], env)).status).toBe(0);
@@ -131,5 +135,75 @@ else {
     expect(status(r, id)).toBe('done');
     expect(r.read('calls', r.root)).toContain(`pr merge stub/${id} --merge --match-head-commit ${r.git('rev-parse', `stub/${id}`)}`);
     expect(r.remoteGit('tag', '--list')).toBe('v1.0.1');
+  });
+
+  /** Counts up a number in a file on the branch, and says on the merged main what it found there. */
+  const steps = {
+    before: [{ name: 'number', run: ['node', '-e', "const fs = require('fs'); if (process.env.FAIL_BEFORE) process.exit(3); fs.writeFileSync('number', String(Number(fs.readFileSync('number', 'utf8')) + 1)); fs.writeFileSync('made-for', process.env.FACTORY_MERGE)"] }],
+    after: [{ name: 'tell', run: ['node', '-e', "const fs = require('fs'); if (process.env.FAIL_AFTER) process.exit(3); fs.appendFileSync(process.env.TOLD, fs.readFileSync('number', 'utf8') + ' ')"] }],
+  };
+
+  it('runs the project\'s steps around a pull request, each on the main before it', async () => {
+    const { r, ids } = await (async () => {
+      const r = tempRepo({ config: { git: { mode: 'pr' }, version: undefined, paths: undefined, merge: steps }, files: { number: '1' } });
+      repos.push(r);
+      const env = fakeGh(r), ids = [r.ticket(1), r.ticket(2)];
+      r.plan(Object.fromEntries(ids.map((id) => [id, [{ write: { [`${id}.txt`]: id } }]])));
+      for (const id of ids) {
+        const run = await r.cli(['run', id], env);
+        expect(run.status, run.out).toBe(0);
+      }
+      return { r, ids };
+    })();
+    const env = { ...fakeGh(r), TOLD: join(r.root, 'told') };
+    const before = ids.map((id) => r.git('rev-parse', `stub/${id}`));
+    const failed = await r.cli(['merge', ids[0]!], { ...env, FAIL_BEFORE: '1' });
+    expect(failed.status).toBe(1);
+    expect(failed.out).toContain('the step "number" before the merge failed');
+    expect(r.git('rev-parse', `stub/${ids[0]}`)).toBe(before[0]);
+    expect(r.remoteGit('show', 'main:number')).toBe('1');
+
+    const merge = await r.cli(['merge', ...ids], env);
+    expect(merge.status, merge.out).toBe(0);
+    // The second has main, the first ticket's number included, before its own steps.
+    expect(merge.out).toContain('running the gate again');
+    expect([r.remoteGit('show', 'main:number'), r.remoteGit('show', 'main:made-for'), r.read('told', r.root)]).toEqual(['3', ids[1], '2 3 ']);
+    // Added to, never rewritten.
+    for (const [index, id] of ids.entries()) r.git('merge-base', '--is-ancestor', before[index]!, `stub/${id}`);
+    expect(r.git('status', '--porcelain')).toBe('');
+    expect(worktrees(r)).toBe(1);
+  });
+
+  it('keeps the merge when a step after it fails, and says what is left; a conflict changes nothing', async () => {
+    const { r, ids: [one, two] } = await finished({ config: { git: { mode: 'local' }, version: undefined, paths: undefined, merge: steps }, files: { number: '1' } }, [1, 2]);
+    const told = { TOLD: join(r.root, 'told') };
+    const merge = await r.cli(['merge', one!], { ...told, FAIL_AFTER: '1' });
+    expect(merge.status).toBe(1);
+    expect(merge.out).toContain(`${one} is merged, but the step "tell" after it failed`);
+    expect(merge.out).toContain("node -e 'const fs");
+    expect([status(r, one!), r.read('number')]).toEqual(['done', '2']);
+
+    const tip = r.git('rev-parse', `stub/${two}`);
+    const failed = await r.cli(['merge', two!], { ...told, FAIL_BEFORE: '1' });
+    expect(failed.status).toBe(1);
+    expect(r.git('rev-parse', `stub/${two}`)).toBe(tip);
+    expect(worktrees(r)).toBe(1);
+  });
+
+  it('stops on a conflict with a pull request\'s main, with the branch as it was', async () => {
+    const r = tempRepo({ config: { git: { mode: 'pr' }, version: undefined, paths: undefined, merge: steps }, files: { number: '1' } });
+    repos.push(r);
+    const env = { ...fakeGh(r), TOLD: join(r.root, 'told') }, id = r.ticket(1);
+    r.plan({ [id]: [{ write: { 'one.txt': '1' } }] });
+    expect((await r.cli(['run', id], env)).status).toBe(0);
+    r.git('switch', '--quiet', 'main');
+    r.write('one.txt', 'another');
+    r.commit('the same file');
+    r.git('push', '--quiet', 'origin', 'main');
+    const tip = r.git('rev-parse', `stub/${id}`);
+    const merge = await r.cli(['merge', id], env);
+    expect(merge.status).toBe(1);
+    expect(merge.out).toContain('conflicts with main in:\n  one.txt');
+    expect([r.git('rev-parse', `stub/${id}`), r.remoteGit('rev-parse', `stub/${id}`), worktrees(r)]).toEqual([tip, tip, 1]);
   });
 });
