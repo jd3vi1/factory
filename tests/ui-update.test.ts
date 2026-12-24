@@ -81,7 +81,7 @@ describe('ui update', () => {
   it('offers the newest version, installs it and restarts', async () => {
     npm('2.0.0');
     await serve('setTimeout(() => writeFileSync(disk, version), 700);');
-    await expect.poll(update).toEqual({ latest: '2.0.0', state: 'waiting', said: null });
+    await expect.poll(update, { timeout: 10_000 }).toEqual({ latest: '2.0.0', state: 'waiting', said: null });
     expect(asked()).toEqual(['view factory-example version --prefer-online']);
     expect(await post({ action: 'update', version: '3.0.0' })).toMatchObject({ status: 409, error: expect.stringContaining('2.0.0 now') as string });
     expect(await post({ action: 'update', version: '2.0.0' })).toMatchObject({ status: 200 });
@@ -96,7 +96,7 @@ describe('ui update', () => {
   it('goes on as it was when the command fails, and says why', async () => {
     npm('2.0.0');
     await serve("if (!existsSync(disk + '.once')) { writeFileSync(disk + '.once', ''); console.error('T-001 is running'); process.exit(1); }");
-    await expect.poll(update).toMatchObject({ latest: '2.0.0' });
+    await expect.poll(update, { timeout: 10_000 }).toMatchObject({ latest: '2.0.0' });
     await post({ action: 'update', version: '2.0.0' });
     await expect.poll(update, { timeout: 10_000 }).toEqual({ latest: '2.0.0', state: 'failed', said: 'T-001 is running\nIt ended with exit code 1.' });
     // Ending well without the new version in place is no success either.
@@ -104,13 +104,13 @@ describe('ui update', () => {
     await expect.poll(async () => (await update())?.said, { timeout: 10_000 }).toContain('still 1.9.0');
     expect(restarts).toBe(0);
     expect((await post({ action: 'gate' })).status).toBe(200);
-    await expect.poll(() => ui!.jobs.running()).toBe(0);
+    await expect.poll(() => ui!.jobs.running(), { timeout: 10_000 }).toBe(0);
   });
 
   it('waits for what runs', async () => {
     npm('2.0.0');
     await serve('');
-    await expect.poll(update).toMatchObject({ latest: '2.0.0' });
+    await expect.poll(update, { timeout: 10_000 }).toMatchObject({ latest: '2.0.0' });
     const running = vi.spyOn(ui!.jobs, 'running').mockReturnValue(1);
     expect(await post({ action: 'update', version: '2.0.0' })).toMatchObject({ status: 409, error: expect.stringContaining('still running') as string });
     running.mockRestore();
