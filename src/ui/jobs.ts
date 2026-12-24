@@ -14,7 +14,7 @@ import { TIMES_ENV } from '../times.ts';
 
 /** `run`, or the name of the command. */
 export type JobKind = 'run' | 'draft' | 'import' | 'merge' | 'release' | 'gate' | 'verify' | 'verify-main';
-type Job = { id: number; kind: JobKind; ids: string[]; epic?: string; command: string; startedAt: string; log: string; child: ChildProcess; stopping: boolean; exitCode?: number | null; error?: string };
+type Job = { id: number; kind: JobKind; ids: string[]; epic?: string; command: string; startedAt: string; log: string; child: ChildProcess; stopping: boolean; again?: NodeJS.Timeout; exitCode?: number | null; error?: string };
 export type JobView = { id: number; kind: JobKind; ids: string[]; epic?: string; command: string; startedAt: string; state: 'running' | 'stopping' | 'finished' | 'needs you' | 'budget reached' | 'stopped' | 'failed'; last: string | null };
 export type RunRequest = { ids: string[]; parallel: number; budget?: number;
   /** For the queue: only epics whose name contains this, as `--epic` matches them. */
@@ -39,6 +39,8 @@ function state({ exitCode, stopping, error }: Job): JobView['state'] {
 export class Jobs {
   private jobs: Job[] = [];
   private next = 1;
+  /** How long a command that may be tried again waits after each failure. */
+  pauses: readonly number[] = [10_000, 60_000];
   /** Why nothing may be started just now, such as a factory being replaced on disk. */
   hold: () => string | undefined = () => undefined;
 
@@ -51,11 +53,11 @@ export class Jobs {
   }
 
   /** Any other command, such as `['draft', 'A dark theme']`. While it goes, the tickets in `ids` are taken. */
-  command(ctx: Context, kind: Exclude<JobKind, 'run'>, args: string[], ids: string[] = []): JobView {
-    return this.spawn(ctx, { kind, args, ids, words: [ctx.commands.tickets, ...args] });
+  command(ctx: Context, kind: Exclude<JobKind, 'run'>, args: string[], ids: string[] = [], again = false): JobView {
+    return this.spawn(ctx, { kind, args, ids, again, words: [ctx.commands.tickets, ...args] });
   }
 
-  private spawn(ctx: Context, { kind, args, ids, epic, words }: { kind: JobKind; args: string[]; ids: string[]; epic?: string; words: string[] }): JobView {
+  private spawn(ctx: Context, { kind, args, ids, epic, words, again }: { kind: JobKind; args: string[]; ids: string[]; epic?: string; words: string[]; again?: boolean }): JobView {
     const held = this.hold();
     if (held) throw new Error(held);
     const runs = join(ctx.root, ctx.config.paths.runs);
@@ -64,21 +66,32 @@ export class Jobs {
     const id = this.next++;
     const startedAt = new Date().toISOString();
     const log = join(runs, 'ui', `${startedAt.replace(/[:.]/g, '-')}-${id}.log`);
-    const fd = openSync(log, 'w');
     // Its output goes to a file, not a pipe that would break when this server ends.
     const env: NodeJS.ProcessEnv = { ...ctx.env, NO_COLOR: '1', [TIMES_ENV]: 'iso' };
     delete env.FORCE_COLOR; // It would win over NO_COLOR.
     // The agents of a run have no use for the topic.
     delete env[NTFY_URL_ENV];
     delete env[NTFY_TOKEN_ENV];
-    const child = spawn(process.execPath, [...process.execArgv, CLI_PATH, ...args], {
-      cwd: ctx.root, env, stdio: ['ignore', fd, fd], detached: true,
-    });
-    closeSync(fd);
-    child.unref();
-    const job: Job = { id, kind, ids, epic, command: [words[0], ...words.slice(1).map((arg) => (/\s/.test(arg) ? JSON.stringify(arg) : arg))].join(' '), startedAt, log, child, stopping: false };
-    child.once('error', (error) => { job.error = error.message; job.exitCode = 1; });
-    child.once('exit', (code) => { job.exitCode = code; });
+    const launch = () => {
+      const fd = openSync(log, 'a');
+      const child = spawn(process.execPath, [...process.execArgv, CLI_PATH, ...args], {
+        cwd: ctx.root, env, stdio: ['ignore', fd, fd], detached: true,
+      });
+      closeSync(fd);
+      child.unref();
+      return child;
+    };
+    const job: Job = { id, kind, ids, epic, command: [words[0], ...words.slice(1).map((arg) => (/\s/.test(arg) ? JSON.stringify(arg) : arg))].join(' '), startedAt, log, child: launch(), stopping: false };
+    const pauses = again ? [...this.pauses] : [];
+    const follow = () => {
+      job.child.once('error', (error) => { job.error = error.message; job.exitCode = 1; });
+      job.child.once('exit', (code) => {
+        const pause = code === 1 && !job.stopping ? pauses.shift() : undefined;
+        if (pause === undefined) job.exitCode = code;
+        else job.again = setTimeout(() => { job.again = undefined; job.child = launch(); follow(); }, pause).unref();
+      });
+    };
+    follow();
     this.jobs.push(job);
     const finished = this.jobs.filter(({ exitCode }) => exitCode !== undefined);
     if (finished.length > KEEP_FINISHED) this.dismiss(finished[0]!.id);
@@ -90,7 +103,10 @@ export class Jobs {
     const job = this.jobs.find((one) => one.id === id && one.exitCode === undefined);
     if (!job) return false;
     // A second interrupt would kill the agents outright.
-    if (!job.stopping) job.child.kill('SIGINT');
+    if (job.again) {
+      clearTimeout(job.again);
+      job.exitCode = null;
+    } else if (!job.stopping) job.child.kill('SIGINT');
     job.stopping = true;
     return true;
   }

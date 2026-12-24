@@ -87,11 +87,39 @@ describe('ui update', () => {
     expect(await post({ action: 'update', version: '2.0.0' })).toMatchObject({ status: 200 });
     expect(await update()).toMatchObject({ latest: '2.0.0', state: 'installing' });
     expect(await post({ action: 'update', version: '2.0.0' })).toMatchObject({ status: 409, error: expect.stringContaining('already') as string });
+    expect((await update())!.startedAt).toMatch(/^\d{4}-/);
     // Nothing starts from files that are being replaced.
     expect(await post({ action: 'gate' })).toMatchObject({ status: 409, error: expect.stringContaining('being updated') as string });
     await expect.poll(() => restarts, { timeout: 10_000 }).toBe(1);
     expect(await update()).toEqual({ latest: null, state: 'waiting', said: null });
   });
+
+  it('knows from the last update how long one takes, also when the board was replaced meanwhile', async () => {
+    npm('2.0.0');
+    const file = join(repo.dir, '.git/factory-update-time.json');
+    // The board before this one began to install what now runs.
+    writeFileSync(file, JSON.stringify({ version: '1.9.0', startedAt: new Date(Date.now() - 150_000).toISOString(), tookMs: 5 }));
+    await serve('setTimeout(() => process.exit(1), 700);');
+    await expect.poll(update, { timeout: 10_000 }).toEqual({ latest: '2.0.0', state: 'waiting', said: null });
+    await post({ action: 'update', version: '2.0.0' });
+    const { usualMs } = (await update())!;
+    expect(usualMs).toBeGreaterThanOrEqual(150_000);
+    expect(usualMs).toBeLessThan(170_000);
+    // One that failed says nothing about the time.
+    await expect.poll(async () => (await update())?.state, { timeout: 10_000 }).toBe('failed');
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ tookMs: usualMs });
+  });
+
+  it('takes up what was installed otherwise once nothing runs', async () => {
+    npm('1.9.0');
+    await serve('');
+    const running = vi.spyOn(ui!.jobs, 'running').mockReturnValue(1);
+    writeFileSync(disk.file, '2.0.0');
+    await new Promise((resolve) => setTimeout(resolve, 6000));
+    expect(restarts).toBe(0);
+    running.mockRestore();
+    await expect.poll(() => restarts, { timeout: 10_000 }).toBe(1);
+  }, 20_000);
 
   it('goes on as it was when the command fails, and says why', async () => {
     npm('2.0.0');

@@ -7,7 +7,7 @@ import { readTicket } from '../src/tickets/store.ts';
 import { uiState } from '../src/ui/state.ts';
 import { today } from '../src/ui/views.ts';
 // @ts-expect-error The page's modules are plain JavaScript.
-import { afterYes, asks, headline, markOf, standing, technical, unsettled, updateNews } from '../templates/ui/asks.js';
+import { afterYes, asks, headline, markOf, standing, technical, unsettled, updateLeft, updateNews } from '../templates/ui/asks.js';
 import { tempRepo, type Repo } from './helpers/repo.ts';
 
 let repo: Repo;
@@ -91,6 +91,11 @@ describe('the simple view', () => {
       expect(news(today, simple).words).not.toBe('');
     }
     expect(news({}, true).words).toBe('');
+  });
+
+  it('says how long an update still takes', () => {
+    const left = (seconds: number, usualMs?: number) => (updateLeft as (update: object, now: number) => string)({ startedAt: '2026-01-01T10:00:00.000Z', usualMs }, Date.parse('2026-01-01T10:00:00.000Z') + seconds * 1000);
+    expect([left(0, 150_000), left(95, 150_000), left(120, 150_000), left(200, 150_000), left(5)]).toEqual(['About 3 minutes left.', 'About a minute left.', 'Less than a minute left.', 'It takes a little longer than last time.', 'It can take a few minutes.']);
   });
 
   it('says where work stands without the board\'s own terms', () => {

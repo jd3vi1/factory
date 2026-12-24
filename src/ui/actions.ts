@@ -20,6 +20,7 @@ import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { createTicket, loadTickets, moveTicket, readTicket, recommend, today, updateTicket } from '../tickets/store.ts';
 import { ticketWorktrees } from '../unattended/records.ts';
 import type { Jobs, RunRequest } from './jobs.ts';
+import type { KeptRuns } from './kept.ts';
 
 export type Allowed = 'answer' | 'accept' | 'approve' | 'changes' | 'note' | 'move' | 'recommend' | 'edit' | 'run' | 'design';
 
@@ -103,7 +104,10 @@ const actionSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('recommend'), id, agent: line, model: line, effort: line.optional(), why: line }),
   z.strictObject({ action: z.literal('create'), ...fields, ...who, ready: z.boolean() }),
   z.strictObject({ action: z.literal('edit'), id, version: line, ...fields }),
-  z.strictObject({ action: z.literal('run'), ids: z.array(id).max(50), parallel: z.number().int().min(1).max(32), budget: z.number().positive().optional(), epic: line.optional(), ...who, wait: z.boolean().optional(), retries: z.number().int().min(0, 'must be from 0 to 3').max(3, 'must be from 0 to 3').optional(), unattended: z.boolean().optional() }),
+  z.strictObject({ action: z.literal('run'), ids: z.array(id).max(50), parallel: z.number().int().min(1).max(32), budget: z.number().positive().optional(), epic: line.optional(), ...who, wait: z.boolean().optional(), retries: z.number().int().min(0, 'must be from 0 to 3').max(3, 'must be from 0 to 3').optional(), unattended: z.boolean().optional(),
+    /** From the simple view: tried again until an agent is at work (kept.ts). */
+    keep: z.boolean().optional() }),
+  z.strictObject({ action: z.literal('forget'), id }),
   z.strictObject({ action: z.literal('design'), id: id.optional(), text: z.string().trim().max(5000).optional() }),
   z.strictObject({ action: z.literal('stop'), job: z.number().int() }),
   z.strictObject({ action: z.literal('dismiss'), job: z.number().int() }),
@@ -172,7 +176,7 @@ function move(ctx: Context, ticket: Ticket, current: Ticket, status: string, pen
 
 export type Board = { tickets: Ticket[]; standing: (ticketId: string) => Standing };
 
-function start(ctx: Context, jobs: Jobs, request: RunRequest): { message: string; job: number } {
+export function start(ctx: Context, jobs: Jobs, request: RunRequest): { message: string; job: number } {
   const { ids, epic, unattended } = request;
   const problems = unavailable(ctx);
   if (problems.length) throw new Refused(problems.join('\n'));
@@ -189,7 +193,7 @@ function start(ctx: Context, jobs: Jobs, request: RunRequest): { message: string
 }
 
 /** Does it, and returns what to tell the person. `board` is read just before, so the check is of the present. */
-export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown): { message: string; id?: string; job?: number } {
+export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown, kept?: KeptRuns): { message: string; id?: string; job?: number } {
   const parsed = actionSchema.safeParse(body);
   if (!parsed.success) {
     const { path, message } = parsed.error.issues[0]!;
@@ -204,6 +208,10 @@ export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown): 
     if (!jobs.dismiss(act.job)) throw new Refused('That run is still going.');
     return { message: 'Dismissed.' };
   }
+  if (act.action === 'forget') {
+    if (!kept?.drop(act.id)) throw new Refused(`${act.id} is not being tried again.`);
+    return { message: `${act.id} is not tried again by itself.` };
+  }
   const check = (ticketId: string, action: Allowed): Ticket => {
     const current = board.tickets.find((ticket) => ticket.id === ticketId);
     if (!current) throw new Refused(`There is no ticket ${ticketId}.`, 404);
@@ -216,6 +224,12 @@ export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown): 
   if (act.action === 'run') {
     const ids = [...new Set(act.ids)];
     for (const one of ids) check(one, 'run');
+    if (act.keep && kept) {
+      if (ids.length !== 1) throw new Refused('Only one ticket at a time is tried again by itself.', 400);
+      // Of two with one number, the list shows the last.
+      kept.add(board.tickets.findLast((ticket) => ticket.id === ids[0])!);
+      return { message: `Started ${ids[0]}.` };
+    }
     const { agent, model, effort, parallel, budget, epic, wait, retries, unattended } = act;
     if (agent && ids.length !== 1) throw new Refused('Choose an agent for one ticket at a time.', 400);
     if (unattended && parallel > 1) throw new Refused('An unattended run builds one ticket at a time. Set tickets at once to 1, or leave unattended off.', 400);

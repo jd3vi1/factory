@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path';
 import type { Context } from '../context.ts';
 import type { AgentAttempt } from '../usage/usage.ts';
-import { highestTicketNumber } from './ids.ts';
+import { highestTicketNumber, seeRemoteTickets } from './ids.ts';
 import { ticketSchema, vocabulary, type Recommended, type Status, type Ticket, type TicketData } from './schema.ts';
 
 export type { Ticket, Status, Recommended } from './schema.ts';
@@ -45,7 +45,7 @@ export function parseTicket(ctx: Context, file: string, source: string): Ticket 
 
 const readFileTicket = (ctx: Context, file: string): Ticket => parseTicket(ctx, file, readFileSync(join(ticketsDir(ctx), file), 'utf8'));
 
-function ticketFiles(ctx: Context): string[] {
+export function ticketFiles(ctx: Context): string[] {
   const dir = ticketsDir(ctx);
   const { filePattern } = vocabulary(ctx.config);
   return existsSync(dir) ? readdirSync(dir).filter((file) => filePattern.test(file)) : [];
@@ -61,12 +61,17 @@ export function loadTickets(ctx: Context): Ticket[] {
     .sort((a, b) => priorities.indexOf(a.priority) - priorities.indexOf(b.priority) || ticketNumber(ctx, a.id) - ticketNumber(ctx, b.id));
 }
 
+/** The files with this id: more than one when two people took the same number. */
+export const ticketFilesOf = (ctx: Context, id: string): string[] => ticketFiles(ctx).filter((name) => name.startsWith(id + '-'));
+
 /** Read one ticket by ID without loading the rest of the board. */
 export function readTicket(ctx: Context, id: string | undefined): Ticket {
   const words = vocabulary(ctx.config);
   const match = words.lookupPattern.exec(id ?? '');
   const normalized = match && words.prefix + match[1]!.padStart(words.digits, '0');
-  const file = normalized && ticketFiles(ctx).find((name) => name.startsWith(normalized + '-'));
+  const [file, other] = normalized ? ticketFilesOf(ctx, normalized) : [];
+  // Never a guess: an agent would build the wrong one.
+  if (other) throw new Error(`Two tickets are ${normalized}: ${file} and ${other}. Give the newer one a free number, in its file's name and its "id", then try again.`);
   if (!file) throw new Error(`No ticket ${id}. List them with ${ctx.commands.tickets} list.`);
   return readFileTicket(ctx, file);
 }
@@ -78,6 +83,7 @@ export function slug(title: string): string {
 /** `fields` go into the first write, for what must never be on disk without them (an imported ticket's `draft`). */
 export function createTicket(ctx: Context, type: string, priority: string, epic: string, title: string, fields: Partial<TicketData> = {}): Ticket {
   const words = vocabulary(ctx.config);
+  seeRemoteTickets(ctx);
   const next = highestTicketNumber(ctx) + 1;
   const id = words.prefix + String(next).padStart(words.digits, '0');
   const file = id + '-' + (slug(title) || 'ticket') + '.json';
@@ -103,6 +109,14 @@ export function updateTicket(ctx: Context, file: string, update: (data: TicketDa
     rmSync(scratch, { force: true });
   }
   return { ...data, file };
+}
+
+/** Give a ticket another id, which its file's name starts with. */
+export function changeId(ctx: Context, from: string, id: string, to: string): void {
+  const dir = ticketsDir(ctx);
+  const data = validateTicket(ctx, to, { ...parseTicketData(ctx, from, readFileSync(join(dir, from), 'utf8')), id });
+  writeFileSync(join(dir, to), JSON.stringify(data, null, 2) + '\n', { flag: 'wx' });
+  rmSync(join(dir, from));
 }
 
 export function moveTicket(ctx: Context, ticket: Ticket, status: Status, version?: string): Ticket {

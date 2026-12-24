@@ -26,7 +26,7 @@ async function settle(item, decide, title, words, start = true) {
   const { id, name } = item;
   try {
     const sent = await decide();
-    const problem = sent !== false && start && await goOn(id);
+    const problem = sent !== false && start && await goOn(id, true);
     clear('say:' + id);
     Object.assign(mine(), { changing: null, thanks: { id, name, mark: markOf(item), title, words: sent === false ? 'There is no connection now. It is kept on this device and sent by itself.' : problem ? 'What you said is kept, but the work could not start by itself. Someone technical can see why in the Detailed view.' : words } });
     navigate('today');
@@ -87,12 +87,12 @@ const about = (ticket) => (!ticket ? dim('Getting it.') : [ticket.plain?.about ?
   !ticket.plain?.about && ticket.criteria.length > 0 && [el('strong', null, 'It is done when'), el('ul', null, ticket.criteria.map((one) => el('li', null, one.text)))]]);
 
 const approving = (item) => decide(item, { yes: 'Yes, it looks good', accept: () => send({ action: 'approve', id: item.id }, { quiet: true }), thanks: ['Good, you said yes', afterYes(app.today)],
-  other: 'Something should change', question: 'What should change?', say: (value) => sendWords('changes', item.id, value, { start: true, quiet: true }), sayThanks: 'You will be asked to look again when it is done.' });
+  other: 'Something should change', question: 'What should change?', say: (value) => sendWords('changes', item.id, value, { start: true, quiet: true, keep: true }), sayThanks: 'You will be asked to look again when it is done.' });
 
 function open(item) {
   const { kind, id, one, name } = item, held = waiting(id);
   if (held) return [el('h2', null, name), held];
-  const answer = (value) => settle(item, () => sendWords('answer', id, value, { start: true, quiet: true }), 'Thank you, that helps', 'The work goes on with your answer. You will be asked when there is something to see.');
+  const answer = (value) => settle(item, () => sendWords('answer', id, value, { start: true, quiet: true, keep: true }), 'Thank you, that helps', 'The work goes on with your answer. You will be asked when there is something to see.');
   if (kind === 'question') {
     return question(item, one.question.text, one.question.options.map((option) => ({ label: option.label, about: option.description })), async (value) => {
       try {
@@ -105,9 +105,9 @@ function open(item) {
     });
   }
   if (kind === 'answer') return question(item, one.needs.question, one.words?.choices || [], answer);
-  if (kind === 'plan') return plan(item, [about(whole(id, one)), el('strong', null, 'The plan'), prose(one.planText)], { say: (value) => sendWords('answer', id, value, { start: true, quiet: true }), sayThanks: 'It is made with what you said in mind.' });
+  if (kind === 'plan') return plan(item, [about(whole(id, one)), el('strong', null, 'The plan'), prose(one.planText)], { say: (value) => sendWords('answer', id, value, { start: true, quiet: true, keep: true }), sayThanks: 'It is made with what you said in mind.' });
   // Written again, not built: it comes back here to be read.
-  if (kind === 'draft') return plan(item, about(whole(id, one)), { builds: false, say: (value) => send({ action: 'draft', edit: id, text: value }, { quiet: true }), sayThanks: 'The plan is being written again. It shows up here in a few minutes.' });
+  if (kind === 'draft') return plan(item, about(whole(id, one)), { builds: false, say: (value) => send({ action: 'draft', edit: id, text: value, keep: true }, { quiet: true }), sayThanks: 'The plan is being written again. It shows up here in a few minutes.' });
   if (kind === 'answered') return [el('h2', null, name), text('You have already dealt with this. The work can go on.'), canAct() && bar(primary('Go on', () => settle(item, () => {}, 'Good, the work goes on', 'You will be asked here when there is something to see.'), 'on:' + id))];
   return [
     el('h2', null, name), text(one.words?.about || 'It is made, and waits for you to look at it.'),
@@ -118,20 +118,27 @@ function open(item) {
 const checks = (plain) => plain?.check?.length > 0 && el('div', { className: 'stack' }, el('strong', null, 'Worth checking'), el('ul', null, plain.check.map((one) => el('li', null, one))));
 
 const titled = (one) => one.plain || one.title;
+/** Work that could not begin yet. The board goes on trying, so there is nothing to do and no reason to give. */
+const kept = (today, id) => today.kept.find((one) => one.id === id);
+const soon = (one) => (one.told ? 'It starts a little later than usual. The person who looks after this board has been told, and you do not have to do anything.' : 'It starts in a moment. You do not have to do anything.');
+/** What is not being built yet but will be: runs getting ready, and those the board tries again. */
+const starting = (today) => [...new Set([...today.jobs.filter((job) => job.kind === 'run' && job.state === 'running').flatMap(({ ids }) => ids), ...today.kept.map(({ id }) => id)])]
+  .filter((id) => !today.runs.some((run) => run.ticket === id && run.state === 'running'));
 function news(today) {
   const writing = today.jobs.filter((job) => job.kind === 'draft'), failed = writing.filter((job) => job.state === 'failed');
   return [
     el('section', null, el('h2', null, 'Being made now'),
       writing.some((job) => job.state === 'running') && el('p', null, el('strong', null, 'A wish is being written out as a plan'), el('span', { className: 'line dim' }, 'You will be asked to read it in a few minutes.')),
       today.runs.filter((run) => run.state === 'running').map((run) => el('p', null, link(titled(run) || run.ticket, 'ticket/' + enc(run.ticket), { className: 'title' }), el('span', { className: 'line dim' }, 'Started ', el('span', { since: run.startedAt }), ' ago. You will be asked when there is something to see.'))),
-      !writing.some((job) => job.state === 'running') && !today.runs.some((run) => run.state === 'running') && dim('Nothing right now.')),
+      starting(today).map((id) => el('p', null, el('strong', null, titled(app.rows?.get(id) || { title: id })), el('span', { className: 'line dim' }, soon(kept(today, id) || {})))),
+      !writing.some((job) => job.state === 'running') && !starting(today).length && !today.runs.some((run) => run.state === 'running') && dim('Nothing right now.')),
     el('section', null, el('h2', null, 'Finished since yesterday'), today.recent.length ? today.recent.map((one) => link(titled(one), 'ticket/' + enc(one.id), { className: 'title' })) : dim('Nothing yet.')),
     failed.length > 0 && el('section', null, el('h2', null, 'A wish that did not work'), text('It could not be written out as a plan. You can send it again.'), bar(go('Ask again', 'new'), canAct() && button('Close this', act({ action: 'dismiss', job: failed[0].id }), { key: 'dismiss' }))),
   ];
 }
 
 export const home = {
-  title: 'Home',
+  title: 'Home', needsRows: true,
   render({ today, params }) {
     const items = asks(today), s = mine(), beside = isWide();
     const chosen = items.find((one) => one.id === params.id);
@@ -162,12 +169,12 @@ export const all = {
   title: 'All work', tab: 'tickets', needsRows: true,
   render({ today, rows }) {
     const items = new Set(asks(today).map(({ id }) => id)), every = [...rows.values()], names = new Map(every.map((one) => [one.id, titled(one)]));
-    const place = (one) => (items.has(one.id) ? 'needs' : one.group === 'needs' || (one.draft && one.group === 'later') ? 'technical' : one.group);
+    const place = (one) => (kept(today, one.id) ? 'building' : items.has(one.id) ? 'needs' : one.group === 'needs' || (one.draft && one.group === 'later') ? 'technical' : one.group);
     const make = (one) => ask({ title: 'Make this now?', label: 'Yes, make it', note: titled(one) + '\n\n' + (today.git.mode === 'merge' ? 'If the automatic checks go well, it is put into the project by itself.' : 'You will be asked when there is something to see or to decide.'), submit: async () => {
-      await send({ action: 'run', ids: [one.id], parallel: 1 }, { quiet: true });
+      await send({ action: 'run', ids: [one.id], parallel: 1, keep: true }, { quiet: true });
       toast('It is being made.');
     } });
-    const line = (one, where) => el('div', { className: 'bar' }, el('a', { className: 'open grow', href: '#/' + (where === 'needs' ? 'today/' : 'ticket/') + enc(one.id), key: 'row:' + one.id }, el('span', { className: 'grow' }, el('strong', null, titled(one)), el('span', { className: 'dim' }, where === 'technical' && one.draft ? 'Has to be read by someone technical' : standing(one, names))), icon('next')),
+    const line = (one, where) => el('div', { className: 'bar' }, el('a', { className: 'open grow', href: '#/' + (where === 'needs' ? 'today/' : 'ticket/') + enc(one.id), key: 'row:' + one.id }, el('span', { className: 'grow' }, el('strong', null, titled(one)), el('span', { className: 'dim' }, where === 'technical' && one.draft ? 'Has to be read by someone technical' : kept(today, one.id) ? soon(kept(today, one.id)) : standing(one, names))), icon('next')),
       where === 'next' && can(one, 'run') && !today.problem && button('Make it', () => make(one), { aria: 'Make it: ' + titled(one), key: 'make:' + one.id, disabled: app.busy }));
     return [el('h1', null, 'All work'), GROUPS.map(([id, heading, note]) => {
       const found = every.filter((one) => place(one) === id);
@@ -225,7 +232,7 @@ export const wish = {
       const value = valueOf(key);
       if (!value) return toast('Write your wish first.');
       try {
-        await send({ action: 'draft', text: value }, { quiet: true });
+        await send({ action: 'draft', text: value, keep: true }, { quiet: true });
         clear(key);
         Object.assign(mine(), { sent: value, thanks: null });
         redraw();

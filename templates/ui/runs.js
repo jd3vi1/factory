@@ -24,12 +24,15 @@ export function render({ today }) {
   const shown = new Set(today.runs.map((run) => own(run)?.id));
   const jobs = [...today.jobs].sort((a, b) => b.id - a.id).filter((job) => !shown.has(job.id));
   const now = jobs.filter(going), ended = jobs.filter((job) => !going(job));
-  const nothing = !today.runs.length && !jobs.length;
+  const nothing = !today.runs.length && !jobs.length && !today.kept.length;
   return {
     body: [
       el('h1', null, 'Runs'),
       today.problem && el('div', { className: 'banner warn' }, text(today.problem)),
       nothing && card(text('Nothing runs right now, and nothing has run since the board started.'), dim('A run you start shows here while it works, and stays until you dismiss it.')),
+      part('Could not start yet', today.kept.map((one) => card(el('div', { className: 'bar' }, tag('Tried again by itself', 'warn'), dim('Asked for ', el('span', { since: one.since }), ' ago, tried ' + (one.tries === 1 ? 'once' : one.tries + ' times'))),
+        el('h3', null, one.id), one.why && text(one.why),
+        canAct() && bar(button('Stop trying', act({ action: 'forget', id: one.id }), { key: 'forget:' + one.id, disabled: app.busy }))))),
       part('Going now', today.runs.map((run) => runCard(run, own(run))), now.map(jobCard)),
       part('Ended', ended.map(jobCard)),
       today.unattended && dim(today.unattended),

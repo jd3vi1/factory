@@ -1,8 +1,24 @@
 /** The highest ticket number in use anywhere in this repository, so two branches never take the same one. */
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Context } from '../context.ts';
 import { vocabulary } from './schema.ts';
+
+const FRESH_MS = 60_000, FETCH_MS = 10_000;
+const looked = new Map<string, number>();
+
+/** Fetch, so a number taken on another computer is not given again. Offline, what was fetched last has to do. */
+export function seeRemoteTickets(ctx: Context): void {
+  if (Date.now() - (looked.get(ctx.root) ?? 0) < FRESH_MS) return;
+  looked.set(ctx.root, Date.now());
+  try {
+    ctx.git('remote', 'get-url', ctx.config.git.remote);
+    execFileSync('git', ['-c', `remote.${ctx.config.git.remote}.followRemoteHEAD=never`, 'fetch', '--quiet', ctx.config.git.remote], { cwd: ctx.root, env: { ...ctx.env, GIT_TERMINAL_PROMPT: '0' }, stdio: 'ignore', timeout: FETCH_MS });
+  } catch {
+    // No remote, or no connection. A clash is settled once both tickets are on main (renumber.ts).
+  }
+}
 
 export function highestTicketNumber(ctx: Context): number {
   const folder = ctx.config.paths.tickets;

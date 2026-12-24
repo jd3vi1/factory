@@ -15,6 +15,7 @@ import { prepareTicket } from './prepare.ts';
 import { commitClosedTicket, commitTicket, publishTicket } from './publish.ts';
 import { claimNext, ticketClaim } from './claim.ts';
 import { recoverRecords, stopOrphan } from './record.ts';
+import { renumberClashes } from '../tickets/renumber.ts';
 import { bringMainUpToDate, commitTicketEdits } from './sync.ts';
 import { applyHandoff } from './takeover.ts';
 import { setPhase, startStatus } from './status.ts';
@@ -75,6 +76,8 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
       await withReleaseLock(ctx, () => {
         if (branch === ctx.config.git.main && ctx.git('status', '--porcelain')) commitTicketEdits(ctx);
         bringMainUpToDate(ctx);
+        // Only for a queue: a ticket asked for by its number is already claimed under it.
+        if (ticketId === undefined && !resumed) renumberClashes(ctx);
       });
       session.restartOnNewCode();
 

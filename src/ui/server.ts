@@ -13,12 +13,12 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { CONFIG_FILE } from '../config/defaults.ts';
 import { loadConfig } from '../config/load.ts';
 import { createContext, type Context } from '../context.ts';
-import { factoryVersion } from '../factory-version.ts';
+import { factoryVersion, newerOnDisk } from '../factory-version.ts';
 import { fill } from '../init/templates.ts';
 import { watchEvents } from '../notify/events.ts';
 import { watchLimits } from '../notify/limits.ts';
 import { notifies } from '../notify/send.ts';
-import { perform, Refused } from './actions.ts';
+import { perform, start, Refused } from './actions.ts';
 import { Agents } from './agents.ts';
 import { appFile, iconPath } from './app.ts';
 import { packing, readAssets, type Assets } from './assets.ts';
@@ -28,6 +28,7 @@ import { Files } from './files.ts';
 import { keptKey } from './key.ts';
 import * as live from './live.ts';
 import { Jobs, withoutRoot } from './jobs.ts';
+import { KeptRuns } from './kept.ts';
 import * as setup from './setup.ts';
 import { projectName, uiBoard, uiChanges, uiDiff, uiState } from './state.ts';
 import type { Updates } from './update.ts';
@@ -39,7 +40,7 @@ const BODY_LIMIT = 200_000;
 
 export type Ui = { url: string; port: number; key: string | undefined; jobs: Jobs; close: () => Promise<void> };
 /** `key` is undefined for a read-only board on this computer. `allowHost` is the name a proxy serves the board under. */
-type Site = { ctx: Context; port: number; key: string | undefined; readOnly: boolean; allowHost: string | undefined; jobs: Jobs; agents: Agents; files: Files; assets: Assets; lists: Lists; seen?: { at: number; state: State }; configAt: number; restart?: () => void; updates?: Updates };
+type Site = { ctx: Context; port: number; key: string | undefined; readOnly: boolean; allowHost: string | undefined; jobs: Jobs; kept?: KeptRuns; agents: Agents; files: Files; assets: Assets; lists: Lists; seen?: { at: number; state: State }; configAt: number; restart?: () => void; updates?: Updates };
 
 const listen = (server: Server, port: number) => new Promise<void>((resolve, reject) => {
   server.once('error', reject);
@@ -61,6 +62,7 @@ const json = (response: ServerResponse, status: number, data: unknown) => send(r
 
 /** Requests that come together read the project once. Short enough that nobody sees the difference. */
 const SAME_LOOK_MS = 700;
+const IDLE_MS = 5_000;
 
 function stateNow(site: Site): State {
   if (!site.seen || Date.now() - site.seen.at > SAME_LOOK_MS) site.seen = { state: uiState(site.ctx, site.jobs.list(site.ctx), site.readOnly, site.updates?.view()), at: Date.now() };
@@ -199,7 +201,7 @@ async function act(site: Site, request: IncomingMessage, response: ServerRespons
   const more = [commands, setup, live].find(({ actions }) => Object.hasOwn(actions, name));
   try {
     // For the page's plain changes nothing else runs from here to the answer, so what is checked is what is changed.
-    json(response, 200, more ? await more.perform(host(site), body) : perform(ctx, jobs, uiBoard(ctx, jobs.list(ctx)), body));
+    json(response, 200, more ? await more.perform(host(site), body) : perform(ctx, jobs, uiBoard(ctx, jobs.list(ctx)), body, site.kept));
   } finally {
     site.seen = undefined;
   }
@@ -231,7 +233,7 @@ async function look(site: Site, path: string, query: URLSearchParams, request: I
   if (path === '/') page(site, request, response);
   else if (app) send(response, 200, app.type, app.body, app.policy ? { 'Content-Security-Policy': app.policy } : {});
   else if (path.startsWith('/ui/')) asset(site, path.slice('/ui/'.length), request, response);
-  else if (path === '/api/today') say(today(stateNow(site)));
+  else if (path === '/api/today') say({ ...today(stateNow(site)), kept: (site.kept?.view() ?? []).map((one) => ({ ...one, why: one.why && withoutRoot(ctx, one.why) })) });
   else if (path === '/api/tickets') {
     const state = stateNow(site);
     say(site.lists.answer(state.tickets.map((ticket) => row(state, ticket)), query.get('have')));
@@ -279,7 +281,7 @@ async function handle(site: Site, request: IncomingMessage, response: ServerResp
 }
 
 /** `port` is binding: taken means failure. Without it, `preferred` or else any free one. */
-export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, readOnly = false, allowHost, restart, updates, key: handed }: { port?: number; preferred?: number; readOnly?: boolean; allowHost?: string; restart?: () => void; updates?: Updates; key?: string } = {}): Promise<Ui> {
+export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, readOnly = false, allowHost, restart, updates, key: handed, keptPauses }: { /** For tests. */ keptPauses?: readonly number[]; port?: number; preferred?: number; readOnly?: boolean; allowHost?: string; restart?: () => void; updates?: Updates; key?: string } = {}): Promise<Ui> {
   // A board that starts itself again hands its key on, so that the open page keeps working.
   const key = allowHost ? keptKey(ctx, readOnly) : readOnly ? undefined : handed ?? randomBytes(24).toString('base64url');
   // The page is kept with the version it belongs to: an update on disk must not pair a new page with this older server.
@@ -296,15 +298,27 @@ export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, re
   }
   site.port = (server.address() as AddressInfo).port;
   const { port: bound, jobs } = site;
+  let idle: NodeJS.Timeout | undefined;
   if (updates) {
     jobs.hold = () => (updates.view().state === 'installing' ? 'factory is being updated. Start this once the board is back.' : undefined);
     updates.watch(ctx);
+    // Installed, but something was still running then: the board starts again as soon as nothing is.
+    idle = setInterval(() => {
+      if (!site.restart || !newerOnDisk() || updates.view().state === 'installing' || jobs.running()) return;
+      if (stateNow(site).runs.some((run) => run.state === 'running')) return;
+      clearInterval(idle);
+      site.restart();
+    }, IDLE_MS).unref();
   }
   // The settings as they are at each look, so a change counts without a restart.
   const latest = () => {
     refresh(site);
     return site.ctx;
   };
+  // Usage that ran out is waited for: there is nobody to start it again later.
+  if (!readOnly) site.kept = new KeptRuns({ ctx: latest,
+    // Never what was read a moment ago: a run it does not list yet would be started twice.
+    state: () => { site.seen = undefined; return stateNow(site); }, pauses: keptPauses, output: (job) => jobs.output(site.ctx, job) ?? '', start: (id) => start(site.ctx, jobs, { ids: [id], parallel: 1, wait: true }).job });
   const watched = notifies(ctx) ? [watchLimits(latest, site.agents), watchEvents(latest)] : [];
   return {
     // After the #, so a browser keeps the key to itself: it is in no request line and no Referer.
@@ -314,6 +328,8 @@ export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, re
     jobs,
     close: () => new Promise((resolve) => {
       for (const unwatch of watched) unwatch();
+      site.kept?.close();
+      clearInterval(idle);
       updates?.close();
       server.close(() => resolve());
       server.closeAllConnections();

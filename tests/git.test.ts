@@ -1,8 +1,13 @@
 /** Branches, syncing main, handoff, parking and rebasing on real temp repos. */
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 import { describeSync, isTicketEdit, changedPaths, planTicketBranch, readTicketBranches, syncMain, ticketCommitSubject } from '../src/git/branches.ts';
 import { parkBranch, rebaseOntoMain, unparkBranch } from '../src/git/rebase.ts';
 import { limitHint, parseHandoff, performHandoff, planHandoff } from '../src/runner/handoff.ts';
+import { renumberClashes } from '../src/tickets/renumber.ts';
+import { mergeTicket } from '../src/tickets/settle.ts';
+import { readTicket } from '../src/tickets/store.ts';
 import { tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
 
 const repos: Repo[] = [];
@@ -52,6 +57,18 @@ describe.concurrent('ticket branches', () => {
   });
 });
 
+it('waits a moment for another process that has the index, and gives up on one that keeps it', () => {
+  const r = make({ remote: false });
+  r.write('one.txt', '1');
+  const lock = `${r.dir}/.git/index.lock`, { git } = r.context();
+  writeFileSync(lock, '');
+  spawn(process.execPath, ['-e', `setTimeout(() => require('node:fs').rmSync(${JSON.stringify(lock)}), 100)`]);
+  git('add', 'one.txt');
+  expect(git('status', '--porcelain')).toBe('A  one.txt');
+  writeFileSync(lock, '');
+  expect(() => git('reset', '--quiet')).toThrow('index.lock');
+});
+
 describe.concurrent('main and origin', () => {
   it('runs on without a remote, and fast-forwards a main that is only behind', () => {
     expect(describeSync(make({ remote: false }).context(), syncMain(make({ remote: false }).context()))).toBeUndefined();
@@ -67,6 +84,96 @@ describe.concurrent('main and origin', () => {
     expect(r.read('theirs.txt')).toBe('theirs');
   });
 
+  it('settles a clash in the generated board by itself, and stops on any other with main as it was', () => {
+    const r = make();
+    const other = `${r.root}/other`;
+    r.ticket(1);
+    r.tickets('list');
+    r.commit('first');
+    r.git('push', '--quiet', 'origin', 'main');
+    r.sh(r.root, 'clone', '--quiet', r.origin, other);
+    r.identify(other);
+    // Each side adds a ticket of its own, so the same table changes on both.
+    const add = (n: number, dir?: string) => {
+      const id = `T-00${n}`, board = 'docs/tickets/BOARD.md', ticket = { ...JSON.parse(r.read('docs/tickets/T-001-sample.json', dir)) as object, id, title: `Added ${n}` };
+      r.write(`docs/tickets/${id}-sample.json`, `${JSON.stringify(ticket, null, 2)}\n`, dir);
+      r.write(board, r.read(board, dir).replace(/^(\| \[T-001\].*)$/m, `$1\n| [${id}](${id}-sample.json) | Added ${n} |`), dir);
+      r.commit(id, dir);
+    };
+    add(2, other);
+    r.sh(other, 'push', '--quiet', 'origin', 'main');
+    add(3);
+    const ctx = r.context();
+    expect(syncMain(ctx)).toEqual({ action: 'merged', commits: 1, ahead: 1 });
+    const board = r.read('docs/tickets/BOARD.md');
+    expect(['T-001', 'T-002', 'T-003'].map((id) => board.includes(`[${id}]`))).toEqual([true, true, true]);
+    expect(board).not.toMatch(/^[<=>]{7}/m);
+    expect(r.git('status', '--porcelain')).toBe('');
+    expect(syncMain(ctx)).toEqual({ action: 'current' });
+
+    r.write('same.txt', 'theirs', other);
+    add(4, other);
+    r.sh(other, 'pull', '--quiet', '--no-rebase', '-X', 'ours', 'origin', 'main');
+    r.sh(other, 'push', '--quiet', 'origin', 'main');
+    r.write('same.txt', 'ours');
+    add(5);
+    const before = r.git('rev-parse', 'main');
+    expect(syncMain(ctx)).toMatchObject({ action: 'stop', message: expect.stringContaining('same.txt') as string });
+    expect([r.git('rev-parse', 'main'), r.git('status', '--porcelain')]).toEqual([before, '']);
+  });
+
+  it('puts a ticket changed on both sides together, whether or not main is checked out', () => {
+    for (const away of [false, true]) {
+      const r = make();
+      const other = `${r.root}/other`, path = 'docs/tickets/T-001-sample.json';
+      const change = (fields: object, dir?: string) => { r.write(path, `${JSON.stringify({ ...JSON.parse(r.read(path, dir)) as object, ...fields }, null, 2)}\n`, dir); r.commit('change', dir); };
+      const note = (text: string) => ({ date: '2026-01-02', text });
+      r.ticket(1);
+      r.tickets('list');
+      r.commit('first');
+      r.git('push', '--quiet', 'origin', 'main');
+      r.sh(r.root, 'clone', '--quiet', r.origin, other);
+      r.identify(other);
+      change({ status: 'done', notes: [note('Merged.')] }, other);
+      r.sh(other, 'push', '--quiet', 'origin', 'main');
+      change({ status: 'in-progress', priority: 'P1', notes: [note('Looked at.')] });
+      if (away) r.git('switch', '--quiet', '-c', 'elsewhere');
+      const ctx = r.context();
+      expect(syncMain(ctx)).toEqual({ action: 'merged', commits: 1, ahead: 1 });
+      expect(JSON.parse(r.git('show', `main:${path}`))).toMatchObject({ status: 'done', priority: 'P1', notes: [note('Merged.'), note('Looked at.')] });
+      expect(r.git('show', 'main:docs/tickets/BOARD.md')).not.toMatch(/^[<=>]{7}/m);
+      expect(r.git('worktree', 'list').split('\n')).toHaveLength(1);
+      expect(r.git('status', '--porcelain')).toBe('');
+    }
+  });
+
+  it('gives the ticket the remote does not have a new number when two took the same one', () => {
+    const r = make();
+    const other = `${r.root}/other`;
+    r.git('push', '--quiet', 'origin', 'main');
+    r.sh(r.root, 'clone', '--quiet', r.origin, other);
+    r.identify(other);
+    const file = (id: string, name: string, dir?: string, more = {}) => {
+      const ticket = { id, title: name, type: 'feature', status: 'ready', priority: 'P2', epic: 'Sample', created: '2026-01-01', what: 'Do it.', criteria: [], ...more };
+      r.write(`docs/tickets/${id}-${name}.json`, `${JSON.stringify(ticket, null, 2)}\n`, dir);
+    };
+    file('T-001', 'theirs', other);
+    r.commit('theirs', other);
+    r.sh(other, 'push', '--quiet', 'origin', 'main');
+    file('T-001', 'mine');
+    file('T-002', 'after', undefined, { dependsOn: ['T-001'] });
+    r.commit('mine');
+    const ctx = r.context();
+    syncMain(ctx);
+    expect(() => readTicket(ctx, 'T-001')).toThrow('Two tickets are T-001');
+    expect([...renumberClashes(ctx)]).toEqual([['T-001-mine.json', 'T-003']]);
+    expect(readTicket(ctx, 'T-001').title).toBe('theirs');
+    expect(readTicket(ctx, 'T-003').title).toBe('mine');
+    expect(readTicket(ctx, 'T-002').dependsOn).toEqual(['T-003']);
+    expect(r.git('status', '--porcelain')).toBe('');
+    expect(renumberClashes(ctx).size).toBe(0);
+  });
+
   it('knows which changes are only ticket bookkeeping', () => {
     const ctx = make({ remote: false }).context();
     const paths = changedPaths(' M docs/tickets/T-002-b.json\n?? docs/tickets/BOARD.md\nR  old.txt -> new.txt\n');
@@ -74,6 +181,14 @@ describe.concurrent('main and origin', () => {
     expect(paths.filter((p) => isTicketEdit(ctx, p))).toEqual(['docs/tickets/T-002-b.json', 'docs/tickets/BOARD.md']);
     expect(ticketCommitSubject(ctx, paths)).toContain('T-002');
   });
+});
+
+it('leaves a ticket to a person when both sides changed the same words', () => {
+  const closed = ({ status }: Record<string, unknown>) => status === 'done';
+  const base = { status: 'ready', what: 'A', scope: 'S' };
+  expect(mergeTicket(base, { ...base, what: 'B' }, { ...base, what: 'C' }, closed)).toBeUndefined();
+  expect(mergeTicket(base, { ...base, what: 'B' }, { ...base, status: 'done' }, closed)).toEqual({ status: 'done', what: 'B', scope: 'S' });
+  expect(mergeTicket(base, { status: 'ready', what: 'A' }, { ...base, what: 'C' }, closed)).toEqual({ status: 'ready', what: 'C' });
 });
 
 describe.concurrent('parking and rebasing', () => {

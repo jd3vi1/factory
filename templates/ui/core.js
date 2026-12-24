@@ -224,21 +224,21 @@ export const act = (body, then) => async () => {
 export const outbox = () => keep.get('factory-outbox') || [];
 export const unsend = (id) => { keep.set('factory-outbox', outbox().filter((one) => one.id !== id)); redraw(); };
 /** Builds a ticket on after a person has dealt with it. Returns why that could not start, or nothing. */
-export async function goOn(id) {
-  try { await send({ action: 'run', ids: [id], parallel: 1 }, { quiet: true }); } catch (error) { return error.message; }
+export async function goOn(id, keep) {
+  try { await send({ action: 'run', ids: [id], parallel: 1, ...(keep && { keep }) }, { quiet: true }); } catch (error) { return error.message; }
 }
 /**
  * Sends an answer or asked-for changes, now or when there is a connection. True when it was sent. With `start`, words
  * that have to wait also build the ticket on once they are sent.
  */
-export async function sendWords(action, id, value, { start = false, quiet = false } = {}) {
+export async function sendWords(action, id, value, { start = false, quiet = false, keep: kept = false } = {}) {
   try {
     if (!app.online) throw new Offline();
     await send({ action, id, text: value }, { quiet });
     return true;
   } catch (error) {
     if (!(error instanceof Offline)) throw error;
-    keep.set('factory-outbox', [...outbox().filter((one) => one.id !== id), { action, id, text: value, ...(start && { start }) }]);
+    keep.set('factory-outbox', [...outbox().filter((one) => one.id !== id), { action, id, text: value, ...(start && { start }), ...(kept && { keep: true }) }]);
     redraw();
     return false;
   }
@@ -255,7 +255,7 @@ async function emptyOutbox() {
       if (response.ok) {
         unsend(one.id);
         toast(answer.message);
-        const problem = one.start && await goOn(one.id);
+        const problem = one.start && await goOn(one.id, one.keep);
         if (problem) toast(problem);
       }
       // Not thrown away: they are a person's words.
@@ -343,7 +343,9 @@ function menu() {
 }
 function about() {
   const { today } = app;
-  $('offline').hidden = app.online;
+  // While it updates, the board is away for a moment, and the banner says so.
+  const updating = app.today?.update?.state === 'installing' && Date.now() - app.savedAt < 10 * 60000;
+  $('offline').hidden = app.online || updating;
   $('offline').textContent = app.online ? '' : 'No connection. ' + (app.savedAt ? 'This is from ' + clock(app.savedAt) + '. ' : '') + 'Trying again by itself.';
   if (!today) return;
   $('project').textContent = today.project;
@@ -372,7 +374,7 @@ export const askRestart = () => ask({
 export function askUpdate() {
   const version = app.today.update.latest;
   ask({
-    title: 'Update to factory ' + version + '?', label: 'Update', note: 'It is installed, and the board closes and starts again with it. This page finds it by itself. Nothing can be built meanwhile.',
+    title: 'Update to factory ' + version + '?', label: 'Update', note: 'It is installed, and the board closes and starts again with it. This page shows how long that still takes, and loads again by itself. Nothing can be built meanwhile.',
     submit: () => send({ action: 'update', version }),
   });
 }
@@ -466,6 +468,7 @@ async function poll() {
     app.savedAt = Date.now();
     $('notice').hidden = true;
     if (first && loadedAgain()) return;
+    if (newPage()) return;
     if (first) install();
     const { module } = current;
     if (module && (module.live || (!same && (module.needsRows || module.load)) || (first && (module.needsRows || module.load)))) await loadScreen();
@@ -493,6 +496,21 @@ function loadedAgain() {
     if (appName().content === app.today.project) { sessionStorage.removeItem('factory-named'); return false; }
     if (store().getItem('factory-key') !== key || sessionStorage.getItem('factory-named')) return false;
     sessionStorage.setItem('factory-named', 'yes');
+  } catch { return false; }
+  location.reload();
+  return true;
+}
+/** Whether something typed would be lost, such as an answer or a form that is open. */
+const writing = () => $('dialog').open || app.busy || [...said.values()].some((words) => words.trim())
+  || [...document.querySelectorAll('textarea, input:not([type=search], [type=checkbox], [type=radio])')].some((node) => dirty.has(node.dataset.key) && node.value.trim());
+/** After an update the page is loaded again by itself, once: should the old one come back, there is a button. */
+function newPage() {
+  const { factory } = app.today;
+  firstVersion ||= factory;
+  if (firstVersion === factory || writing()) return false;
+  try {
+    if (sessionStorage.getItem('factory-loaded') === factory) return false;
+    sessionStorage.setItem('factory-loaded', factory);
   } catch { return false; }
   location.reload();
   return true;
@@ -538,13 +556,15 @@ export function start(views) {
   try { key = store().getItem('factory-key'); } catch { /* Asked for again, then. */ }
   // What was known at the last visit, at once; the server's answer replaces it.
   const saved = key && keep.get('factory-today');
-  if (saved) { app.today = saved.data; app.savedAt = saved.at; }
+  if (saved) { app.today = { kept: [], ...saved.data }; app.savedAt = saved.at; }
   addEventListener('hashchange', route);
   document.addEventListener('visibilitychange', poll);
   addEventListener('online', poll);
   setInterval(() => {
     for (const node of document.querySelectorAll('[data-since]')) node.textContent = ago(node.dataset.since);
     for (const node of document.querySelectorAll('[data-gate]')) moveGate(node);
+    // The time left goes on while the board is away.
+    if (app.today?.update?.state === 'installing') about();
   }, 1000);
   document.addEventListener('keydown', (event) => {
     if (isSimple() || event.key !== '/' || event.metaKey || event.ctrlKey || editable(event.target) || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || $('dialog').open) return;

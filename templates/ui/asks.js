@@ -41,12 +41,21 @@ export function standing(row, names) {
   return row.draft ? 'A plan to read' : 'Not started yet';
 }
 
+/** How much longer an update takes, from how long the last one took. Rounded up: it is a guess, and early is better than late. */
+export function updateLeft({ startedAt, usualMs }, now = Date.now()) {
+  if (!usualMs) return 'It can take a few minutes.';
+  const left = usualMs - (now - Date.parse(startedAt));
+  if (left <= 0) return 'It takes a little longer than last time.';
+  return left < 50000 ? 'Less than a minute left.' : 'About ' + (left <= 60000 ? 'a minute' : Math.ceil(left / 60000) + ' minutes') + ' left.';
+}
+
 /** What the banner says about factory's own version, and which button goes with it. `first` is the version this page came with. */
 export function updateNews(today, first, simple) {
   const { latest, state } = today.update || {}, say = (press, plain, detailed) => ({ press, words: simple ? plain : detailed });
-  if (state === 'installing') return say(null, 'Factory is being updated. This page comes back by itself.', 'Installing factory ' + latest + '. The board restarts by itself.');
+  const left = state === 'installing' && today.update.startedAt ? updateLeft(today.update) : '';
+  if (state === 'installing') return say(null, 'Factory is being updated. ' + left + ' This page comes back by itself.', 'Installing factory ' + latest + '. ' + left + ' The board restarts and this page loads again by itself.');
   if (today.installed) return say('restart', 'Factory ' + today.installed + ' is ready. It needs a restart, which takes a few seconds. ', 'factory ' + today.installed + ' is installed, but this board still runs ' + today.factory + '. ');
-  if (first !== today.factory) return say('reload', 'Factory was updated to ' + today.factory + '. Load the page again to see it. ', 'This board now runs factory ' + today.factory + '. ');
+  if (first !== today.factory) return say('reload', 'Factory was updated to ' + today.factory + '. This page loads again once you have sent or cleared what you are writing. ', 'This board now runs factory ' + today.factory + '. The page loads again once what you are writing is sent or cleared. ');
   if (latest && state === 'failed') return say('failed', 'The update to Factory ' + latest + ' did not work. Everything still works as before. ', 'Updating to factory ' + latest + ' did not work. ');
   if (latest) return say('update', 'There is a newer Factory: ' + latest + '. ', 'factory ' + latest + ' is out. This board runs ' + today.factory + '. ');
   return { press: null, words: '' };

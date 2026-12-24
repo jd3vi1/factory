@@ -22,7 +22,9 @@ const id = z.string().min(1).max(100);
 const line = z.string().trim().min(1).max(300).regex(/^[^\r\n]*$/, 'must be one line');
 
 export const actions = {
-  draft: z.strictObject({ action: z.literal('draft'), text: z.string().trim().min(1).max(5000), epic: line.optional(), type: line.optional(), ...who, edit: id.optional() }),
+  draft: z.strictObject({ action: z.literal('draft'), text: z.string().trim().min(1).max(5000), epic: line.optional(), type: line.optional(), ...who, edit: id.optional(),
+    /** From the simple view: an agent that gave nothing usable is asked again. */
+    keep: z.boolean().optional() }),
   import: z.strictObject({ action: z.literal('import'), numbers: z.array(z.number().int().positive()).max(50), label: line.optional() }),
   merge: z.strictObject({ action: z.literal('merge'), ids: z.array(id).min(1).max(50), release: z.boolean() }),
   release: z.strictObject({ action: z.literal('release') }),
@@ -46,15 +48,15 @@ function alone(host: Host, ...kinds: JobKind[]): void {
   if (other) throw new Refused(`${other.command} is already running. Wait for it to end, or stop it under runs.`);
 }
 
-function started(host: Host, message: string, kind: Exclude<JobKind, 'run'>, args: string[], ids: string[] = []): Answer {
-  return { message, job: host.jobs.command(host.ctx, kind, args, ids).id };
+function started(host: Host, message: string, kind: Exclude<JobKind, 'run'>, args: string[], ids: string[] = [], again = false): Answer {
+  return { message, job: host.jobs.command(host.ctx, kind, args, ids, again).id };
 }
 
 const needGh = (ctx: Context) => {
   if (!findExecutable('gh', ctx.root, ctx.env)) throw new Refused(`The gh CLI was not found. Install it (https://cli.github.com), run gh auth login, then ${ctx.commands.tickets} import github.`);
 };
 
-function draft(host: Host, { text, epic, type, edit, ...choice }: z.infer<typeof actions.draft>): Answer {
+function draft(host: Host, { text, epic, type, edit, keep, ...choice }: z.infer<typeof actions.draft>): Answer {
   const { ctx } = host;
   const problems = unavailable(ctx);
   if (problems.length) throw new Refused(problems.join('\n'));
@@ -74,7 +76,7 @@ function draft(host: Host, { text, epic, type, edit, ...choice }: z.infer<typeof
     ...edit ? [`--edit=${edit}`] : [],
   ];
   return started(host, edit ? `An agent is revising ${edit}.` : 'An agent is writing the ticket. Nothing is built until you accept it.',
-    'draft', ['draft', ...options, '--', text], edit ? [edit] : []);
+    'draft', ['draft', ...options, '--', text], edit ? [edit] : [], keep);
 }
 
 function merge(host: Host, ids: string[], release: boolean): Answer {

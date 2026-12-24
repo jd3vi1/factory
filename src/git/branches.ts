@@ -5,10 +5,15 @@
  * A ticket can already have merged branches, one holding unfinished work, or work left on an older
  * base commit. The runner decides here, before any agent time is spent.
  */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Context } from '../context.ts';
 import { versionSourceFor } from '../release/versionSources.ts';
+import { writeBoard } from '../tickets/board.ts';
+import { mergeTicket } from '../tickets/settle.ts';
 import { vocabulary } from '../tickets/schema.ts';
-import type { Git } from './git.ts';
+import { gitIn, gitRawIn, type Git } from './git.ts';
 import { operationInProgress, worktreeOf } from './rebase.ts';
 
 export type { Git } from './git.ts';
@@ -128,12 +133,69 @@ function pathsIn(error: unknown): string[] {
   return [...new Set(paths)].slice(0, 6);
 }
 
+/** Put together the tickets a merge in `dir` stopped on, field by field. False when anything but them and the board clashes, or a person has to choose. */
+export function settleTicketFiles(ctx: Context, dir: string, there: Git): boolean {
+  const { board, tickets } = ctx.config.paths;
+  const { filePattern, status } = vocabulary(ctx.config);
+  const closed = (copy: Record<string, unknown>) => copy.status === status.done || copy.status === status.wontfix;
+  const clashes = there('diff', '--name-only', '--diff-filter=U').split('\n').filter((path) => path && path !== board);
+  if (clashes.some((path) => !path.startsWith(`${tickets}/`) || !filePattern.test(path.slice(tickets.length + 1)))) return false;
+  try {
+    for (const path of clashes) {
+      // Stages of the index: what both came from, ours, theirs. One that is missing (a file deleted or added twice) throws.
+      const [base, ours, theirs] = [1, 2, 3].map((stage) => JSON.parse(there('show', `:${stage}:${path}`)) as Record<string, unknown>);
+      const merged = mergeTicket(base!, ours!, theirs!, closed);
+      if (!merged) return false;
+      writeFileSync(join(dir, path), `${JSON.stringify(merged, null, 2)}\n`);
+      there('add', '--', path);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** End a merge that stopped on tickets or the generated board alone. False otherwise; the caller then takes the merge back. */
+function settleTickets(ctx: Context, dir: string, there: Git): boolean {
+  const { board } = ctx.config.paths;
+  if (!operationInProgress(there, dir) || !settleTicketFiles(ctx, dir, there)) return false;
+  try {
+    // Reads every ticket, so one that is not valid stops here.
+    writeBoard({ ...ctx, root: dir, git: gitIn(dir), gitRaw: gitRawIn(dir) });
+    there('add', '--', board);
+    there('commit', '--quiet', '--no-edit');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The same where main is not checked out: in a checkout of its own that is gone afterwards. Returns the merge commit. */
+function settleApart(ctx: Context, ours: string, theirs: string, message: string): string | undefined {
+  const dir = join(mkdtempSync(join(tmpdir(), 'factory-merge-')), 'main');
+  const there: Git = (...args) => ctx.git('-C', dir, ...args);
+  try {
+    ctx.git('worktree', 'add', '--quiet', '--detach', dir, ours);
+    try {
+      there('merge', '--quiet', '--no-ff', '--no-edit', '-m', message, theirs);
+    } catch {
+      if (!settleTickets(ctx, dir, there)) return undefined;
+    }
+    return there('rev-parse', 'HEAD');
+  } catch {
+    return undefined;
+  } finally {
+    try { ctx.git('worktree', 'remove', '--force', dir); } catch { /* Never made. */ }
+    rmSync(join(dir, '..'), { recursive: true, force: true });
+  }
+}
+
 /**
  * Bring main up to date with the remote before a run, so the release push can't be rejected.
  * Behind only: fast-forward. Diverged (ticket bookkeeping committed on main while another run pushed):
  * merge the remote in. Works whether main is checked out here, in another worktree, or nowhere.
- * Stops only on what needs a person: a merge conflict, a Git operation in progress, or local changes
- * in main's checkout that the update would overwrite.
+ * A clash in the generated board or between fields of a ticket is settled here. Stops only on what needs a person:
+ * any other conflict, a Git operation in progress, or local changes in main's checkout that the update would overwrite.
  */
 export function syncMain(ctx: Context): MainSync {
   const { git } = ctx;
@@ -161,20 +223,27 @@ export function syncMain(ctx: Context): MainSync {
     } catch (error) {
       const paths = pathsIn(error);
       if (operationInProgress(there, dir)) {
+        if (settleTickets(ctx, dir, there)) return { action: 'merged', commits, ahead };
         there('merge', '--abort');
         return { action: 'stop', message: conflictMessage(ctx, theirs, paths, `Merge them by hand (cd ${dir} && git merge ${remote}/${mainBranch})`) };
       }
       return { action: 'stop', message: `Can't update ${mainBranch} in ${dir}: its uncommitted changes${paths.length ? ` to ${paths.join(', ')}` : ''} would be overwritten. Commit them, then rerun.` };
     }
   } else if (ahead) {
-    let tree: string;
+    let merged: string;
     try {
-      tree = git('merge-tree', '--write-tree', '--name-only', '--no-messages', before, theirs).split('\n')[0]!;
+      const tree = git('merge-tree', '--write-tree', '--name-only', '--no-messages', before, theirs).split('\n')[0]!;
+      merged = git('commit-tree', tree, '-p', before, '-p', theirs, '-m', message);
     } catch (error) {
+      const settled = settleApart(ctx, before, theirs, message);
+      if (settled) {
+        git('update-ref', mainRef(ctx), settled, before);
+        return { action: 'merged', commits, ahead };
+      }
       const paths = ((error as { stdout?: string }).stdout ?? '').split('\n').slice(1).filter(Boolean).slice(0, 6);
       return { action: 'stop', message: conflictMessage(ctx, theirs, paths, `Check out ${mainBranch} and merge them by hand (git merge ${remote}/${mainBranch})`) };
     }
-    git('update-ref', mainRef(ctx), git('commit-tree', tree, '-p', before, '-p', theirs, '-m', message), before);
+    git('update-ref', mainRef(ctx), merged, before);
   } else {
     git('update-ref', mainRef(ctx), theirs, before);
   }

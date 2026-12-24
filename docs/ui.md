@@ -18,7 +18,7 @@ The switch at the top chooses a view, and each device remembers its own. **Detai
 - **All work** lists everything by where it stands. **Make it** starts one that waits.
 - **Ask** takes a wish in their own words. It becomes a draft, which comes back on Home to be read.
 
-A yes or an answer in Simple also builds the ticket on, so there is no second step to know about. If it cannot start, the answer is kept and the page says so. With `git.mode: "merge"`, that also means finished work is merged when its checks pass, with nobody asked again.
+A yes or an answer in Simple also builds the ticket on, so there is no second step to know about. What was asked for in Simple is also seen to: if a run cannot start, because the board is being updated or a file is in the way, the board tries again by itself, first after 15 seconds and in the end every hour, until an agent is at work. It never tries again after that, so nothing is paid for twice. Simple only says that it starts a little later. Whoever looks after the board gets a notice after the second try if [notices](#notices) are set up (whatever `notify.on` names, unless it is `[]`), and finds the reason in Detailed under **Runs**, with a button to stop trying. A run started in Simple waits for a usage limit to reset, and a wish the agent could not write out is tried twice more. With `git.mode: "merge"`, that also means finished work is merged when its checks pass, with nobody asked again.
 
 A newer factory is offered in both views. Merging, stopped runs, usage limits and imported tickets are left to Detailed; Simple only says that something waits there. It is a choice of what to show, not a limit on what a person may do: anyone who can open the board can switch. For a page that can change nothing, use `--read-only`.
 
@@ -173,9 +173,9 @@ Restart=on-failure
 factory ui --update 'npm install --global @jd3vi1/factory@{version}'
 ```
 
-With `--update`, the board asks npm every hour whether there is a newer factory and says so on every screen, with a button. **Project** has one to look right away. Pressing **Update** runs your command, with the version for `{version}`, and restarts the board. Without the option, the board asks nothing and offers nothing.
+With `--update`, the board asks npm every hour whether there is a newer factory and says so on every screen, with a button. **Project** has one to look right away. Pressing **Update** runs your command, with the version for `{version}`, and restarts the board. The page shows about how long that still takes, going by the last update, and loads again by itself; if you are writing something, it waits until that is sent. Without the option, the board asks nothing and offers nothing.
 
-- It is refused while a ticket is being built, and nothing can be started while it installs.
+- It is refused while a ticket is being built, and nothing can be started while it installs. A factory that was installed some other way is taken up as soon as nothing runs.
 - It installs only the version npm names as newest. When the command fails, the board goes on as it was and shows what the command said.
 - The command is run without a shell, as the user the board runs as. That user must be allowed to install factory.
 - Where the board is in a container, the command can ask the host to build a new one. If the board is replaced while the command runs, the page finds the new one by itself.

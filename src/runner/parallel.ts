@@ -18,7 +18,8 @@ import { readStatus, writeStatus } from '../runner-status/status.ts';
 import { painter, useColor } from '../style.ts';
 import { isClosed, matchesEpic, stuckReason } from '../tickets/queue.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
-import { loadTickets, parseTicket, readTicket, ticketPath } from '../tickets/store.ts';
+import { renumberClashes } from '../tickets/renumber.ts';
+import { loadTickets, parseTicket, readTicket, ticketFilesOf, ticketPath } from '../tickets/store.ts';
 import { WORKTREE_ENV } from './batch.ts';
 import { agentSettings } from './branch.ts';
 import { Interrupted } from './errors.ts';
@@ -120,7 +121,13 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
   }
   await withReleaseLock(ctx, () => {
     if (git('branch', '--show-current') === mainBranch && git('status', '--porcelain')) commitTicketEdits(ctx);
+    const files = new Map((options.ids ?? []).map((id) => [id, ticketFilesOf(ctx, id)]));
     bringMainUpToDate(ctx);
+    const moved = renumberClashes(ctx);
+    // What was asked for keeps meaning the same ticket.
+    if (options.ids) options = { ...options, ids: options.ids.map((id) => (files.get(id)!.length === 1 && moved.get(files.get(id)![0]!)) || id) };
+    const unsure = options.ids?.find((id) => files.get(id) && files.get(id)!.length > 1);
+    if (unsure) throw new Error(`Two tickets were ${unsure}, so it is not clear which one to run. See their numbers now with ${ctx.commands.tickets} list, then run the one you mean.`);
   });
   try {
     git('cat-file', '-e', `${mainRef(ctx)}:${CONFIG_FILE}`);

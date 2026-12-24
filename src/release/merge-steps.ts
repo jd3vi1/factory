@@ -7,7 +7,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createContext, type Context } from '../context.ts';
 import { runGate } from '../gate/run.ts';
-import { isBasedOn, isTicketEdit } from '../git/branches.ts';
+import { isBasedOn, isTicketEdit, settleTicketFiles } from '../git/branches.ts';
 import { worktreeDir } from '../git/worktree.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
 import { writeBoard } from '../tickets/board.ts';
@@ -78,9 +78,11 @@ export function preparePull(ctx: Context, there: Context, id: string, branch: st
       ctx.log(`${mainBranch} has moved since ${id} was built. Merging it into ${branch}${news.length && config.gate.length ? ' and running the gate again' : ''}.`);
       let failed: unknown;
       try { git('merge', '--quiet', '--no-commit', '--no-ff', main); } catch (error) { failed = error; }
-      // The board is made from the tickets, so a clash in it is settled by making it again.
+      // The board is made from the tickets, so a clash in it is settled by making it again. Tickets are put together field by field.
+      const stopped = lines(git('diff', '--name-only', '--diff-filter=U')).length > 0;
+      if (stopped) settleTicketFiles(ctx, there.root, git);
       const clash = lines(git('diff', '--name-only', '--diff-filter=U')).filter((path) => path !== config.paths.board);
-      if (clash.length || (failed && !lines(git('diff', '--name-only', '--diff-filter=U')).length)) {
+      if (clash.length || (failed && !stopped)) {
         throw new Error(`${id} was not merged: ${clash.length ? `${branch} conflicts with ${mainBranch} in:\n${clash.map((path) => `  ${path}`).join('\n')}` : (failed as Error).message}\nMerge ${mainBranch} into ${branch} yourself, push it, then try again: git switch ${branch} && git merge ${remote}/${mainBranch}`, { cause: failed });
       }
       writeBoard(there);

@@ -11,15 +11,16 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Context } from '../context.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
+import { patiently } from './git.ts';
 
 /** The commit is never published or referred to, so it needs no one's identity. */
 const AUTHOR = { GIT_AUTHOR_NAME: 'factory', GIT_AUTHOR_EMAIL: 'factory@localhost', GIT_COMMITTER_NAME: 'factory', GIT_COMMITTER_EMAIL: 'factory@localhost' };
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
 function git(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]): string {
-  return execFileSync('git', args, {
+  return patiently(() => execFileSync('git', args, {
     cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, env: { ...process.env, ...env },
-  });
+  }));
 }
 
 /** The tree of everything in `dir` that Git does not ignore, built in a scratch index. */

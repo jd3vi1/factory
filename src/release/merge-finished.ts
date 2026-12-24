@@ -21,6 +21,7 @@ import { pendingReleases } from '../runner/select.ts';
 import { bringMainUpToDate, commitTicketEdits } from '../runner/sync.ts';
 import { painter, useColor } from '../style.ts';
 import { writeBoard } from '../tickets/board.ts';
+import { renumberClashes } from '../tickets/renumber.ts';
 import { loadTickets, readTicket, updateTicket } from '../tickets/store.ts';
 import { latestTickets } from '../unattended/records.ts';
 import { checkTogether, install, preparePull, stepsAfter, stepsBefore } from './merge-steps.ts';
@@ -155,6 +156,7 @@ export async function mergeFinished(ctx: Context, ids: readonly string[]): Promi
       const pull = mergesPull(ctx, branch);
       ctx.log(p.ok(pull ? await mergePull(ctx, id, branch) : await mergeHere(ctx, id, branch)));
       // A pull request is merged on the host, and main here may hold ticket edits the host does not have.
+      renumberClashes(ctx);
       stepsAfter(ctx, id, pull ? `refs/remotes/${ctx.config.git.remote}/${ctx.config.git.main}` : mainRef(ctx));
     });
   }
