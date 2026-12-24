@@ -202,7 +202,7 @@ function filesParts(ticket) {
   const look = [
     !files && (ticket.review.length > 0 || ticket.designs) && dim('Loading the files.'),
     files?.error && el('p', { className: 'bad' }, files.error),
-    group('review', 'Files to review'), group('design', 'Designs'),
+    group('review', 'Files to review'), group('design', 'Designs'), group('made', 'New pictures'),
   ];
   return { look, changed: [
     changes?.error && el('p', { className: 'bad' }, changes.error),

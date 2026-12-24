@@ -6,7 +6,7 @@ import { fold, isShort, prose, words } from './reading.js';
 export const title = 'Files';
 export const tab = 'tickets';
 
-const GROUPS = [['review', 'To review'], ['design', 'Designs'], ['change', 'Changed files']];
+const GROUPS = [['review', 'To review'], ['design', 'Designs'], ['made', 'New pictures'], ['change', 'Changed files']];
 const wide = () => matchMedia('(min-width: 900px)').matches;
 const enc = encodeURIComponent;
 const seen = () => remember('seen', {});

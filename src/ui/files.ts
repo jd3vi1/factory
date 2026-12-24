@@ -1,5 +1,6 @@
 /**
- * The files a person looks at for a ticket: those recorded for review, and the designs its text names. They are read
+ * The files a person looks at for a ticket: those recorded for review, the designs its text names, and the pictures its
+ * branch adds or changes. They are read
  * where the ticket's work is (its worktree, else its branch, else this checkout) and only when the ticket lists them.
  */
 import { execFileSync } from 'node:child_process';
@@ -14,7 +15,7 @@ import { latestTickets, ticketWorktrees } from '../unattended/records.ts';
 
 export type Kind = 'image' | 'page' | 'video' | 'pdf' | 'text';
 export type TicketFile = {
-  group: 'review' | 'design';
+  group: 'review' | 'design' | 'made';
   path: string;
   what: string;
   kind: Kind;
@@ -102,6 +103,22 @@ export function namedDesigns(ticket: Ticket): string[] {
   return [...new Set([...text.matchAll(NAMED)].flatMap(([, path]) => inside(path!) ?? []))];
 }
 
+/** What the ticket's branches add or change that can be looked at. */
+function changedViews(ctx: Context, id: string): string[] {
+  const main = mainRef(ctx);
+  return [...new Set(readTicketBranches(ctx.git, Object.keys(ctx.providers), id, main).filter(({ ahead }) => ahead > 0)
+    .flatMap(({ name }) => ctx.git('diff', '--name-only', '-z', '--no-renames', '--diff-filter=AM', `${main}...refs/heads/${name}`, '--').split('\0'))
+    .filter((path) => typeOf(path)?.[1] && inside(path) === path))];
+}
+/** A page is often source code, so only what is nothing but a picture counts without being named. */
+const isPicture = (path: string) => ['image', 'video', 'pdf'].includes(kindOf(path));
+
+/** Whether the ticket's branches hold something to look at that this checkout may lack. */
+export function madeSomething(ctx: Context, ticket: Ticket): boolean {
+  const named = namedDesigns(ticket);
+  return changedViews(ctx, ticket.id).some((path) => isPicture(path) || named.includes(path) || named.includes(`${posix.dirname(path)}/`));
+}
+
 /** Whether this checkout has a design the ticket names: cheap enough to ask for every card. */
 export const hasDesigns = (ctx: Context, ticket: Ticket) =>
   namedDesigns(ticket).some((path) => (path.endsWith('/') ? onDisk(ctx.root).files(path).some((file) => typeOf(file)?.[1]) : existsSync(join(ctx.root, path))));
@@ -136,11 +153,15 @@ function find(ctx: Context, id: string): Found | undefined {
     return paths.map((file) => ({ group: 'design', path: file, what: '', kind: kindOf(file), url: urlOf(id, file) }));
   });
   const reviewed = new Set(review.map(({ path }) => path));
+  const listed = new Set([...reviewed, ...designs.map(({ path }) => path)]);
+  const made = changedViews(ctx, id).filter((path) => isPicture(path) && !listed.has(path)).slice(0, FOLDER_LIMIT)
+    .map((path): TicketFile => ({ group: 'made', path, what: '', kind: kindOf(path), url: urlOf(id, path) }));
   return {
     places,
     files: [
       ...review,
       ...designs.filter(({ path }, index) => !reviewed.has(path) && designs.findIndex((other) => other.path === path) === index),
+      ...made,
       ...missing.map((path): TicketFile => ({ group: 'design', path, what: '', kind: 'page', url: null, problem: 'Not made yet. Make a design ticket for it, or export one here yourself.' })),
     ],
   };

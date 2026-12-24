@@ -23,6 +23,7 @@ export type DoctorTicket = {
   /** File name inside the tickets folder. */
   file: string;
   dependsOn?: string[];
+  what?: string;
   criteria?: { text: string }[];
   recommended?: { agent: string; model?: string };
   unreleased?: boolean;
@@ -137,7 +138,7 @@ export function doctor<C extends DoctorConfig, T extends DoctorTicket>(
     add('recommendations', 'error', unrecommended.length ? `Open tickets with no recommended agent: ${unrecommended.join(', ')}` : undefined,
       'Every open ticket has a recommendation', `${run} recommend <id> <agent>/<model>[/<effort>] "<why>"`);
 
-    const weak = open.flatMap((ticket) => (ticket.criteria ? ticketWarnings({ criteria: ticket.criteria }).map((warning) => `${ticket.id} has ${warning}`) : []));
+    const weak = open.flatMap((ticket) => (ticket.criteria ? ticketWarnings({ criteria: ticket.criteria, what: ticket.what }).map((warning) => `${ticket.id} has ${warning}`) : []));
     add('quality', 'warning', weak.length ? weak.join('; ') : undefined, 'Open tickets can be checked', 'Split the ticket, or write criteria a reader can check');
 
     const problems = dependencyProblems(tickets);

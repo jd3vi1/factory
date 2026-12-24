@@ -9,6 +9,9 @@ import { today, updateTicket } from './store.ts';
 
 const APPROVAL = /owner.*approv|approv.*owner/i;
 
+/** Whether a criterion is the owner's to approve. */
+export const isApproval = (text: string) => APPROVAL.test(text);
+
 /** Unticked criteria that wait on the owner rather than on code. */
 export const approvalCriteria = (ticket: Ticket) => ticket.criteria.filter(({ checked, text }) => !checked && APPROVAL.test(text));
 

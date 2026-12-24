@@ -19,7 +19,7 @@ import { latestSummary } from '../unattended/summary.ts';
 import { latestTickets } from '../unattended/records.ts';
 import { isInstalled } from '../providers/index.ts';
 import { ticketWarnings } from '../tickets/quality.ts';
-import { hasDesigns } from './files.ts';
+import { hasDesigns, madeSomething } from './files.ts';
 import { allowed, fingerprint, ownerOf, type Board } from './actions.ts';
 import { withoutRoot, type JobView } from './jobs.ts';
 import { liveSide } from './live.ts';
@@ -189,7 +189,7 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
         fingerprint: mains.get(id) ?? null,
         plan: ticket.plan && !ticket.plan.approved ? ticket.plan.text : null,
         review: reviewItems(ticket).map(({ path, what }) => ({ path: withoutRoot(ctx, path), what })),
-        designs: hasDesigns(ctx, ticket),
+        designs: hasDesigns(ctx, ticket) || (asks !== null && madeSomething(ctx, ticket)),
         designed: !closed && madeDesigns(ctx, ticket).length > 0,
         draws: ticket.design ?? null,
         missingDesigns: closed ? [] : missingDesigns(ctx, ticket),

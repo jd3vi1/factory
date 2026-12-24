@@ -40,6 +40,7 @@ A good ticket can be read cold: one outcome, criteria someone could check, and e
 
 - One outcome per ticket. At 7 or more criteria, split it: large tickets rarely pass the first time.
 - Every ticket has criteria, and each one is something a reader can check: a behaviour, an output or a command that passes.
+- When a person has to look at the result or choose between options, make the last criterion "The owner approves the result.", or "The owner approves one of the options." Without it the run finishes and nobody is asked.
 - Avoid "works well", "looks good" or "as expected". Say what happens, with the input and the result.
 
 ## Commands

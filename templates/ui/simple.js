@@ -56,8 +56,11 @@ const waiting = (id) => {
   return held && [tag(held.problem ? 'Not sent' : 'Waiting to send', held.problem ? 'bad' : 'info'), text(held.text), dim(held.problem || 'Kept on this device. It is sent when you are back online.'), bar(button('Do not send', () => unsend(id)))];
 };
 
+/** Whether there is a page or a picture to open. */
+const lookable = (one) => Boolean(one.review || one.designs);
+
 /** The question of a ticket or of a run that waits: its choices, and room for other words. */
-function question(item, words, choices, reply) {
+function question(item, words, choices, reply, seen = false) {
   const { id } = item, key = 'say:' + id, picked = mine().choice[id];
   const later = () => { const others = asks(app.today).filter((one) => one.id !== id); if (others.length) navigate('today/' + enc(others[0].id)); toast('It stays here until you have an answer.'); };
   const answer = () => {
@@ -69,6 +72,7 @@ function question(item, words, choices, reply) {
   return [
     el('h2', null, words),
     item.one.words?.about && text(item.one.words.about),
+    !seen && lookable(item.one) && bar(go('Open it and look', 'files/' + enc(id), { className: 'button' })),
     choices.length > 0 && el('div', { className: 'answers', role: 'group', ariaLabel: 'Your answer' }, choices.map((one) => button([el('strong', null, one.label), one.about && el('span', { className: 'dim' }, one.about)],
       () => { mine().choice[id] = picked === one.label ? undefined : one.label; redraw(); }, { key: 'pick:' + id + ':' + one.label, ariaPressed: String(picked === one.label) }))),
     canAct() ? [field({ key, label: choices.length ? 'Or say it in your own words' : 'Your answer', type: 'textarea', rows: 3 }),
@@ -89,10 +93,12 @@ const about = (ticket) => (!ticket ? dim('Getting it.') : [ticket.plain?.about ?
 const approving = (item) => decide(item, { yes: 'Yes, it looks good', accept: () => send({ action: 'approve', id: item.id }, { quiet: true }), thanks: ['Good, you said yes', afterYes(app.today)],
   other: 'Something should change', question: 'What should change?', say: (value) => sendWords('changes', item.id, value, { start: true, quiet: true, keep: true }), sayThanks: 'You will be asked to look again when it is done.' });
 
+const answer = (item) => (value) => settle(item, () => sendWords('answer', item.id, value, { start: true, quiet: true, keep: true }), 'Thank you, that helps', 'The work goes on with your answer. You will be asked when there is something to see.');
+const answering = (item, seen) => question(item, item.one.needs.question, item.one.words?.choices || [], answer(item), seen);
+
 function open(item) {
   const { kind, id, one, name } = item, held = waiting(id);
   if (held) return [el('h2', null, name), held];
-  const answer = (value) => settle(item, () => sendWords('answer', id, value, { start: true, quiet: true, keep: true }), 'Thank you, that helps', 'The work goes on with your answer. You will be asked when there is something to see.');
   if (kind === 'question') {
     return question(item, one.question.text, one.question.options.map((option) => ({ label: option.label, about: option.description })), async (value) => {
       try {
@@ -104,7 +110,7 @@ function open(item) {
       } catch (error) { toast(error.message); }
     });
   }
-  if (kind === 'answer') return question(item, one.needs.question, one.words?.choices || [], answer);
+  if (kind === 'answer') return answering(item);
   if (kind === 'plan') return plan(item, [about(whole(id, one)), el('strong', null, 'The plan'), prose(one.planText)], { say: (value) => sendWords('answer', id, value, { start: true, quiet: true, keep: true }), sayThanks: 'It is made with what you said in mind.' });
   // Written again, not built: it comes back here to be read.
   if (kind === 'draft') return plan(item, about(whole(id, one)), { builds: false, say: (value) => send({ action: 'draft', edit: id, text: value, keep: true }, { quiet: true }), sayThanks: 'The plan is being written again. It shows up here in a few minutes.' });
@@ -112,7 +118,7 @@ function open(item) {
   return [
     el('h2', null, name), text(one.words?.about || 'It is made, and waits for you to look at it.'),
     one.needs.question !== 'Waits for your approval.' && !one.words?.about && prose(one.needs.question),
-    one.review || one.designs ? bar(go('Open it and look', 'files/' + enc(id), { className: 'button primary' })) : [dim('There is no page or picture to open for this one.'), checks(one.words), approving(item)],
+    lookable(one) ? bar(go('Open it and look', 'files/' + enc(id), { className: 'button primary' })) : [dim('There is no page or picture to open for this one.'), checks(one.words), approving(item)],
   ];
 }
 const checks = (plain) => plain?.check?.length > 0 && el('div', { className: 'stack' }, el('strong', null, 'Worth checking'), el('ul', null, plain.check.map((one) => el('li', null, one))));
@@ -124,6 +130,8 @@ const soon = (one) => (one.told ? 'It starts a little later than usual. The pers
 /** What is not being built yet but will be: runs getting ready, and those the board tries again. */
 const starting = (today) => [...new Set([...today.jobs.filter((job) => job.kind === 'run' && job.state === 'running').flatMap(({ ids }) => ids), ...today.kept.map(({ id }) => id)])]
   .filter((id) => !today.runs.some((run) => run.ticket === id && run.state === 'running'));
+/** Finished work that is not in the project yet, where there is something to see. */
+const made = (today) => today.needs.filter((one) => one.needs?.kind === 'merge' && lookable(one));
 function news(today) {
   const writing = today.jobs.filter((job) => job.kind === 'draft'), failed = writing.filter((job) => job.state === 'failed');
   return [
@@ -132,6 +140,8 @@ function news(today) {
       today.runs.filter((run) => run.state === 'running').map((run) => el('p', null, link(titled(run) || run.ticket, 'ticket/' + enc(run.ticket), { className: 'title' }), el('span', { className: 'line dim' }, 'Started ', el('span', { since: run.startedAt }), ' ago. You will be asked when there is something to see.'))),
       starting(today).map((id) => el('p', null, el('strong', null, titled(app.rows?.get(id) || { title: id })), el('span', { className: 'line dim' }, soon(kept(today, id) || {})))),
       !writing.some((job) => job.state === 'running') && !starting(today).length && !today.runs.some((run) => run.state === 'running') && dim('Nothing right now.')),
+    made(today).length > 0 && el('section', null, el('h2', null, 'Made, to look at'), dim('Someone technical puts these into the project.'),
+      made(today).map((one) => link(titled(one), 'files/' + enc(one.id), { className: 'title', key: 'made:' + one.id }))),
     el('section', null, el('h2', null, 'Finished since yesterday'), today.recent.length ? today.recent.map((one) => link(titled(one), 'ticket/' + enc(one.id), { className: 'title' })) : dim('Nothing yet.')),
     failed.length > 0 && el('section', null, el('h2', null, 'A wish that did not work'), text('It could not be written out as a plan. You can send it again.'), bar(go('Ask again', 'new'), canAct() && button('Close this', act({ action: 'dismiss', job: failed[0].id }), { key: 'dismiss' }))),
   ];
@@ -192,6 +202,7 @@ export const one = {
   render({ today, data: ticket }) {
     const item = asks(today).find(({ id }) => id === ticket.id);
     return [back('All work', 'tickets'), el('div', { className: 'stack' }, el('h1', null, titled({ ...ticket, plain: ticket.plain?.title })), el('p', { className: 'dim' }, standing({ ...ticket, needs: ticket.needs?.kind, plan: ticket.plan, stopped: ticket.stopped?.kind, noDesign: ticket.missingDesigns.length > 0 }, new Map()))),
+      !item && ticket.needs?.kind === 'merge' && (ticket.review.length > 0 || ticket.designs) && bar(go('Open it and look', 'files/' + enc(ticket.id), { className: 'button primary' })),
       item && bar(go('Open what is asked', 'today/' + enc(ticket.id), { className: 'button primary' })), el('div', { className: 'card box' }, about(ticket))];
   },
 };
@@ -208,14 +219,14 @@ export const look = {
     return { ticket, files: shown, at, shown: shown[at] ? await content(id, shown[at]) : null };
   },
   render({ today, data, params }) {
-    const { ticket, files, at, shown } = data, { id } = ticket, item = asks(today).find((one) => one.id === id && one.kind === 'approve');
+    const { ticket, files, at, shown } = data, { id } = ticket, item = asks(today).find((one) => one.id === id && ['approve', 'answer'].includes(one.kind));
     const label = (file) => file.what || file.path.split('/').at(-1);
     const held = waiting(id);
     return [back('Home', 'today/' + enc(params.id)), el('div', { className: 'stack' }, el('h1', null, ticket.plain?.title || ticket.title), files[at]?.kind === 'page' && el('p', { className: 'dim' }, 'Try it here. Nothing you press can break anything.')),
       el('div', { className: 'sides' },
         el('div', { className: 'shown' }, files.length > 1 && el('div', { className: 'tabs', role: 'group', ariaLabel: 'What to look at' }, files.map((file, index) => button(label(file), () => navigate('files/' + enc(id) + '?file=' + enc(file.path), { replace: true }), { ariaPressed: String(index === at), key: 'show:' + index }))),
           files[at] ? stage(files[at], shown) : text('There is nothing to open here.'), files[at]?.url && files[at].kind !== 'text' && bar(el('a', { href: files[at].url, target: '_blank', rel: 'noopener' }, 'Open it larger'))),
-        el('div', null, el('div', { className: 'card box' }, item ? [el('h2', null, 'Is it right?'), checks(ticket.plain), held || approving(item)] : [el('h2', null, 'Nothing to decide here now'), bar(go('Back to Home', 'today', { className: 'button primary' }))])))];
+        el('div', null, el('div', { className: 'card box' }, item?.kind === 'answer' ? held || answering(item, true) : item ? [el('h2', null, 'Is it right?'), checks(ticket.plain), held || approving(item)] : ticket.needs?.kind === 'merge' ? [el('h2', null, 'It is made'), checks(ticket.plain), text('Someone technical puts it into the project. If something should be different, tell them, or ask for it here.'), bar(go('Ask for a change', 'new', { className: 'button' }))] : [el('h2', null, 'Nothing to decide here now'), bar(go('Back to Home', 'today', { className: 'button primary' }))])))];
   },
 };
 

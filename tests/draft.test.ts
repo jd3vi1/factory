@@ -41,6 +41,7 @@ describe.concurrent('factory draft', { timeout: 90_000 }, () => {
     expect(made.out).toContain('Dropped from startHere, not found in the project: src/missing.js.');
     expect(made.out).toContain('Dropped from dependsOn, no such ticket: T-999.');
     expect(r.prompt()).toContain('The request: Export the report');
+    expect(r.prompt()).toContain('The owner approves one of the options.');
     expect(read(r, FILE)).toMatchObject({
       id: 'T-001', status: 'backlog', draft: true, epic: 'Reports', startHere: ['src/report.js: toRows', 'toRows'],
       criteria: [{ checked: false }], draftUsage: [{ role: 'draft', outcome: 'Drafted', provider: 'stub' }],
@@ -157,5 +158,13 @@ describe('ticketWarnings', () => {
       expect(warn(text), text).toBe(true);
     }
     for (const text of ['It is done.', 'The export holds one row per record.', 'Works with an empty list: prints nothing.']) expect(warn(text), text).toBe(false);
+  });
+
+  it('flags a choice for the owner that nothing waits for', () => {
+    const warn = (what: string, ...criteria: string[]) => ticketWarnings({ what, criteria: criteria.map((text) => ({ text })) }).some((one) => one.includes('a choice for the owner'));
+    expect(warn('Draw three banners.', 'The README asks the owner to choose one.')).toBe(true);
+    expect(warn('Build it once the owner picks an option.', 'There are three banners.')).toBe(true);
+    expect(warn('Build it once the owner picks an option.', 'There are three banners.', 'The owner approves one of the options.')).toBe(false);
+    expect(warn('The owner can select a colour for the shop.', 'The colour is saved.')).toBe(false);
   });
 });

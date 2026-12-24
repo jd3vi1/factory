@@ -483,6 +483,31 @@ describe('ui files', () => {
     expect((await post(ui, { action: 'note', id: 'T-001', text: 'x' }, { origin: 'null' })).status).toBe(403);
   });
 
+  it('shows the pictures a finished branch made, which its ticket did not record for review', async () => {
+    project({ git: { mode: 'local' } });
+    repo.ticket(1);
+    repo.ticket(2);
+    repo.git('checkout', '--quiet', '-b', 'stub/T-001');
+    const path = 'docs/tickets/T-001-sample.json';
+    repo.write(path, repo.read(path).replace('"ready"', '"done"'));
+    repo.write('art/banner a.png', 'png');
+    repo.write('src/page.html', '<p>');
+    repo.commit('work');
+    repo.git('checkout', '--quiet', '-b', 'stub/T-002', 'main');
+    repo.write('docs/tickets/T-002-sample.json', repo.read('docs/tickets/T-002-sample.json').replace('"ready"', '"done"'));
+    repo.write('src/page.html', '<p>');
+    repo.commit('no pictures');
+    repo.git('checkout', '--quiet', 'main');
+    expect([cardOf('T-001').designs, cardOf('T-002').designs]).toEqual([true, false]);
+    const ui = await serve();
+    const files = await listed(ui, 'T-001');
+    // A page can be source code: only a picture is shown without being named.
+    expect(files).toMatchObject([{ group: 'made', path: 'art/banner a.png', kind: 'image' }]);
+    expect(await (await raw(ui, files[0]!.url!)).text()).toBe('png');
+    expect((await raw(ui, '/files/T-001/src/page.html')).status).toBe(404);
+    expect(await listed(ui, 'T-002')).toEqual([]);
+  });
+
   it('does not offer to run a ticket whose design is not exported', () => {
     repo = tempRepo({ remote: false, config: { designs: { folder: 'designs', command: 'make-it' } } });
     repo.ticket(1, { criteria: [{ checked: false, text: 'Make it with /design and export it to designs/shop/.' }] });
