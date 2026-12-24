@@ -63,6 +63,8 @@ function groups(today, has) {
         () => ({ action: 'notify' }), !has.notifies && 'Set FACTORY_NTFY_URL where the board is started, or "notify" in the settings file.'),
       run('Restart the board', 'Starts it again with the factory that is installed. Not while something it started still runs.', t + ' ui', 'Restart',
         () => ({ action: 'restart' })),
+      run('Look for a newer factory', 'Asks npm. If there is one, the board offers to install it.', t + ' ui --update', 'Look',
+        () => ({ action: 'update-look' }), !today.update && 'Start the board with --update and the command that installs factory.'),
     ]],
   ];
 }

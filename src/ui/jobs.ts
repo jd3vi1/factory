@@ -39,6 +39,8 @@ function state({ exitCode, stopping, error }: Job): JobView['state'] {
 export class Jobs {
   private jobs: Job[] = [];
   private next = 1;
+  /** Why nothing may be started just now, such as a factory being replaced on disk. */
+  hold: () => string | undefined = () => undefined;
 
   start(ctx: Context, { ids, parallel, budget, epic, agent = [], wait, retries, unattended }: RunRequest): JobView {
     // Whoever presses Run on a stopped ticket has read why it stopped: the question a terminal would ask is answered.
@@ -54,6 +56,8 @@ export class Jobs {
   }
 
   private spawn(ctx: Context, { kind, args, ids, epic, words }: { kind: JobKind; args: string[]; ids: string[]; epic?: string; words: string[] }): JobView {
+    const held = this.hold();
+    if (held) throw new Error(held);
     const runs = join(ctx.root, ctx.config.paths.runs);
     ensureIgnored(ctx, runs);
     mkdirSync(join(runs, 'ui'), { recursive: true });

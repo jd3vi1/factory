@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import type { Context } from '../context.ts';
 import { Refused } from './actions.ts';
 import type { Jobs } from './jobs.ts';
+import type { Updates } from './update.ts';
 import type { State } from './views.ts';
 
 export type Host = {
@@ -12,6 +13,8 @@ export type Host = {
   state: () => State;
   /** Starts this server anew with what is installed. Undefined where nobody can. */
   restart?: () => void;
+  /** Only for a board started with `--update`. */
+  updates?: Updates;
   /** The name a proxy serves the board under, when it is reached from other devices. */
   allowHost?: string;
 };

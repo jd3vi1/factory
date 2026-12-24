@@ -68,6 +68,7 @@ Files are read from the ticket's worktree or branch when it has one, else from t
 | Send a test notice | `factory notify` |
 | Change a setting | editing `factory.config.json` |
 | Restart the board | Ctrl-C, then `factory ui` again |
+| Update factory | with `--update`, see [Updating from the board](#updating-from-the-board) |
 
 What cannot be undone, costs money or changes main is asked first, with what will happen.
 
@@ -149,6 +150,20 @@ ExecStart=/usr/bin/env factory ui --allow-host board.example.com
 KillMode=process
 Restart=on-failure
 ```
+
+### Updating from the board
+
+```sh
+factory ui --update 'npm install --global @jd3vi1/factory@{version}'
+```
+
+With `--update`, the board asks npm every hour whether there is a newer factory and says so on every screen, with a button. **Project** has one to look right away. Pressing **Update** runs your command, with the version for `{version}`, and restarts the board. Without the option, the board asks nothing and offers nothing.
+
+- It is refused while a ticket is being built, and nothing can be started while it installs.
+- It installs only the version npm names as newest. When the command fails, the board goes on as it was and shows what the command said.
+- The command is run without a shell, as the user the board runs as. That user must be allowed to install factory.
+- Where the board is in a container, the command can ask the host to build a new one. If the board is replaced while the command runs, the page finds the new one by itself.
+- It is an option and not a setting, because agents can change files in the project.
 
 With `--allow-host`:
 

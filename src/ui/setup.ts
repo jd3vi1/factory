@@ -1,4 +1,4 @@
-/** Looking after the project from the page: its settings, the doctor, what runs cost, and a restart of the board. */
+/** Looking after the project from the page: its settings, the doctor, what runs cost, and the board's restart and update. */
 import { z } from 'zod';
 import type { Context } from '../context.ts';
 import { loadConfig } from '../config/load.ts';
@@ -60,17 +60,42 @@ function restart({ ctx, jobs, restart: again }: Host): Answer {
   return { message: 'Restarting the board. This takes a few seconds.' };
 }
 
+async function look({ ctx, updates }: Host): Promise<Answer> {
+  if (!updates) throw noUpdates(ctx);
+  const newer = await updates.look(ctx);
+  return { message: newer ? `factory ${newer} is out.` : 'This is the newest factory.' };
+}
+
+const noUpdates = (ctx: Context) => new Refused(`This board was not told how to update factory. Start it with: ${ctx.commands.tickets} ui --update '<command with {version}>'`);
+
+function update(host: Host, version: string): Answer {
+  const { ctx, updates, jobs } = host;
+  if (!updates) throw noUpdates(ctx);
+  const { latest, state } = updates.view();
+  if (state === 'installing') throw new Refused(`factory ${latest} is being installed already.`);
+  // Only what npm said is newest, so the page cannot name anything else.
+  if (version !== latest) throw new Refused(latest ? `The newest factory is ${latest} now. Look again.` : 'This is the newest factory.');
+  const building = [...new Set(host.state().runs.filter((run) => run.state === 'running').map(({ ticket }) => ticket))];
+  if (building.length || jobs.running()) throw new Refused(`${building.join(', ') || 'Something started from this board'} is still running. Update once it has ended.`);
+  updates.start(ctx, version, () => { restart(host); });
+  return { message: `Installing factory ${version}. The board restarts by itself.` };
+}
+
 const schema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('settings'), version: z.string().max(100), changes: z.record(z.string().max(100), z.union([z.null(), z.boolean(), z.number(), z.string().max(20_000), z.array(z.string().max(200)).max(20)])) }),
   z.strictObject({ action: z.literal('doctor-fix') }),
   z.strictObject({ action: z.literal('restart') }),
+  z.strictObject({ action: z.literal('update-look') }),
+  z.strictObject({ action: z.literal('update'), version: z.string().max(50) }),
 ]);
 
-export const actions: Record<string, z.ZodType> = { settings: schema, 'doctor-fix': schema, restart: schema };
+export const actions: Record<string, z.ZodType> = { settings: schema, 'doctor-fix': schema, restart: schema, 'update-look': schema, update: schema };
 export const reads: Record<string, Read> = { '/api/settings': settings, '/api/doctor': health, '/api/usage': usage };
 
 export async function perform(host: Host, body: unknown): Promise<Answer> {
   const act = parsed(schema, body);
   if (act.action === 'settings') return saveSettings(host, act);
+  if (act.action === 'update-look') return look(host);
+  if (act.action === 'update') return update(host, act.version);
   return act.action === 'doctor-fix' ? repair(host) : restart(host);
 }

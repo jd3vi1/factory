@@ -304,12 +304,24 @@ function about() {
   $('number').textContent = today.factory;
   document.title = (current.module?.title ? current.module.title + ', ' : '') + today.project;
   firstVersion ||= today.factory;
-  const news = today.installed ? 'factory ' + today.installed + ' is installed, but this board still runs ' + today.factory + '. '
-    : firstVersion !== today.factory ? 'This board now runs factory ' + today.factory + '. ' : '';
+  const { latest, state: updating } = today.update || {};
+  const news = updating === 'installing' ? 'Installing factory ' + latest + '. The board restarts by itself.'
+    : today.installed ? 'factory ' + today.installed + ' is installed, but this board still runs ' + today.factory + '. '
+    : firstVersion !== today.factory ? 'This board now runs factory ' + today.factory + '. '
+    : latest ? (updating === 'failed' ? 'Updating to factory ' + latest + ' did not work. ' : 'factory ' + latest + ' is out. This board runs ' + today.factory + '. ') : '';
   $('update').hidden = !news;
-  draw('update', news + canAct(), () => [news, today.installed ? go('Restart the board', 'project') : button('Reload', () => location.reload())]);
+  draw('update', news + canAct(), () => [news, updating !== 'installing' && (today.installed ? go('Restart the board', 'project') : firstVersion !== today.factory ? button('Reload', () => location.reload())
+    : updating === 'failed' ? go('See why', 'project') : canAct() && button('Update', askUpdate))]);
 }
 let firstVersion = '';
+/** Installs the newer factory that the page has just named. */
+export function askUpdate() {
+  const version = app.today.update.latest;
+  ask({
+    title: 'Update to factory ' + version + '?', label: 'Update', note: 'It is installed, and the board closes and starts again with it. This page finds it by itself. Nothing can be built meanwhile.',
+    submit: () => send({ action: 'update', version }),
+  });
+}
 
 export function redraw() {
   about();
