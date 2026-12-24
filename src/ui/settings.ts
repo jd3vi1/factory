@@ -36,6 +36,7 @@ const route = (agent: string, name: string, ask: string): Field => ({ key: `agen
 const GROUPS: { title: string; fields: Field[] }[] = [
   { title: 'Project', fields: [
     { key: 'project.name', label: 'Project name', type: 'text', hint: 'Shown at the top. Empty: the folder\'s name.' },
+    { key: 'plainWords', label: 'Everyday words for the simple view', type: 'switch', hint: 'Agents also say what a ticket is for, what to look at and what the choices are, for someone who does not program.' },
   ] },
   { title: 'Agents', fields: [
     { key: 'agents.default', label: 'Builds tickets', type: 'choice', options: AGENTS, hint: 'When a ticket names no agent of its own.' },

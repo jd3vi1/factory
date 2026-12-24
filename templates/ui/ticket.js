@@ -224,7 +224,7 @@ function more(ticket) {
   return actions.length > 0 && part('More', el('div', { className: 'pair' }, actions));
 }
 
-export function render({ today, data: ticket }) {
+export function render({ today, data: ticket, params }) {
   const { id, recommended: by, spend } = ticket;
   const now = asked(ticket), main = now.main.filter(Boolean), side = wide();
   const status = today.statuses.find((one) => one.id === ticket.status);
@@ -232,7 +232,7 @@ export function render({ today, data: ticket }) {
   const steps = ticket.group !== 'against' && track(ticket.step, now.tone, now.words);
   if (steps) steps.classList.add('full');
   const body = [
-    back('Tickets', 'tickets'),
+    params.from === 'today' ? back('Today', 'today') : back('Tickets', 'tickets'),
     el('div', { className: 'stack' }, dim([id, ticket.priority, ticket.type, ticket.epic, status?.label, ticket.draft && 'draft'].filter(Boolean).join(', ')), el('h1', null, ticket.title), steps),
     now.head && part(now.head, card(...now.body.filter(Boolean), side && main.length > 0 && bar(...main))),
     !now.head && side && main.length > 0 && bar(...main),

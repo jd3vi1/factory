@@ -6,6 +6,8 @@
  * and `needsRows` for the ticket list. `tab` names the menu entry it belongs to. `watch(today, params)` returns the part
  * of `today` it is drawn from, when a redraw for anything else would disturb it.
  */
+import { asks } from './asks.js';
+
 export const $ = (id) => document.getElementById(id);
 
 /** Ticket text may come from strangers, so it only ever becomes text nodes. */
@@ -107,7 +109,7 @@ export function field({ key, label, value = '', type = 'text', options, hint, ro
   if (type === 'checkbox') return el('label', { className: 'switch' }, el('span', { className: 'grow' }, el('strong', null, label), hint && el('span', { className: 'dim small' }, hint)), el('input', { type, checked: Boolean(value), ...props }));
   const input = options ? el('select', props, options.map((one) => { const [id, shown] = Array.isArray(one) ? one : [one, one]; return el('option', { value: id }, shown); }))
     : type === 'textarea' ? el('textarea', { rows, ...props }) : el('input', { type, ...props });
-  input.value = value;
+  input.value = said.get(key) ?? value;
   return el('label', null, el('strong', null, label), input, hint && el('span', { className: 'dim small' }, hint));
 }
 /** One of a few, all in view: options are [value, label, hint]. */
@@ -219,15 +221,22 @@ export const act = (body, then) => async () => {
 /** Words for a ticket that could not be sent wait here, and go when the board can be reached. */
 export const outbox = () => keep.get('factory-outbox') || [];
 export const unsend = (id) => { keep.set('factory-outbox', outbox().filter((one) => one.id !== id)); redraw(); };
-/** Sends an answer or asked-for changes, now or when there is a connection. True when it was sent. */
-export async function sendWords(action, id, value) {
+/** Builds a ticket on after a person has dealt with it. Returns why that could not start, or nothing. */
+export async function goOn(id) {
+  try { await send({ action: 'run', ids: [id], parallel: 1 }, { quiet: true }); } catch (error) { return error.message; }
+}
+/**
+ * Sends an answer or asked-for changes, now or when there is a connection. True when it was sent. With `start`, words
+ * that have to wait also build the ticket on once they are sent.
+ */
+export async function sendWords(action, id, value, { start = false, quiet = false } = {}) {
   try {
     if (!app.online) throw new Offline();
-    await send({ action, id, text: value });
+    await send({ action, id, text: value }, { quiet });
     return true;
   } catch (error) {
     if (!(error instanceof Offline)) throw error;
-    keep.set('factory-outbox', [...outbox().filter((one) => one.id !== id), { action, id, text: value }]);
+    keep.set('factory-outbox', [...outbox().filter((one) => one.id !== id), { action, id, text: value, ...(start && { start }) }]);
     redraw();
     return false;
   }
@@ -241,7 +250,12 @@ async function emptyOutbox() {
     try {
       const response = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Factory-Key': key }, body: JSON.stringify({ action: one.action, id: one.id, text: one.text }) });
       const answer = await response.json();
-      if (response.ok) { unsend(one.id); toast(answer.message); }
+      if (response.ok) {
+        unsend(one.id);
+        toast(answer.message);
+        const problem = one.start && await goOn(one.id);
+        if (problem) toast(problem);
+      }
       // Not thrown away: they are a person's words.
       else keep.set('factory-outbox', outbox().map((other) => (other.id === one.id ? { ...other, problem: answer.error } : other)));
     } catch { break; }
@@ -255,9 +269,15 @@ const drawn = {}, memory = {};
 export const remember = (name, first) => (memory[name] ??= first);
 const editable = (node) => /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName) && node.dataset.key;
 const dirty = new Set();
-addEventListener('input', ({ target }) => { if (editable(target)) dirty.add(target.dataset.key); }, true);
+/** An answer being written outlives a look at something else. */
+const said = new Map();
+addEventListener('input', ({ target }) => {
+  if (!editable(target)) return;
+  dirty.add(target.dataset.key);
+  if (/^(answer|say):/.test(target.dataset.key)) said.set(target.dataset.key, target.value);
+}, true);
 /** Forget what was typed in these fields, once it is sent. */
-export const clear = (...keys) => { for (const name of keys) dirty.delete(name); drawn.screen = drawn.foot = ''; };
+export const clear = (...keys) => { for (const name of keys) { dirty.delete(name); said.delete(name); } drawn.screen = drawn.foot = ''; };
 function draw(id, data, render) {
   const next = JSON.stringify(data);
   if (drawn[id] === next) return;
@@ -277,22 +297,46 @@ function draw(id, data, render) {
   for (const [own, top, atEnd] of scrolled) { const node = [...box.querySelectorAll('[data-scroll]')].find((one) => one.dataset.scroll === own); if (node) node.scrollTop = atEnd ? node.scrollHeight : top; }
 }
 
-let screens, current = { name: '', params: {}, module: null, data: null, problem: null };
+let all, screens, current = { name: '', params: {}, module: null, data: null, problem: null };
 /** `#/ticket/T-001?file=2` is the screen `ticket`, with `{ id: 'T-001', file: '2' }`. */
 function address() {
   const [path, query] = location.hash.replace(/^#\/?/, '').split('?');
   const [name, ...rest] = path.split('/').map(decodeURIComponent);
   return { name: Object.hasOwn(screens, name) ? name : 'today', params: { ...Object.fromEntries(new URLSearchParams(query)), ...(rest.length && { id: rest.join('/') }) } };
 }
+/** The simple view is for someone who does not program. Which one is a choice of this device. */
+const MODE = 'factory-view';
+let mode = 'detailed';
+export const isSimple = () => mode === 'simple';
+function setMode(next) {
+  mode = next;
+  try { localStorage.setItem(MODE, mode); } catch { /* Kept until the page closes. */ }
+  showMode();
+  menu();
+  // What both views have stays open, such as a ticket.
+  if (Object.hasOwn(screens, current.name)) route(); else navigate('today');
+}
+function showMode() {
+  screens = all[mode];
+  document.body.classList.toggle('simple', isSimple());
+  $('new').textContent = isSimple() ? 'Ask for something' : 'New ticket';
+  $('mode').replaceChildren(...[['simple', 'Simple'], ['detailed', 'Detailed']].map(([id, label]) => button(label, () => { if (mode !== id) { setMode(id); $('mode').querySelector('[aria-pressed=true]').focus(); } }, { ariaPressed: String(mode === id) })));
+}
 export const navigate = (route, { replace = false } = {}) => { if (replace) location.replace('#/' + route); else location.hash = '#/' + route; };
 
 const MENU = [['today', 'Today'], ['tickets', 'Tickets'], ['new', 'New'], ['runs', 'Runs'], ['project', 'Project']];
+const SIMPLE = [['today', 'Home'], ['tickets', 'All work'], ['new', 'Ask']];
 /** Shown where there is room for a menu at the side. */
 const MORE = [['cost', 'Cost'], ['settings', 'Settings'], ['actions', 'All actions']];
 function menu() {
-  const { counts, drafts } = app.today || {}, badge = counts && { today: counts.needs + (drafts.length ? 1 : 0), runs: counts.building };
+  // The simple view has its name at the foot of a wide screen, where there is no menu at the side.
+  if ($('made').textContent !== $('version').textContent) {
+    $('made').replaceChildren(...[...$('version').childNodes].map((node) => node.cloneNode(true)));
+    $('made').querySelector('[id]')?.removeAttribute('id');
+  }
+  const { counts, drafts } = app.today || {}, badge = counts && (isSimple() ? { today: asks(app.today).length } : { today: (app.today.questions || []).length + app.today.needs.length + drafts.length, runs: counts.building });
   const at = current.module?.tab || current.name;
-  draw('nav', [at, badge], () => [...MENU, ...MORE].map(([name, label]) => el('a', { href: '#/' + name, key: 'nav:' + name, className: 'to-' + name + (MORE.some(([one]) => one === name) ? ' wide' : ''), ariaCurrent: name === at || (name === 'project' && MORE.some(([one]) => one === at)) && !matchMedia('(min-width: 900px)').matches ? 'page' : null },
+  draw('nav', [mode, at, badge], () => (isSimple() ? SIMPLE : [...MENU, ...MORE]).map(([name, label]) => el('a', { href: '#/' + name, key: 'nav:' + name, className: 'to-' + name + (MORE.some(([one]) => one === name) ? ' wide' : ''), ariaCurrent: name === at || (name === 'project' && MORE.some(([one]) => one === at)) && !matchMedia('(min-width: 900px)').matches ? 'page' : null },
     ICONS[name] && icon(name), label, badge?.[name] ? el('span', { className: 'count' }, String(badge[name])) : '')));
 }
 function about() {
@@ -306,10 +350,14 @@ function about() {
   firstVersion ||= today.factory;
   const news = today.installed ? 'factory ' + today.installed + ' is installed, but this board still runs ' + today.factory + '. '
     : firstVersion !== today.factory ? 'This board now runs factory ' + today.factory + '. ' : '';
-  $('update').hidden = !news;
+  // Updating is for whoever looks after the board.
+  $('update').hidden = !news || isSimple();
   draw('update', news + canAct(), () => [news, today.installed ? go('Restart the board', 'project') : button('Reload', () => location.reload())]);
 }
 let firstVersion = '';
+/** Both homes show a list beside what is open, or on a phone the list alone. */
+const wideScreen = matchMedia('(min-width: 900px)');
+export const isWide = () => wideScreen.matches;
 
 export function redraw() {
   about();
@@ -322,7 +370,7 @@ export function redraw() {
     : module.load && data === null ? waiting(module.title)
     : module.render({ today: app.today, rows: app.rows, data, params }));
   // A screen with something playing or open in it names what it is drawn from, so that nothing else starts it over.
-  const inputs = [current.name, params, module.needsRows ? rowsMark : '', data, problem, module.watch ? module.watch(app.today, params) : [app.today, app.busy], app.online, memory, outbox()];
+  const inputs = [mode, wideScreen.matches, current.name, params, module.needsRows ? rowsMark : '', data, problem, module.watch ? module.watch(app.today, params) : [app.today, app.busy], app.online, memory, outbox()];
   draw('screen', inputs, () => { const made = make(); return made.body || made; });
   draw('foot', inputs, () => make().foot || []);
   $('foot').hidden = !$('foot').children.length;
@@ -374,7 +422,9 @@ async function route() {
   current.module = module;
   dirty.clear();
   redraw();
-  if (was.name) {
+  // Another choice in the same list, beside it: the list stays where it is.
+  const beside = was.name === name && name === 'today' && isWide();
+  if (was.name && !beside) {
     scrollTo(0, places[name + JSON.stringify(params)] || 0);
     $('main').focus({ preventScroll: true });
   }
@@ -462,8 +512,11 @@ function takeKey() {
   poll();
 }
 
-export function start(all) {
-  screens = all;
+export function start(views) {
+  wideScreen.addEventListener('change', () => redraw());
+  all = views;
+  try { if (localStorage.getItem(MODE) === 'simple') mode = 'simple'; } catch { /* Asked again each time, then. */ }
+  showMode();
   try { key = store().getItem('factory-key'); } catch { /* Asked for again, then. */ }
   // What was known at the last visit, at once; the server's answer replaces it.
   const saved = key && keep.get('factory-today');
@@ -476,7 +529,7 @@ export function start(all) {
     for (const node of document.querySelectorAll('[data-gate]')) moveGate(node);
   }, 1000);
   document.addEventListener('keydown', (event) => {
-    if (event.key !== '/' || event.metaKey || event.ctrlKey || editable(event.target) || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || $('dialog').open) return;
+    if (isSimple() || event.key !== '/' || event.metaKey || event.ctrlKey || editable(event.target) || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || $('dialog').open) return;
     event.preventDefault();
     navigate('actions');
   });

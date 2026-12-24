@@ -35,6 +35,7 @@ export function row(state: State, ticket: FullTicket) {
     live, checking: run?.gate ? { step: run.gate.step, index: run.gate.index, of: run.gate.of } : null,
     agent: owner ?? recommended?.agent ?? state.defaultAgent, model: recommended?.model ?? null, lastAgent: agent,
     waitingOn, noDesign: ticket.missingDesigns.length > 0, draft, version, can, attempts, lastOutcome,
+    ...ticket.plain?.title && { plain: ticket.plain.title },
     needs: ticket.needs?.kind ?? null, plan: ticket.plan !== null, stopped: ticket.stopped?.kind ?? null,
   };
 }
@@ -48,9 +49,12 @@ export function today(state: State, now = Date.now()) {
   const { tickets, runs, ...about } = state;
   const rows = tickets.map((ticket) => row(state, ticket));
   const titles = new Map(tickets.map(({ id, title }) => [id, title]));
+  const plain = new Map(tickets.map((ticket) => [ticket.id, ticket.plain?.title]));
+  const imported = new Set(tickets.filter(({ source }) => source).map(({ id }) => id));
+  const inPlain = (id: string) => (plain.get(id) ? { plain: plain.get(id)! } : {});
   const count = (group: Group) => rows.filter((one) => one.group === group).length;
   // Asked by runs that are still going, so their tickets are under "building" and nothing is asked twice.
-  const questions = runs.flatMap((run) => (run.question ? [{ ...run, title: titles.get(run.ticket) ?? null }] : []));
+  const questions = runs.flatMap((run) => (run.question ? [{ ...run, title: titles.get(run.ticket) ?? null, ...inPlain(run.ticket) }] : []));
   return {
     ...about,
     counts: { needs: count('needs') + questions.length, building: count('building'), next: count('next'), later: count('later'), finished: count('finished'), against: count('against') },
@@ -58,12 +62,14 @@ export function today(state: State, now = Date.now()) {
     ...(questions.length && { questions }),
     needs: tickets.flatMap((ticket, at) => rows[at]!.group === 'needs' ? [{
       ...rows[at]!, needs: ticket.needs, stopped: ticket.stopped, planText: ticket.plan, at: ticket.lastAt, review: ticket.review.length, designs: ticket.designs,
+      cost: ticket.spend.cost, branch: ticket.owner ? `${ticket.owner}/${ticket.id}` : null,
+      ...(ticket.plain && { words: ticket.plain }),
     }] : []),
-    drafts: rows.filter(({ draft, group }) => draft && group === 'later').map(({ id, title }) => ({ id, title })),
+    drafts: rows.filter(({ draft, group }) => draft && group === 'later').map(({ id, title }) => ({ id, title, ...inPlain(id), ...(imported.has(id) && { imported: true }) })),
     next: rows.filter(({ group }) => group === 'next').slice(0, FEW),
-    runs: runs.map((run) => ({ ...run, title: titles.get(run.ticket) ?? null })),
+    runs: runs.map((run) => ({ ...run, title: titles.get(run.ticket) ?? null, ...inPlain(run.ticket) })),
     recent: tickets.filter(({ lastAt, lastOutcome, status }) => lastAt && now - Date.parse(lastAt) < DAY_MS && status === state.statuses[4]!.id && lastOutcome === 'Check passed')
-      .sort((a, b) => b.lastAt!.localeCompare(a.lastAt!)).slice(0, FEW).map(({ id, title, version, lastAt }) => ({ id, title, version, at: lastAt })),
+      .sort((a, b) => b.lastAt!.localeCompare(a.lastAt!)).slice(0, FEW).map(({ id, title, version, lastAt }) => ({ id, title, version, at: lastAt, ...inPlain(id) })),
     /** Finished work that no release holds yet: on its branch, or already on main. */
     unreleased: tickets.filter(({ needs, unreleased }) => needs?.kind === 'merge' || unreleased)
       .map(({ id, title, needs }) => ({ id, title, merged: needs?.kind !== 'merge', link: needs?.kind === 'merge' ? needs.link ?? null : null })),

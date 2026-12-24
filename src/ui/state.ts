@@ -193,6 +193,7 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
         missingDesigns: closed ? [] : missingDesigns(ctx, ticket),
         warnings: closed || pending.has(id) ? [] : ticketWarnings(ticket),
         source: ticket.source?.url ?? null,
+        plain: ticket.plain ?? null,
         notes: (ticket.notes ?? []).slice(-5),
         version: ticket.version ?? null,
         draft: ticket.draft === true,

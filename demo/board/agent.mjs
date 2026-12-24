@@ -49,6 +49,7 @@ async function draft(prompt) {
     title: asked.slice(0, 80), type: 'feature', priority: 'P2', epic: 'Checkout', what: `Asked for: ${asked}`,
     criteria: ['It works as asked', 'A test covers it'], startHere: ['src/price.js'], verify: ['node --test test'], dependsOn: [],
     recommended: { agent: 'claude', model: 'sonnet', effort: 'medium', why: 'A clear, small change.' },
+    ...prompt.includes('plain says') && { plain: { title: asked.slice(0, 80), about: 'It works the way you asked for.' } },
   });
 }
 

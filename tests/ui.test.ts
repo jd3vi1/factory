@@ -670,17 +670,17 @@ describe('ui page', () => {
       expect(text, name).not.toMatch(/https?:\/\/|['"(]\/\/|@import|\sstyle=/);
       expect(text!.match(/\ssrc="(?!\/ui\/\{\{mark\}\}\/)/), name).toBeNull();
     }
-    expect(html.match(/<link[^>]*href="[^"]*"/g)?.map((link) => /href="(.*)"/.exec(link)![1])).toEqual(['{{manifest}}', '{{tab}}', '{{icon}}', '/ui/{{mark}}/app.css', '/ui/{{mark}}/core.js', '/ui/{{mark}}/today.js']);
+    expect(html.match(/<link[^>]*href="[^"]*"/g)?.map((link) => /href="(.*)"/.exec(link)![1])).toEqual(['{{manifest}}', '{{tab}}', '{{icon}}', '/ui/{{mark}}/app.css', '/ui/{{mark}}/core.js', '/ui/{{mark}}/asks.js', '/ui/{{mark}}/today.js']);
   });
 
   it('is small to begin with, packed, and kept by the browser until it changes', async () => {
     project();
     const ui = await serve(), { mark, files } = readAssets();
-    const packed = await Promise.all(['/', ...['app.css', 'main.js', 'core.js', 'today.js'].map((name) => `/ui/${mark}/${name}`)].map(async (path) => (await fetch(`http://127.0.0.1:${ui.port}${path}`)).headers));
+    const packed = await Promise.all(['/', ...['app.css', 'main.js', 'core.js', 'asks.js', 'today.js'].map((name) => `/ui/${mark}/${name}`)].map(async (path) => (await fetch(`http://127.0.0.1:${ui.port}${path}`)).headers));
     expect(packed.map((headers) => headers.get('content-encoding'))).toEqual(packed.map(() => 'gzip'));
     // About three seconds of a slow mobile network.
     expect(packed.reduce((sum, headers) => sum + Number(headers.get('content-length')), 0)).toBeLessThan(25_000);
-    expect(packed.map((headers) => headers.get('cache-control'))).toEqual(['no-store', ...Array<string>(4).fill('public, max-age=31536000, immutable')]);
+    expect(packed.map((headers) => headers.get('cache-control'))).toEqual(['no-store', ...Array<string>(5).fill('public, max-age=31536000, immutable')]);
     for (const [name, { body }] of files) {
       const plain = await get(ui, `/ui/${mark}/${name}`);
       expect([plain.status, plain.headers['content-encoding'], plain.body], name).toEqual([200, undefined, body.toString()]);

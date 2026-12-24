@@ -15,6 +15,7 @@
 | `commands.tickets`, `run`, `verify` | `factory`, `factory run`, `factory verify` | What messages and prompts tell people to type |
 | `gate` | `[]` | Steps `{ name, run, report?, reportFile?, rerunTimeouts? }`. A run needs at least one |
 | `quickCheck` | `[]` | Steps `{ name, run }` run before the gate, and named in the prompt for the agent to run. A gate step with the same `run` is skipped when the quick check passed it and no file has changed since it started. `init` suggests the detected typecheck and lint |
+| `plainWords` | `false` | Agents also write what a ticket is for, what to look at and what the choices are in everyday words. See [Everyday words](#everyday-words) |
 | `quickCheckRetries` | `1` | Agent reruns after a failed quick check, apart from `--retries` |
 | `verify.commands`, `logPrefix`, `summaryPattern` | none | The focused checks behind `factory verify <kind>` |
 | `ports.reserved`, `probe` | none | Ports never to touch, and ports `factory ports` checks |
@@ -125,6 +126,10 @@ They need no account. They are free for a limited time, and your prompts and cod
 ## Review
 
 `review: { "enabled": true, "agent": "claude/opus", "maxRounds": 1 }`, off by default. After the gate passes, a fresh session of that agent reads the ticket, the diff against main, the gate's result and the list of changed images, never the builder's handoff, and approves or asks for changes. It works in a temporary copy of the checkout, so nothing it changes is kept; what it tried to change is reported. Changes go back to the builder and pass the quick check and gate again; after `maxRounds` the ticket goes to `needs-human` with the notes. A review that does not run stops the release. It counts against the budget, waits or stops on a usage limit and is on the ticket from launch, like a build attempt. An approval covers the ticket's own diff: a rebase onto a newer main that leaves the diff the same keeps it, and any other change is reviewed again before the release. Reviews are recorded with role `review`, so `usage` shows their cost apart and first-pass figures leave them out.
+
+## Everyday words
+
+`plainWords: true`, off by default. For a board that someone who does not program also uses, in its [simple view](ui.md#simple-and-detailed). A draft and a run then also fill `plain` in the ticket file: `title`, `about`, `check` (what to try or look at) and, with a question that has a few clear answers, `choices`. This adds a few lines to the prompt. Without it, the simple view shows the ticket's own title and text, and the question as it was asked.
 
 ## Plan approval
 

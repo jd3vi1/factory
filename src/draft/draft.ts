@@ -37,10 +37,11 @@ function prompt(ctx: Context, options: DraftOptions, tickets: Ticket[], current:
       ? `Revise this draft:\n${JSON.stringify({ title: current.title, type: current.type, priority: current.priority, epic: current.epic, what: current.what, criteria: current.criteria.map((c) => c.text), startHere: current.startHere ?? [], verify: current.verify ?? [], dependsOn: current.dependsOn ?? [], recommended: current.recommended }, null, 2)}\n\nThe change asked for: ${options.text}`
       : `The request: ${options.text}`,
     ['A good ticket:', ...TICKET_ADVICE.map((line) => `- ${line}`), '- It can be read cold. startHere names a few files or symbols that exist. verify names focused commands or checks.'].join('\n'),
+    ctx.config.plainWords && `plain says the same to someone who does not program: title is a few everyday words, about is one to three short sentences on what will be different for the people who use it. No file names, code or technical words.`,
     `type is one of ${types.join(', ')}${options.type ? ` (use ${options.type})` : ''}. priority is one of ${priorities.join(', ')}. epic is a short group name${options.epic ? ` (use ${options.epic})` : `, reusing one of these when it fits: ${[...new Set(tickets.map((t) => t.epic))].join(', ') || 'none yet'}`}.`,
     `dependsOn holds ids of open tickets that must close first, usually none. Open tickets:\n${open.map((t) => `- ${t.id} ${t.title}`).join('\n') || 'none'}`,
     `recommended is who should build it: the strongest model at high effort for investigation or changes across systems, a mid-sized model at medium effort for a clear change, the cheapest for mechanical ones.\n${agents.join('\n')}`,
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
 }
 
 /**
@@ -120,6 +121,7 @@ export async function draftTicket(ctx: Context, options: DraftOptions): Promise<
     verify: draft.verify,
     dependsOn: dependsOn.length ? dependsOn : undefined,
     recommended: recommended.value,
+    ...draft.plain && { plain: { title: draft.plain.title, about: draft.plain.about } },
     draftUsage: [...(data.draftUsage ?? []), {
       role: 'draft' as const,
       startedAt: new Date(started).toISOString(),

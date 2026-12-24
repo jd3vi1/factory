@@ -4,7 +4,8 @@ import { jumps } from './jump.js';
 import * as today from './today.js';
 
 jumps();
-start({
+const simple = (name) => () => import('./simple.js').then((module) => module[name]);
+const detailed = {
   today: () => today,
   tickets: () => import('./tickets.js'),
   ticket: () => import('./ticket.js'),
@@ -17,4 +18,5 @@ start({
   cost: () => import('./cost.js'),
   settings: () => import('./settings.js'),
   actions: () => import('./actions.js'),
-});
+};
+start({ detailed, simple: { today: simple('home'), tickets: simple('all'), ticket: simple('one'), files: simple('look'), new: simple('wish') } });

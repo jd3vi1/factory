@@ -26,6 +26,7 @@ function runFacts(ctx: Context, ticket: Ticket, version: string): string {
     !ticket.design && quickCheck.length && `Before returning ready, run these once: ${quickCheck.map(({ run }) => `\`${run.join(' ')}\``).join(', ')}.`,
     ports?.reserved.length && `Never use these ports: ${ports.reserved.join(', ')}.`,
     !ticket.design && approvalCriteria(ticket).length && `If the only open criterion needs the owner's approval, record each file they must look at with ${commands.tickets} review ${ticket.id} add <path> <what to check>, and return blocked without a question: the runner asks for the approval.`,
+    ctx.config.plainWords && `Someone who does not program follows this ticket too. Before you return, set "plain" in the ticket file, in everyday words without file names, code or technical terms: { "title": "a few words", "about": "one to three short sentences on what is different for the people who use it", "check": ["what to try or look at, one to four short lines"] }. If you return blocked with a question that has two to four clear answers, add "choices": [{ "label": "the answer in a few words", "about": "what it means" }] there, and leave "choices" out otherwise.`,
   ].filter(Boolean).join('\n');
 }
 

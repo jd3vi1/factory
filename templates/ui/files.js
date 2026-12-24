@@ -69,7 +69,7 @@ async function lists(id) {
   return (cache = { mark: problem ? '' : mark, ticket, items, problem });
 }
 
-async function content(id, file) {
+export async function content(id, file) {
   if (file.problem || !['text', 'diff'].includes(file.kind)) return null;
   try {
     if (file.kind === 'diff') {
@@ -97,7 +97,7 @@ function diff(value) {
   const tone = (line) => (/^(\+\+\+|---) /.test(line) ? 'dim' : line.startsWith('+') ? 'good' : line.startsWith('-') ? 'bad' : line.startsWith('@@') ? 'dim' : '');
   return el('pre', { tabIndex: 0 }, value.split('\n').map((line) => el('span', { className: tone(line) }, line + '\n')));
 }
-function stage(file, shown) {
+export function stage(file, shown) {
   if (file.problem) return text(file.problem, 'warn');
   if (shown?.error) return text(shown.error, 'bad');
   if (file.kind === 'image') return picture(file);

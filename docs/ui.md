@@ -10,11 +10,25 @@ factory ui --allow-host board.example.com  # behind an HTTPS proxy, see below
 
 The port is 4747, or a free one when that is taken. With `--port`, a taken port is an error.
 
+## Simple and Detailed
+
+The switch at the top chooses a view, and each device remembers its own. **Detailed** is the whole board, described below, and what a device starts with. **Simple** is for someone who does not program:
+
+- **Home** shows what needs them, one thing at a time: a question, a plan to say yes to, or work to look at.
+- **All work** lists everything by where it stands. **Make it** starts one that waits.
+- **Ask** takes a wish in their own words. It becomes a draft, which comes back on Home to be read.
+
+A yes or an answer in Simple also builds the ticket on, so there is no second step to know about. If it cannot start, the answer is kept and the page says so. With `git.mode: "merge"`, that also means finished work is merged when its checks pass, with nobody asked again.
+
+Merging, stopped runs, usage limits and imported tickets are left to Detailed; Simple only says that something waits there. It is a choice of what to show, not a limit on what a person may do: anyone who can open the board can switch. For a page that can change nothing, use `--read-only`.
+
+Agents write in everyday words with the setting [`plainWords`](settings.md#everyday-words).
+
 ## The screens
 
 The project's name (`project.name` in `factory.config.json`, or else its folder's) and the version of factory are at the top. On a phone the menu is at the bottom; on a wide screen it is at the side, with **Cost**, **Settings** and **All actions** as well, which a phone has under **Project**.
 
-- **Today:** what needs you comes first, each with its first step: a question a run is waiting on (see [live view](#live-view-and-questions)), a question with a box to answer in, a plan or draft to read, work to review, a finished ticket to merge, or a run that stopped, with the reason. Then what is up next, what is being built now, what waits for a release and what was finished since yesterday.
+- **Today:** what needs you comes first, each with its first step: a question a run is waiting on (see [live view](#live-view-and-questions)), a question with a box to answer in, a plan or draft to read, work to review, a finished ticket to merge, or a run that stopped, with the reason. What is being built comes above that list, and what is up next, waits for a release or was finished since yesterday below it. On a wide screen the one you choose opens beside the list, with its agent, attempts, cost and branch. **Answer and build** does both; **Only answer** leaves the build for later.
 - **Tickets:** all of them, grouped by what happens next, with a search and filters. Finished ones open on request. Select several to build or move them together.
 - **A ticket:** how far it is (written, building, checks, your review, released) and what is asked of you, then what, criteria, dependencies, designs, attempts and cost, and notes. Long sections are folded behind their headings, with their first lines, and work to review comes before them. **More** holds the rest: edit it, have an agent revise a draft, choose the agent, add a note or a file to review, move it.
 - **Its files:** everything to look at in one place, a file at a time: the files recorded for review (`factory review <id> add`), its designs, then each file the branch changes, with its diff against main. Only committed changes are listed. Each group of files folds, as do the ticket's text and criteria beside them, and a Markdown file is laid out for reading. Approving or asking for changes is at the bottom.

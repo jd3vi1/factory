@@ -2,8 +2,11 @@
 import type { Context } from '../context.ts';
 import { withBranchRecords, writeRecord } from './records.ts';
 import { approval, approvesWith, asksApproval } from './review.ts';
-import { vocabulary, type Ticket } from './schema.ts';
+import { vocabulary, type Ticket, type TicketData } from './schema.ts';
 import { today } from './store.ts';
+
+/** The choices belonged to the question that is answered now, not to the next one. */
+export const withoutChoices = ({ plain }: TicketData): Partial<TicketData> => (plain?.choices ? { plain: { ...plain, choices: undefined } } : {});
 
 /**
  * Record the answer and make the ticket ready. An answer to a plan approves it, with the answer as guidance. A plain yes
@@ -22,6 +25,7 @@ export function answerTicket(ctx: Context, ticket: Ticket, answer: string): bool
     return {
       status: status.ready,
       answer: answer.trim(),
+      ...withoutChoices(data),
       ...data.plan && !data.plan.approved && { plan: { ...data.plan, approved: true } },
       notes,
       ...approved && approval({ ...data, notes }),

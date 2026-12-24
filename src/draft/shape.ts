@@ -21,6 +21,7 @@ export function draftSchema(ctx: Context) {
     startHere: strings,
     verify: strings,
     dependsOn: strings,
+    ...ctx.config.plainWords && { plain: object({ title: string, about: string }) },
     recommended: object({ agent: { type: 'string', enum: Object.keys(ctx.providers) }, model: string, effort: string, why: string }),
   });
 }
@@ -37,6 +38,7 @@ const answer = z.object({
   startHere: list,
   verify: list,
   dependsOn: list,
+  plain: z.object({ title: z.string().trim().min(1), about: z.string().trim().min(1) }).optional().catch(undefined),
   recommended: z.object({ agent: z.string(), model: z.string(), effort: z.string().optional(), why: z.string() }).optional(),
 });
 export type Draft = z.infer<typeof answer>;

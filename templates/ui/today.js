@@ -1,5 +1,5 @@
 /** The first screen: what needs you, what happens now, and what was finished. */
-import { agentName, app, ask, bar, button, canAct, can, card, checked, checkMeter, clear, count, dim, el, field, go, link, list, openRow, outbox, part, send, sendWords, tag, text, toast, track, unsend, valueOf } from './core.js';
+import { agentName, app, ask, bar, button, canAct, can, card, checked, checkMeter, clear, count, dim, el, field, go, goOn, isWide, link, list, openRow, outbox, part, send, sendWords, tag, text, toast, track, unsend, valueOf } from './core.js';
 
 export const title = 'Today';
 
@@ -14,22 +14,28 @@ export function answerBox(ticket) {
       bar(button('Change', () => { unsend(waiting.id); const box = [...document.querySelectorAll('textarea')].find((one) => one.dataset.key === key); if (box) { box.value = waiting.text; box.dispatchEvent(new Event('input', { bubbles: true })); box.focus(); } }), button('Do not send', () => unsend(waiting.id)))];
   }
   if (app.today.readOnly || !ticket.can.includes('answer')) return [];
-  const sendIt = async () => {
+  const sendIt = async (start) => {
     const value = valueOf(key);
     if (!value) return toast('Write an answer first.');
-    try {
-      const sent = await sendWords('answer', ticket.id, value);
+    const deliver = async () => {
+      const sent = await sendWords('answer', ticket.id, value, { start });
       clear(key);
-      if (sent) toast('Answered ' + ticket.id + '. ', go('Build it', 'build?ids=' + ticket.id));
-    } catch (error) { toast(error.message); }
+      if (!sent) return;
+      const problem = start && await goOn(ticket.id);
+      toast(problem ? 'Your answer is kept, but nothing was started: ' + problem : 'Answered ' + ticket.id + (start ? ', and building it. ' : '. '), !start && go('Build it', 'build?ids=' + ticket.id));
+    };
+    // Merging with nobody asked cannot be undone from here.
+    if (start && app.today.git.mode === 'merge') return ask({ title: 'Answer and build ' + ticket.id + '?', label: 'Answer and build', note: 'When the checks pass, the work is merged into ' + app.today.git.main + ' with nobody asked first.', submit: deliver });
+    try { await deliver(); } catch (error) { toast(error.message); }
   };
-  return [field({ key, label: 'Your answer', type: 'textarea', rows: 2 }), bar(button('Send the answer', sendIt, { className: 'primary', disabled: app.busy, key: 'send:' + ticket.id }))];
+  return [field({ key, label: 'Your answer', type: 'textarea', rows: 2 }), bar(button('Answer and build', () => sendIt(true), { className: 'primary', disabled: app.busy || Boolean(app.today.problem), key: 'send:' + ticket.id }), button('Only answer', () => sendIt(false), { disabled: app.busy, key: 'only:' + ticket.id }))];
 }
 
+const kindOf = ({ needs, stopped, planText }) => (needs?.kind === 'answer' && planText ? ['Plan to approve', 'warn'] : KINDS[needs ? needs.kind : stopped.kind]);
 function need(ticket) {
   const { id, needs, stopped } = ticket;
   const kind = needs ? needs.kind : stopped.kind;
-  const [label, tone] = kind === 'answer' && ticket.planText ? ['Plan to approve', 'warn'] : KINDS[kind];
+  const [label, tone] = kindOf(ticket);
   const open = (words, props) => go(words, 'ticket/' + id, props);
   let body;
   if (kind === 'answer') {
@@ -41,7 +47,9 @@ function need(ticket) {
       : kind === 'answered' ? 'You have dealt with it. Build it to go on.' : stopped.why || 'The last run ended: ' + stopped.outcome.toLowerCase() + '.', 'clamp'),
     bar(can(ticket, 'run') && go(kind === 'limit' ? 'Go on or hand over' : 'Go on', 'build?ids=' + id, { className: 'button primary' }), open('Open the ticket'))];
   }
-  return card(el('div', { className: 'bar' }, tag(label, tone), dim(id, ticket.at && [', ', el('span', { since: ticket.at }), ' ago'])), el('h3', null, link(ticket.title, 'ticket/' + id)), ...body);
+  const facts = [['Model', ticket.lastAgent || ticket.model], ['Attempts', ticket.attempts + (ticket.lastOutcome ? ', last: ' + ticket.lastOutcome.toLowerCase() : '')], ['Cost', ticket.cost], ['Branch', ticket.branch]].filter(([, value]) => value);
+  return card(el('div', { className: 'bar' }, tag(label, tone), dim(id, ', ', ticket.priority, ticket.at && [', ', el('span', { since: ticket.at }), ' ago'])), el('h2', null, link(ticket.title, 'ticket/' + id, { className: 'title' })), ...body,
+    el('dl', { className: 'facts' }, facts.map(([name, value]) => el('div', null, el('dt', null, name), el('dd', null, value)))));
 }
 
 /** Asks before it stops something the board started. */
@@ -110,21 +118,40 @@ export function runCard(run, job) {
 }
 export const jobOf = (run) => app.today.jobs.find((job) => ['running', 'stopping'].includes(job.state) && job.ids.includes(run.ticket));
 
-export function render({ today }) {
+const enc = encodeURIComponent;
+const draftBox = (draft) => card(el('div', { className: 'bar' }, tag('Draft', 'info'), dim(draft.id)), el('h2', null, link(draft.title, 'ticket/' + draft.id, { className: 'title' })),
+  text(draft.imported ? 'Imported, so anyone may have written it. Read all of it before you accept it.' : 'Read it, then accept it if it should be built.'), bar(go('Read the draft', 'ticket/' + draft.id, { className: 'button primary' })));
+
+/** Everything that waits for you, one line each: beside it, on a wide screen, the one that is open. */
+function inbox(today, id) {
+  const rows = [
+    ...(today.questions || []).map((run) => ({ id: run.ticket, title: run.title || run.ticket, mark: ['Question', 'warn'], about: 'asked by its run', show: () => asking(run) })),
+    ...today.needs.map((ticket) => ({ id: ticket.id, title: ticket.title, mark: kindOf(ticket), about: ticket.priority, at: ticket.at, show: () => need(ticket) })),
+    ...today.drafts.map((draft) => ({ id: draft.id, title: draft.title, mark: ['Draft', 'info'], show: () => draftBox(draft) })),
+  ];
+  if (!rows.length) return null;
+  const beside = isWide(), open = rows.find((one) => one.id === id) || rows[0];
+  const lines = list(rows.map((one) => el('a', { className: 'open', href: '#/' + (beside ? 'today/' + enc(one.id) : 'ticket/' + enc(one.id) + '?from=today'), key: 'inbox:' + one.id, ariaCurrent: beside && one === open ? 'true' : null },
+    el('span', { className: 'grow' }, el('strong', null, one.title), el('span', { className: 'dim small' }, one.id, one.about && ', ' + one.about, one.at && [', ', el('span', { since: one.at })])), tag(...one.mark))));
+  return part('Needs you', beside ? el('div', { className: 'inbox' }, lines, el('div', { className: 'stay' }, open.show())) : lines);
+}
+
+export function render({ today, params }) {
   const { counts, needs, drafts, next, runs, recent, unreleased, questions = [] } = today;
-  const going = runs.filter((run) => run.state === 'running');
-  const asked = questions.length + needs.length + (drafts.length ? 1 : 0);
+  const strip = runs.filter((run) => !run.question && !(run.state === 'dead' && needs.some(({ id }) => id === run.ticket)));
+  const asked = questions.length + needs.length + drafts.length;
   return [
-    el('h1', null, asked ? count(asked, 'thing') + (asked === 1 ? ' needs you.' : ' need you.') : 'Nothing needs you.', ' ', counts.building ? count(counts.building, 'ticket') + (counts.building === 1 ? ' is' : ' are') + ' being built.' : 'Nothing is being built.'),
+    el('h1', null, asked ? count(asked, 'thing') + (asked === 1 ? ' needs you, ' : ' need you, ') : 'Nothing needs you, ', counts.building || 'nothing', ' being built'),
     today.problem && el('div', { className: 'banner warn' }, text(today.problem)),
+    // What a run asks, and one that broke off, are in the list below.
+    strip.length > 0 && el('div', { className: 'pair wide' }, strip.map((run) => runCard(run, jobOf(run)))),
+    inbox(today, params.id),
     el('div', { className: 'sides' },
       el('div', null,
-        part('Needs you', questions.map(asking), needs.map(need), drafts.length > 0 && card(el('div', { className: 'bar' }, tag(count(drafts.length, 'draft'), 'info')), text('Read them, then accept what should be built.'), list(drafts.slice(0, 5).map((one) => openRow(one.title, one.id, 'ticket/' + one.id))))),
         part('Up next', next.length > 0 && list(next.map((one) => el('div', { className: 'bar' }, el('span', { className: 'grow' }, link(one.title, 'ticket/' + one.id, { className: 'title' }), dim([one.id, one.priority, one.waitingOn.length ? 'waits for ' + one.waitingOn.join(', ') : one.noDesign ? 'needs its design first' : agentName(one.agent)].join(', '))), can(one, 'run') && go('Build', 'build?ids=' + one.id, { aria: 'Build ' + one.id })))),
-          counts.next > next.length && link('All ' + counts.next, 'tickets')),
+          next.length > 0 && bar(canAct() && go('Build the queue', 'build'), counts.next > next.length && link('All ' + counts.next, 'tickets'))),
         !counts.needs && !counts.next && !counts.building && !counts.later && card(text('There are no open tickets.'), bar(go('Write the first one', 'new', { className: 'button primary' })))),
       el('div', null,
-        part('Happening now', runs.map((run) => runCard(run, jobOf(run))), !going.length && !runs.length && dim('Nothing runs right now.')),
         part('Ready to release', unreleased.length > 0 && list([openRow(count(unreleased.length, 'finished ticket') + ' not released yet', unreleased.slice(0, 2).map((one) => one.title).join(', '), 'project')])),
         part('Since yesterday', recent.length > 0 && list(recent.map((one) => checked(true, link(one.title, 'ticket/' + one.id), dim(one.version ? 'Released in ' + one.version : 'Finished'))))),
         today.unattended && dim(today.unattended))),

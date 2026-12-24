@@ -72,6 +72,13 @@ function buildSchema(ctx: Context) {
     notes: z.array(z.strictObject({ date: z.iso.date(), text })).optional(),
     /** Files the owner must look at before approving. */
     review: z.array(z.strictObject({ path: text, what: text })).optional(),
+    /** The same for someone who does not program (plainWords): shown by the board's simple view. `choices` are answers to `question`. */
+    plain: z.strictObject({
+      title: text.optional(),
+      about: text.optional(),
+      check: z.array(text).optional(),
+      choices: z.array(z.strictObject({ label: text, about: text.optional() })).optional(),
+    }).optional(),
     /** What an agent asked a person, and their answer until a run has used it. */
     question: text.optional(),
     answer: text.optional(),

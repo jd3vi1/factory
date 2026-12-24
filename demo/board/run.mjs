@@ -43,7 +43,7 @@ function build() {
   write('package.json', json({ name: 'corner-shop', version: '0.1.1', private: true, type: 'module' }));
   write('factory.config.json', json({
     project: { name: 'Corner shop (example)', ticketPrefix: 'T' },
-    git: { mode: 'local' }, release: { when: 'after-merge' }, designs: { folder: 'designs', command: 'npm run export-design' },
+    plainWords: true, git: { mode: 'local' }, release: { when: 'after-merge' }, designs: { folder: 'designs', command: 'npm run export-design' },
     gate: [{ name: 'test', run: ['node', '--test', 'test/*.test.js'] }], runner: { keepAwake: false },
   }));
   for (const [name, text] of Object.entries(FILES)) write(name, text);
