@@ -91,7 +91,7 @@ export function factoryCli(ctx: Context): Cli {
       examples: [`${t} review ${prefix}141 --open`, `${t} review ${prefix}141 add docs/x.md "Check the tone"`],
     },
     {
-      name: 'answer', summary: 'Answer the question a ticket waits on; the next run reads it.',
+      name: 'answer', summary: 'Answer the question a ticket waits on; the next run reads it. A plain yes to a question that asks for your approval approves the work.',
       positionals: [id, { name: 'text', desc: 'Your answer.', rest: true }],
       examples: [`${t} answer ${prefix}141 "Use the first option"`],
     },

@@ -1,5 +1,7 @@
 /** Everything to look at for one ticket, a file at a time: what to review, its designs, then what its branch changes. */
-import { act, app, ask, back, bar, button, can, checked, clear, dim, el, field, go, list, navigate, outbox, part, read, remember, sendWords, tag, text, toast, track, unsend } from './core.js';
+import { act, app, ask, back, bar, button, can, checked, clear, count, dim, el, field, go, list, navigate, outbox, read, remember, sendWords, tag, text, toast, track, unsend } from './core.js';
+
+import { fold, isShort, prose, words } from './reading.js';
 
 export const title = 'Files';
 export const tab = 'tickets';
@@ -16,6 +18,20 @@ export const fileRoute = (id, file) => 'files/' + enc(id) + '?file=' + enc(file.
 export const lineCounts = (file) => (file.added === null ? 'binary' : [file.added && file.added + ' added', file.deleted && file.deleted + ' removed'].filter(Boolean).join(', ') || 'no lines changed');
 export function picture(file, width) {
   return el('img', { src: file.url, alt: file.path, loading: 'lazy', ...width && { width, alt: '' } });
+}
+
+
+/** What was asked for, also shown beside its files. A draft is to be read, so it stands open. */
+export function about(ticket, { open = true } = {}) {
+  const { id, what, criteria, warnings } = ticket;
+  const whole = (value) => ticket.draft || (open && isShort(value)), done = criteria.filter((one) => one.checked).length;
+  const left = criteria.filter((one) => !one.checked);
+  return [
+    fold({ key: 'what:' + id, title: 'What', peek: what, open: whole(what) }, what ? prose(what) : text('Nothing written.')),
+    fold({ key: 'done:' + id, title: 'Done when', note: criteria.length > 0 && done + ' of ' + criteria.length + ' done', peek: left.length > 0 && done > 0 && 'Open: ' + left[0].text, open: whole(criteria.map((one) => one.text).join('')) },
+      criteria.length ? list(criteria.map((one) => checked(one.checked, words(one.text)))) : el('p', { className: 'warn' }, 'No criteria yet.'),
+      criteria.length > 0 && warnings.map((warning) => el('p', { className: 'warn small' }, 'Has ' + warning))),
+  ];
 }
 
 // Words for a run that could not be sent are shown until they are.
@@ -90,9 +106,15 @@ function stage(file, shown) {
   if (file.kind === 'page') return el('iframe', { title: file.path, sandbox: 'allow-scripts', src: file.url, width: '100%', height: '520', frameBorder: '0' });
   if (file.kind === 'pdf') return text('Open this PDF in a new tab with the link above.');
   if (!shown) return text('This file is empty.');
-  return file.kind === 'diff' ? diff(shown) : el('pre', { tabIndex: 0 }, shown);
+  if (file.kind === 'diff') return diff(shown);
+  return /\.(md|markdown)$/i.test(file.path) ? prose(shown) : el('pre', { className: 'wrap', tabIndex: 0 }, shown);
 }
 
+/** A file's name, with its folder when another of the group has the same one. */
+function named({ path }, rows) {
+  const name = (of) => of.split('/').at(-1) || of;
+  return rows.some(([other]) => other.path !== path && name(other.path) === name(path)) ? path : name(path);
+}
 function menu(id, items, at) {
   if (!wide()) {
     const select = field({ key: 'file', label: 'File ' + (at + 1) + ' of ' + items.length, value: String(at), onchange: (event) => open(id, items[Number(event.target.value)]),
@@ -103,8 +125,8 @@ function menu(id, items, at) {
   }
   return GROUPS.map(([group, heading]) => {
     const rows = items.map((file, index) => [file, index]).filter(([file]) => file.group === group);
-    return rows.length > 0 && part(heading, list(rows.map(([file, index]) => el('a', { className: 'open', href: '#/' + fileRoute(id, file), key: 'view:' + index, ariaCurrent: index === at ? 'true' : null, onclick: (event) => { event.preventDefault(); open(id, file); } },
-      el('span', { className: 'grow' }, el(index === at ? 'strong' : 'span', null, file.path), el('span', { className: 'small ' + (file.problem ? 'warn' : 'dim') }, ' ' + note(id, file))), index === at && el('span', { className: 'tag info' }, 'Shown')))));
+    return rows.length > 0 && fold({ key: 'group:' + group + ':' + id, title: heading, note: count(rows.length, 'file'), open: group === 'review' || group === items[at].group || rows.length <= 6 }, list(rows.map(([file, index]) => el('a', { className: 'open', title: file.path, href: '#/' + fileRoute(id, file), key: 'view:' + index, ariaCurrent: index === at ? 'true' : null, onclick: (event) => { event.preventDefault(); open(id, file); } },
+      el('span', { className: 'grow' }, el(index === at ? 'strong' : 'span', null, named(file, rows)), el('span', { className: 'line small ' + (file.problem ? 'warn' : 'dim') }, note(id, file))), index === at && el('span', { className: 'tag info' }, 'Shown')))));
   });
 }
 
@@ -116,7 +138,7 @@ export function render({ data }) {
   const turn = (by, label, key) => button(label, () => open(id, items[at + by]), { disabled: !items[at + by], key });
   const viewer = file ? [
     el('div', { className: 'card' },
-      el('div', { className: 'bar' }, el('h2', null, file.path), file.url && file.kind !== 'text' && el('a', { className: 'button quiet', href: file.url, target: '_blank', rel: 'noopener' }, 'Open in a new tab')),
+      el('div', { className: 'bar' }, el('div', { className: 'grow' }, el('h2', null, file.path.split('/').at(-1)), dim(file.path + ', ' + (at + 1) + ' of ' + items.length)), file.url && file.kind !== 'text' && el('a', { className: 'button quiet', href: file.url, target: '_blank', rel: 'noopener' }, 'Open in a new tab')),
       file.group === 'review' && file.what && text(file.what),
       stage(file, shown)),
     items.length > 1 && el('div', { className: 'pair' }, turn(-1, 'Previous', 'previous'), turn(1, 'Next', 'next')),
@@ -124,17 +146,21 @@ export function render({ data }) {
   const side = [
     file && menu(id, items, at),
     problem && file && el('p', { className: 'bad' }, problem),
-    needs && ticket.criteria.length > 0 && part('Done when', list(ticket.criteria.map((one) => checked(one.checked, one.text)))),
+    // Behind their headings, so that the files stay in view.
+    ...about(ticket, { open: false }),
   ];
   const body = [
     back(id, 'ticket/' + enc(id)),
     el('div', { className: 'stack' }, dim(id + ', ' + ticket.epic), el('h1', null, ticket.title), steps),
-    wide() ? el('div', { className: 'sides' }, el('div', null, viewer), el('div', null, side)) : el('div', { className: 'stack' }, side[0], viewer, side.slice(1)),
+    needs?.kind === 'approve' && needs.question !== 'Waits for your approval.' && el('div', { className: 'card' }, prose(needs.question)),
+    wide() ? el('div', { className: 'sides' }, el('div', null, viewer), el('div', { className: 'stay', data: { scroll: 'side:' + id } }, side)) : el('div', { className: 'stack' }, side[0], viewer, side.slice(1)),
   ];
   const foot = needs?.kind === 'merge' ? [!app.today.readOnly && go('Merge on the ticket', 'ticket/' + enc(id), { className: 'button primary' })]
     : [mayChange(ticket) && button('Ask for changes', () => askChanges(ticket), { key: 'changes' }),
       can(ticket, 'approve') && button('Approve', approve(ticket, () => navigate('ticket/' + enc(id))), { className: 'primary', disabled: app.busy, key: 'approve' })];
-  return { body, foot: foot.filter(Boolean) };
+  const shownFoot = foot.filter(Boolean);
+  // On a phone the way on is always in reach.
+  return { body, foot: shownFoot.length || wide() ? shownFoot : [go('Open the ticket', 'ticket/' + enc(id)), can(ticket, 'run') && go('Build', 'build?ids=' + enc(id), { className: 'button primary' })].filter(Boolean) };
 }
 
 // The arrow keys step through the files, as they did before.

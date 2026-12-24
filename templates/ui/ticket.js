@@ -1,6 +1,7 @@
 /** One ticket: first what it asks of the person, then what it is, and everything that can be done with it. */
-import { act, agentName, app, ask, back, bar, button, can, canAct, card, checkMeter, checked, count, dim, el, go, link, list, navigate, openRow, outbox, part, read, redraw, remember, send, text, track } from './core.js';
-import { approve, askChanges, fileRoute, held, lineCounts, mayChange, picture } from './files.js';
+import { act, agentName, app, ask, back, bar, button, can, canAct, card, checkMeter, count, dim, el, go, link, list, navigate, openRow, outbox, part, read, redraw, remember, send, text, track } from './core.js';
+import { about, approve, askChanges, fileRoute, held, lineCounts, mayChange, picture } from './files.js';
+import { fold, isShort, prose } from './reading.js';
 import { answerBox, jobOf, liveButtons, questionBox } from './today.js';
 
 export const title = 'Ticket';
@@ -133,7 +134,7 @@ function asked(ticket) {
     const waiting = outbox().find((one) => one.id === id);
     return {
       head: 'Your review', tone: 'warn', words: (ticket.draws ? 'Drawn' : 'Built') + ', and waits for your review',
-      body: [text(ticket.draws ? 'Look at the design, then approve it or say what should change. What depends on it is built from what you approve.' : 'Look at it, then approve it or say what should change.'), ticket.draws && drawn(ticket), bar(go('See the files', 'files/' + enc(id))), ...(waiting ? held(ticket, waiting) : [])],
+      body: [needs.question !== 'Waits for your approval.' && prose(needs.question), text(ticket.draws ? 'Look at the design, then approve it or say what should change. What depends on it is built from what you approve.' : 'Look at it, then approve it or say what should change.'), ticket.draws && drawn(ticket), bar(go('See the files', 'files/' + enc(id))), ...(waiting ? held(ticket, waiting) : [])],
       main: [mayChange(ticket) && button('Ask for changes', () => askChanges(ticket), { key: 'changes' }),
         can(ticket, 'approve') && button('Approve', approve(ticket), { className: 'primary', disabled: app.busy, key: 'approve' })],
     };
@@ -188,22 +189,25 @@ function drawn(ticket) {
   return found.length > 0 && thumbs(ticket, found, 'drawn:', 320);
 }
 
+/** What to look at, and apart from that the changed files, which can be many. */
 function filesParts(ticket) {
   const { files, changes } = kept()[ticket.id] || {};
   const group = (name, heading) => {
     const found = Array.isArray(files) ? files.filter((one) => one.group === name) : [];
     // Those of a design that waits for its review are in the box above.
     if (name === 'review' && ticket.draws && ticket.needs?.kind === 'approve') return false;
-    return found.length > 0 && part(heading, thumbs(ticket, found, 'thumb:' + name, 140));
+    return found.length > 0 && fold({ key: name + ':' + ticket.id, title: heading, note: count(found.length, 'file'), open: name === 'review' || found.length <= 6 }, thumbs(ticket, found, 'thumb:' + name, 140));
   };
   const changed = Array.isArray(changes) ? changes.flatMap((branch) => branch.files.map((file) => ({ ...file, group: 'change', branch: branch.name }))) : [];
-  return [
+  const look = [
     !files && (ticket.review.length > 0 || ticket.designs) && dim('Loading the files.'),
     files?.error && el('p', { className: 'bad' }, files.error),
-    group('design', 'Designs'), group('review', 'Files to review'),
-    changes?.error && el('p', { className: 'bad' }, changes.error),
-    changed.length > 0 && part('What changed', list(changed.map((file) => openRow(file.path, lineCounts(file), fileRoute(ticket.id, file))))),
+    group('review', 'Files to review'), group('design', 'Designs'),
   ];
+  return { look, changed: [
+    changes?.error && el('p', { className: 'bad' }, changes.error),
+    changed.length > 0 && fold({ key: 'changed:' + ticket.id, title: 'What changed', note: count(changed.length, 'file'), open: changed.length <= 6 }, list(changed.map((file) => openRow(file.path, lineCounts(file), fileRoute(ticket.id, file))))),
+  ] };
 }
 
 function more(ticket) {
@@ -224,6 +228,7 @@ export function render({ today, data: ticket }) {
   const { id, recommended: by, spend } = ticket;
   const now = asked(ticket), main = now.main.filter(Boolean), side = wide();
   const status = today.statuses.find((one) => one.id === ticket.status);
+  const { look, changed } = filesParts(ticket), reviewing = ticket.needs?.kind === 'approve' || ticket.needs?.kind === 'merge';
   const steps = ticket.group !== 'against' && track(ticket.step, now.tone, now.words);
   if (steps) steps.classList.add('full');
   const body = [
@@ -233,19 +238,24 @@ export function render({ today, data: ticket }) {
     !now.head && side && main.length > 0 && bar(...main),
     el('div', { className: 'sides' },
       el('div', null,
-        part('What', text(ticket.what || 'Nothing written.')),
-        part('Done when', ticket.criteria.length ? list(ticket.criteria.map((one) => checked(one.checked, one.text))) : el('p', { className: 'warn' }, 'No criteria yet.'),
-          ticket.criteria.length > 0 && ticket.warnings.map((warning) => el('p', { className: 'warn small' }, 'Has ' + warning))),
+        // Work to review is looked at first; what was asked for is behind it.
+        reviewing && look,
+        ...about(ticket),
         ticket.dependsOn.length > 0 && part('Depends on', list(ticket.dependsOn.map((other) => openRow(other, ticket.waitingOn.includes(other) ? 'Still open' : 'Closed', 'ticket/' + enc(other))))),
-        ...filesParts(ticket)),
+        !reviewing && look, changed),
       el('div', null,
         part('Attempts', text(ticket.attempts ? [count(ticket.attempts, 'attempt') + ', last: ' + (ticket.lastOutcome || 'unknown').toLowerCase(), spend.time && 'agent time ' + spend.time, spend.cost && 'cost ' + spend.cost, spend.tokens && 'tokens ' + spend.tokens].filter(Boolean).join(', ') + '.' : 'None yet.'),
           ticket.lastAt && dim('Last one started ', el('span', { since: ticket.lastAt }), ' ago.')),
-        ticket.notes.length > 0 && part('Notes', list(ticket.notes.map((note) => el('div', null, dim(note.date), text(note.text))))),
+        ticket.notes.length > 0 && fold({ key: 'notes:' + id, title: 'Notes', note: count(ticket.notes.length, 'note'), peek: ticket.notes.at(-1).text, open: isShort(ticket.notes.map((note) => note.text).join('')) }, list(ticket.notes.map((note) => el('div', null, dim(note.date), prose(note.text))))),
         by && !closed(ticket) && part('Agent', text(agentName(ticket.owner || by.agent) + (ticket.owner && ticket.owner !== by.agent ? ', which holds the work so far.' : ' ' + by.model + (by.effort ? ', ' + by.effort + ' effort' : '') + '. ' + by.why))),
         ticket.source && !ticket.draft && part('Source', web(ticket.source) ? bar(outside('Open the source', ticket.source, { className: 'button' })) : text(ticket.source)),
         ticket.dependsOn.length === 0 && ticket.waitingOn.length > 0 && part('Waits for', bar(ticket.waitingOn.map((other) => link(other, 'ticket/' + enc(other))))),
         more(ticket))),
   ];
-  return { body, foot: side ? [] : main.slice(-2) };
+  if (side) return { body, foot: [] };
+  // What is asked is at the top of the page, which may be far from here.
+  const box = [...body[2]?.querySelectorAll?.('textarea') || []][0];
+  const answer = !main.length && box && button('Answer', () => { const now = document.querySelector('#screen textarea'); now?.scrollIntoView({ block: 'center' }); now?.focus({ preventScroll: true }); }, { className: 'primary', key: 'to-answer' });
+  const files = main.length < 2 && ticket.review.length > 0 && go('See the files', 'files/' + enc(id));
+  return { body, foot: [files, ...main.slice(-2), answer].filter(Boolean) };
 }

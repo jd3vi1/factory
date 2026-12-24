@@ -3,13 +3,45 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import type { Context } from '../context.ts';
 import { painter } from '../style.ts';
 import { withBranchRecords, writeRecord } from './records.ts';
-import type { Ticket } from './schema.ts';
+import { builderRuns } from '../usage/usage.ts';
+import { vocabulary, type Ticket, type TicketData } from './schema.ts';
 import { today, updateTicket } from './store.ts';
 
 const APPROVAL = /owner.*approv|approv.*owner/i;
 
 /** Unticked criteria that wait on the owner rather than on code. */
 export const approvalCriteria = (ticket: Ticket) => ticket.criteria.filter(({ checked, text }) => !checked && APPROVAL.test(text));
+
+/** True when every criterion still open is the owner's to approve and no changes were asked for. */
+export function onlyApprovalLeft(ticket: TicketData): boolean {
+  if (ticket.changes) return false;
+  const open = ticket.criteria.filter(({ checked }) => !checked);
+  return open.length > 0 && open.every(({ text }) => APPROVAL.test(text));
+}
+
+const ASKS_APPROVAL = /\bapprove\b|\byour approval\b|\bowner['’]?s approval\b|\blooks? (?:good|right)\b/i;
+const YES = /^(?:yes|yep|yeah|ok|okay|sure|lgtm|approve|approved|i approve|(?:it |this |that |all )?looks? (?:good|great|fine|right)|all good|good|great|perfect|go ahead|ship it|good to go)(?: (?:it|this|that|to me|as drawn|as is))?$/;
+
+/** The agent asked for the approval as a question. A plan that waits is accepted in its own way. */
+export const asksApproval = (ctx: Context, ticket: TicketData) =>
+  ticket.status === vocabulary(ctx.config).status.needsHuman && approvalQuestion(ticket);
+const approvalQuestion = (ticket: TicketData) =>
+  !(ticket.plan && !ticket.plan.approved) && onlyApprovalLeft(ticket) && ASKS_APPROVAL.test(ticket.question ?? '');
+
+/** Whether these words, all of them, say yes to a question that asks for the approval. Anything more is for the agent to read. */
+export function approvesWith(ticket: TicketData, answer: string | undefined): boolean {
+  if (!answer || answer.includes('?') || !approvalQuestion(ticket)) return false;
+  const parts = answer.toLowerCase().split(/[\n,.!;]+/).map((part) => part.replace(/\b(?:thanks|thank you|please)\b/g, '').replace(/[^a-z\s]+$/, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((part) => YES.test(part));
+}
+
+/** What approving changes on a ticket. */
+export const approval = (data: TicketData) => ({
+  criteria: data.criteria.map((c) => (!c.checked && APPROVAL.test(c.text) ? { ...c, checked: true } : c)),
+  review: undefined,
+  changes: undefined,
+  notes: [...(data.notes ?? []), { date: today(), text: 'Owner approved.' }],
+});
 
 export function addReview(ctx: Context, ticket: Ticket, path: string, what: string): Ticket {
   return updateTicket(ctx, ticket.file, (current) => ({
@@ -23,10 +55,9 @@ export function approveTicket(ctx: Context, ticket: Ticket): number {
   const pending = approvalCriteria(withBranchRecords(ctx, [ticket])[0]!);
   if (!pending.length) throw new Error(`${ticket.id} has no owner-approval criterion waiting. See it with ${ctx.commands.tickets} show ${ticket.id}.`);
   writeRecord(ctx, ticket, (current) => ({
-    criteria: current.criteria.map((c) => (!c.checked && APPROVAL.test(c.text) ? { ...c, checked: true } : c)),
-    review: undefined,
-    changes: undefined,
-    notes: [...(current.notes ?? []), { date: today(), text: 'Owner approved.' }],
+    ...approval(current),
+    // Approving also answers the question that asked for it, or the ticket would go on waiting.
+    ...asksApproval(ctx, current) && { status: vocabulary(ctx.config).status.ready, answer: 'Approved.' },
   }));
   return pending.length;
 }
@@ -36,6 +67,7 @@ export function requestChanges(ctx: Context, ticket: Ticket, changes: string): v
   if (!changes.trim()) throw new Error(`Say what should change: ${ctx.commands.tickets} changes <id> "<what to change>"`);
   writeRecord(ctx, ticket, (current) => ({
     changes: changes.trim(),
+    ...asksApproval(ctx, current) && { status: vocabulary(ctx.config).status.ready, answer: changes.trim() },
     notes: [...(current.notes ?? []), { date: today(), text: `Owner asked for changes: ${changes.trim()}` }],
   }));
 }
@@ -59,11 +91,14 @@ const reviewPath = (ctx: Context, path: string) => (isAbsolute(path) ? path : re
 /** Absolute paths of the files to review, for `review <id> --open`. */
 export const reviewPaths = (ctx: Context, ticket: Ticket) => reviewItems(ticket).map(({ path }) => reviewPath(ctx, path));
 
-/** True when every criterion still open is the owner's to approve and no changes were asked for, so an agent run would add nothing. */
-export function waitingOnOwner(ticket: Ticket): boolean {
-  if (ticket.changes) return false;
-  const open = ticket.criteria.filter(({ checked }) => !checked);
-  return open.length > 0 && open.length === approvalCriteria(ticket).length;
+/**
+ * True when only the owner can move the ticket on, so an agent run would add nothing. Not when they have answered,
+ * because a run acts on that, nor when nothing was built yet that they could approve.
+ */
+export function waitingOnOwner(ctx: Context, ticket: Ticket): boolean {
+  const { status } = vocabulary(ctx.config);
+  const untouched = (ticket.status === status.ready || ticket.status === status.backlog) && !builderRuns(ticket.agentUsage).length;
+  return !ticket.answer && !untouched && onlyApprovalLeft(ticket);
 }
 
 /** What the owner has to do to unblock a ticket: files to open (clickable in most terminals) and the commands to run. */

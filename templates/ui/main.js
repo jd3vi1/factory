@@ -1,7 +1,9 @@
 /** Starts the page: the first screen is loaded with it, the others when they are opened. */
 import { start } from './core.js';
+import { jumps } from './jump.js';
 import * as today from './today.js';
 
+jumps();
 start({
   today: () => today,
   tickets: () => import('./tickets.js'),

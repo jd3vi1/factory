@@ -10,7 +10,7 @@ import { endedOnLimit } from '../runner/limits.ts';
 import { INTERRUPTED, RUNNING } from '../runner/record.ts';
 import { pendingReleases } from '../runner/select.ts';
 import { statusData } from '../runner-status/status.ts';
-import { reviewItems, waitingOnOwner } from '../tickets/review.ts';
+import { asksApproval, reviewItems, waitingOnOwner } from '../tickets/review.ts';
 import { madeDesigns } from '../tickets/design.ts';
 import { isClosed, missingDesigns, waitsOn } from '../tickets/queue.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
@@ -58,6 +58,11 @@ function needs(ctx: Context, ticket: Ticket, branch: string | undefined) {
     const pr = ctx.config.git.mode !== 'local';
     return { kind: 'merge', question: `Finished on ${branch}. ${pr ? 'Review and merge its pull request' : `Review it, then merge it into ${ctx.config.git.main}`}.`, link: pr ? pullLink(ctx, branch) : null, pull: mergesPull(ctx, branch), commands: pr ? [] : [`git merge --no-ff ${branch}`] };
   }
+  const asked = !ticket.answer && asksApproval(ctx, ticket);
+  // Whatever its status: where a run is not offered because of the approval, the approval must be.
+  if (asked || (!ticket.draft && ticket.status !== status.needsHuman && waitingOnOwner(ctx, ticket))) {
+    return { kind: 'approve', question: asked ? ticket.question! : 'Waits for your approval.', commands: [`${t} review ${ticket.id}`, `${t} approve ${ticket.id}`] };
+  }
   if (ticket.status === status.needsHuman && !ticket.answer) {
     const plan = ticket.plan && !ticket.plan.approved;
     return {
@@ -65,9 +70,6 @@ function needs(ctx: Context, ticket: Ticket, branch: string | undefined) {
       question: ticket.question ?? 'A decision.',
       commands: [`${t} answer ${ticket.id} "<text>"`, ...plan ? [`${t} accept ${ticket.id}`] : []],
     };
-  }
-  if (ticket.status === status.inProgress && waitingOnOwner(ticket)) {
-    return { kind: 'approve', question: 'Waits for your approval.', commands: [`${t} review ${ticket.id}`, `${t} approve ${ticket.id}`] };
   }
   return null;
 }

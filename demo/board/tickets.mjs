@@ -68,6 +68,28 @@ const open = (...texts) => texts.map((text) => ({ checked: false, text }));
 const ticked = (...texts) => texts.map((text) => ({ checked: true, text }));
 const OWNER = 'The owner approved the basket page';
 
+const LOOK = `The basket, the checkout and the sign-in page were made one after another, and each has its own buttons, lines and spacing.
+
+Write down one look for all of them in review/look/. **Try it:** answer "Looks good" or press Approve, then build the ticket: it is released without another agent run.
+
+Cover these:
+1. \`Buttons\`: one main action a page, the others quiet.
+2. \`Lists\`: name on the left, amount on the right, a line between them.
+3. \`Messages\`: what happened, then what to do next.
+
+Rules to keep:
+- Text is at least 16 px, on a phone too.
+- Nothing moves for longer than a fifth of a second.
+- Every colour keeps a contrast of 4.5 to 1 on its background.
+
+Out of scope: the logo, photographs of products, and mails.`;
+const LOOK_DONE = ['Buttons, lists and messages each have a rule and a drawing', 'Every colour in use is named once, with where it may stand', 'The README ends with the decisions left for the owner'];
+const LOOK_FILES = {
+  'review/look/README.md': '# How the shop looks\n\nOne page of pieces, `pieces.svg`, and the rules for them.\n\n| Piece | Rule |\n|---|---|\n| Button | One main action a page |\n| List | Name left, amount right |\n| Message | What happened, then what to do |\n\n## Decisions for the owner\n\n1. **Brown stays the main colour.** Blue is kept for links.\n2. Prices have two decimals everywhere, also when they are round.\n',
+  'review/look/pieces.svg': phone('Pieces', '#7a3b1d', ['A button', 'A list', 'A message']),
+  ...Object.fromEntries(['button', 'list', 'message', 'price', 'field', 'link', 'page', 'colour'].map((name) => [`src/look/${name}.css`, `.${name} { font: inherit; }\n`])),
+};
+
 const TICKETS = [
   { slug: 'refund-rounding', title: 'Choose how refunds are rounded', epic: 'Checkout', status: 'needs-human', priority: 'P1', type: 'feature',
     what: 'Refund part of an order. **Try it:** answer the question on the board, then run the ticket.',
@@ -132,6 +154,13 @@ const TICKETS = [
     branch: { files: { 'src/waiting.js': 'export const waiting = new Map();\n' }, record: {
       notes: [{ date: day(0), text: 'The run stopped on a codex usage limit; the work so far is kept on codex/T-020.' }, { date: day(0), text: 'Usage limit reached, so I stopped early. The list of waiting people is in src/waiting.js. Next: send the mail when stock goes above zero.' }],
       agentUsage: [attempt(0.03, 'Usage limit', 'usage-limit', { provider: 'codex', model: 'sol', seconds: 310, limits: { after: { capturedAt: new Date().toISOString(), windows: [{ name: '5h', minutes: 300, usedPercent: 100, resetsAt: Math.round(Date.now() / 1000) + 7200 }] } } })] } } },
+  { slug: 'shop-look', title: 'Write down how the shop looks', epic: 'Look and feel', status: 'ready', priority: 'P2', type: 'feature',
+    what: LOOK, criteria: open(...LOOK_DONE, 'The owner approves the look.'),
+    branch: { files: LOOK_FILES, record: { status: 'needs-human', criteria: [...ticked(...LOOK_DONE), ...open('The owner approves the look.')],
+      question: 'Do you approve the look in `review/look/` as drawn, with its two decisions at the end of the README?',
+      review: [{ path: 'review/look/README.md', what: 'The rules, and the two decisions at the end' }, { path: 'review/look/pieces.svg', what: 'Every piece on one page' }],
+      notes: [{ date: day(0), text: 'The look is drawn and waits only for the owner. **What was made:** one page of pieces and a README with the rules. The colours are the ones the shop has today.' }],
+      agentUsage: [attempt(0.02, 'Blocked', 'needs-human', { model: 'opus', seconds: 940 })] } } },
 ];
 
 /** What the scripted agent does differently for a ticket. Any other, also one made on the board, is simply built. */

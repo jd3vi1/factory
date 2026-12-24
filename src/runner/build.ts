@@ -4,7 +4,7 @@ import { movedByRunner } from '../release/moves.ts';
 import { painter, useColor } from '../style.ts';
 import { builderRuns } from '../usage/usage.ts';
 import { writeBoard } from '../tickets/board.ts';
-import { approveTicket, clearChanges, renderReview, waitingOnOwner } from '../tickets/review.ts';
+import { approvesWith, approveTicket, clearChanges, onlyApprovalLeft, renderReview } from '../tickets/review.ts';
 import { vocabulary } from '../tickets/schema.ts';
 import { addNote, moveTicket } from '../tickets/store.ts';
 import { askHuman } from './human.ts';
@@ -60,7 +60,7 @@ async function checkBeforeApproval(
   record: (gate: GateResult) => void = () => {},
 ): Promise<{ gate: GateResult; feedback?: string } | undefined> {
   const ticket = reload(ctx, run.ticket)!;
-  if (!waitingOnOwner(ticket) || !hasWork(ctx, run) || releaseGaps(ctx, ticket, run.base, false).length) return undefined;
+  if (!onlyApprovalLeft(ticket) || !hasWork(ctx, run) || releaseGaps(ctx, ticket, run.base, false).length) return undefined;
   const outcome = gateTicket(ctx, run, ticket, version);
   record(outcome);
   if (outcome.ok) {
@@ -77,7 +77,17 @@ async function checkBeforeApproval(
  */
 async function settleOwner(ctx: Context, run: TicketRun, version: string | undefined, rounds: Rounds): Promise<{ feedback?: string; approved?: boolean }> {
   const p = painter(useColor());
-  if (!waitingOnOwner(reload(ctx, run.ticket)!)) return {};
+  const before = reload(ctx, run.ticket)!;
+  if (!onlyApprovalLeft(before)) return {};
+  // Said yes to where the answer was only recorded, by an older version: that was the approval.
+  if (approvesWith(before, before.answer)) {
+    approveTicket(ctx, before);
+    writeBoard(ctx);
+    ctx.log(p.ok(`${p.bold(before.id)} approved: you answered "${before.answer}".`));
+    return {};
+  }
+  // Any other answer is for the agent, and so is a ticket that nothing was built for yet.
+  if (before.answer || (!hasWork(ctx, run) && !builderRuns(before.agentUsage).length)) return {};
   const checked = await checkBeforeApproval(ctx, run, version, rounds);
   if (checked?.feedback) return { feedback: checked.feedback };
   const ticket = reload(ctx, run.ticket)!;
@@ -129,8 +139,10 @@ async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, re
 
   // Everything is ticked, recorded and written: go straight to the gate. A failure then goes to the agent.
   const current = reload(ctx, run.ticket)!;
-  if (!feedback && current.criteria.length && current.criteria.every(({ checked }) => checked)
-    && !releaseGaps(ctx, current, run.base, true).length && hasWork(ctx, run)) {
+  const gaps = !feedback && current.criteria.length && current.criteria.every(({ checked }) => checked) && hasWork(ctx, run) ? releaseGaps(ctx, current, run.base, true) : undefined;
+  // Approved before the agent had finished its record: it is told what is left, and is not taken for blocked.
+  if (gaps?.length) feedback = `The work is done and every criterion is ticked, the owner's approval included. Change nothing else, only finish this and return ready: ${gaps.join('; ')}.`;
+  if (gaps?.length === 0) {
     ctx.log(painter(useColor()).dim(`\nNo open work on ${id}; skipping the agent and running the gate.`));
     const outcome = gateTicket(ctx, run, current, version);
     const sent = outcome.ok ? await reviewWork(ctx, run, gatePassed(ctx, run, outcome), rounds) : outcome.excerpt;
@@ -212,9 +224,9 @@ async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, re
       reopen(ctx, run);
       recordUsage(ctx, run, run.ticket, !attempt.launched ? 'Did not start' : failure ? 'CLI failed' : result ? 'Blocked' : 'Missing result', attempt);
       // A question goes to a person, and the queue goes on. Without one the run stops, as before.
-      if (!failure && result?.status === 'blocked') askHuman(ctx, run, result.question);
+      if (!failure && (approval || result?.status === 'blocked')) askHuman(ctx, run, result?.question);
       const blocked = reload(ctx, run.ticket);
-      if (blocked && !failure && (waitingOnOwner(blocked) || blocked.review?.length)) ctx.log(`\n${renderReview(ctx, blocked, { styled: useColor() })}\n`);
+      if (blocked && !failure && (onlyApprovalLeft(blocked) || blocked.review?.length)) ctx.log(`\n${renderReview(ctx, blocked, { styled: useColor() })}\n`);
       throw new (attempt.launched ? Error : LaunchError)(`Stopped at ${id} (${failure ?? result?.handoff ?? 'missing agent result'}). Rerun from ${run.branch} with ${ctx.commands.run} after resolving the blocker.${limitHint(ctx, failure, run.agent.provider.id)}`);
     }
 

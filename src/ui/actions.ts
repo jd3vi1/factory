@@ -15,7 +15,7 @@ import { canDesign, designMissing, designTicket, type Designed } from '../ticket
 import { answerTicket } from '../tickets/human.ts';
 import { isClosed, missingDesigns, waitsOn } from '../tickets/queue.ts';
 import { writeRecord } from '../tickets/records.ts';
-import { approveTicket, requestChanges, waitingOnOwner } from '../tickets/review.ts';
+import { approveTicket, asksApproval, requestChanges, waitingOnOwner } from '../tickets/review.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { createTicket, loadTickets, moveTicket, readTicket, recommend, today, updateTicket } from '../tickets/store.ts';
 import { ticketWorktrees } from '../unattended/records.ts';
@@ -43,10 +43,10 @@ export function allowed(ctx: Context, ticket: Ticket, tickets: Ticket[], { live,
   if (pending) return ['move'];
   const can: Allowed[] = ['note', 'move'];
   const waiting = ticket.status === needsHuman;
-  const owner = !waiting && !ticket.draft && waitingOnOwner(ticket);
+  const owner = !waiting && !ticket.draft && waitingOnOwner(ctx, ticket);
   if (waiting && !ticket.answer) can.push('answer');
   if (ticket.draft || (waiting && ticket.plan && !ticket.plan.approved)) can.push('accept');
-  if (owner) can.push('approve', 'changes');
+  if (owner || (!ticket.answer && asksApproval(ctx, ticket))) can.push('approve', 'changes');
   // Once there is work on a branch, a run holds the ticket to the criteria and agent it started with.
   if (!hasBranch(ctx, ticket.id)) can.push('edit', 'recommend');
   if (!waiting && !owner && !ticket.draft && !waitsOn(ctx, ticket, tickets).length && !missingDesigns(ctx, ticket).length) can.push('run');
@@ -256,7 +256,7 @@ export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown): 
   const own = readTicket(ctx, act.id);
   let message: string;
   switch (act.action) {
-    case 'answer': answerTicket(ctx, own, act.text); message = `Answered ${act.id}. It is ready to run.`; break;
+    case 'answer': message = answerTicket(ctx, own, act.text) ? `Approved ${act.id}. Run it to finish and release.` : `Answered ${act.id}. It is ready to run.`; break;
     case 'accept': acceptTicket(ctx, own); message = `Accepted ${act.id}. It is ready to run.`; break;
     case 'approve': approveTicket(place, readTicket(place, act.id)); message = `Approved ${act.id}. Run it to finish and release.`; break;
     case 'changes': requestChanges(place, readTicket(place, act.id), act.text); message = `Recorded the changes for ${act.id}. The next run makes them.`; break;

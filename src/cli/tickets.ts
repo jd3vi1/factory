@@ -99,9 +99,9 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
     }
   } else if (command === 'answer' && args.length >= 2) {
     const t = readTicket(ctx, args[0]);
-    answerTicket(ctx, t, args.slice(1).join(' '));
+    const approved = answerTicket(ctx, t, args.slice(1).join(' '));
     writeBoard(ctx);
-    console.log(p.ok(`Recorded the answer for ${p.bold(t.id)}; it is ready.`));
+    console.log(p.ok(`${approved ? `Approved ${p.bold(t.id)}` : `Recorded the answer for ${p.bold(t.id)}`}; it is ready.`));
     console.log(p.dim(`Resume with ${p.command(`${ctx.commands.run} --once`)}.`));
   } else if (command === 'changes' && args.length >= 1) {
     const t = readTicket(ctx, args[0]);

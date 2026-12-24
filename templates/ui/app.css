@@ -44,6 +44,14 @@ code { font: 14px/1.5 ui-monospace, monospace; background: var(--sunk); border-r
 pre { font: 13px/1.6 ui-monospace, monospace; background: var(--sunk); border-radius: 8px; padding: 12px; margin: 0; overflow: auto; }
 summary { min-height: 44px; display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
 summary::before { content: '+'; width: 1em; color: var(--dim); } details[open] > summary::before { content: '\2212'; }
+.fold { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.fold > summary { padding: 12px 16px; align-items: flex-start; list-style: none; } .fold > summary::before { font-size: 18px; line-height: 1.3; } .fold > summary::-webkit-details-marker { display: none; }
+.fold h2 { display: inline; margin-right: 8px; } .fold > summary:hover h2 { text-decoration: underline; } .fold[open] .peek { display: none; }
+.peek { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 400; }
+.fold > .stack { padding: 4px 16px 16px; } .fold > .stack > .list { margin: 0 -16px -16px; border-width: 1px 0 0; border-radius: 0 0 11px 11px; }
+.prose { display: flex; flex-direction: column; gap: 12px; max-width: 75ch; min-width: 0; } .prose ul, .prose ol { margin: 0; padding-left: 24px; } .prose li + li { margin-top: 6px; } .prose h3:not(:first-child) { margin-top: 8px; }
+.prose th, .prose td { text-align: left; padding: 8px 12px; vertical-align: top; } .prose table { font-size: 14px; }
+.wrap { white-space: pre-wrap; } .line { display: block; }
 table { width: 100%; border-collapse: collapse; background: var(--panel); }
 th, td { padding: 12px 16px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
 th:first-child, td:first-child { text-align: left; } thead th { font-size: 14px; color: var(--dim); }
@@ -76,7 +84,7 @@ tbody tr:last-child > * { border-bottom: 0; }
 .track.full .steps span { font-size: 13px; padding-top: 6px; } .track.full .now { color: var(--text); font-weight: 700; }
 .gate { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .sides { display: grid; gap: 24px; align-items: start; } .sides > div { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
-img, video { max-width: 100%; } iframe { border: 0; }
+img, video { max-width: 100%; } iframe { border: 0; height: min(75vh, 900px); }
 .output { max-height: 60vh; overflow: auto; }
 .answers { display: flex; flex-direction: column; gap: 8px; }
 .answers button { flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
@@ -98,6 +106,9 @@ main { max-width: 1240px; padding: 20px 16px calc(96px + env(safe-area-inset-bot
 #foot { position: fixed; inset: auto 0 calc(60px + env(safe-area-inset-bottom)); z-index: 2; display: flex; gap: 8px; background: var(--panel); border-top: 1px solid var(--line); padding: 10px 16px; }
 #foot > * { flex: 1 1 0; min-width: 0; padding-inline: 8px; }
 main:has(+ #foot:not([hidden])) { padding-bottom: calc(168px + env(safe-area-inset-bottom)); }
+#jump { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 1; display: flex; flex-direction: column; gap: 8px; }
+#foot:not([hidden]) + #jump { bottom: calc(138px + env(safe-area-inset-bottom)); }
+#jump button { width: 44px; padding: 0; border-radius: 99px; font-size: 20px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
 dialog { width: min(560px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow-y: auto; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
 dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 dialog form { display: flex; flex-direction: column; gap: 20px; }
@@ -117,6 +128,9 @@ dialog form { display: flex; flex-direction: column; gap: 20px; }
   main, main:has(+ #foot:not([hidden])) { width: 100%; padding: 32px; }
   #foot { position: sticky; grid-column: 2; inset: auto 0 0; padding: 12px 32px; } #foot > * { flex: 0 1 auto; padding-inline: 16px; }
   .sides { grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); }
+  #jump { bottom: 24px; } #foot:not([hidden]) + #jump { bottom: 92px; }
+  .stay { position: sticky; top: 16px; max-height: calc(100vh - 100px); overflow-y: auto; }
+  .stay > * { flex: none; }
   #toast { inset: auto auto 72px 50%; }
 }
 @media (prefers-reduced-motion: no-preference) { .blank i { animation: wait 1.4s ease-in-out infinite alternate; } @keyframes wait { to { opacity: 0.5; } } }

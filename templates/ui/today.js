@@ -34,7 +34,7 @@ function need(ticket) {
   let body;
   if (kind === 'answer') {
     body = ticket.planText ? [text(needs.question, 'clamp'), bar(open('Read the plan', { className: 'button primary' }))] : [text(needs.question), ...answerBox(ticket)];
-  } else if (kind === 'approve') body = [track(4, 'warn', 'Built, and waits for your review'), bar(go('Review', 'files/' + id, { className: 'button primary' }), open('Open the ticket'))];
+  } else if (kind === 'approve') body = [track(4, 'warn', 'Built, and waits for your review'), needs.question !== 'Waits for your approval.' && text(needs.question, 'clamp'), bar(go('Review', 'files/' + id, { className: 'button primary' }), open('Open the ticket'))];
   else if (kind === 'merge') body = [track(4, 'good', 'Built, and the checks passed'), bar(go('Review and merge', 'ticket/' + id, { className: 'button primary' }), go('See the files', 'files/' + id))];
   else {
     body = [text(kind === 'limit' ? agentName(stopped.agent) + ' ran out of usage. ' + (stopped.resetsAt && stopped.resetsAt * 1000 > Date.now() ? until(stopped.resetsAt) : 'The limit has reset.')

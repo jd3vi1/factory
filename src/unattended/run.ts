@@ -14,7 +14,7 @@ import { leftOut, outOfUsage, type Limited } from '../runner/limited.ts';
 import { pendingReleases } from '../runner/select.ts';
 import type { AgentChoice } from '../runner/types.ts';
 import { matchesEpic, isClosed, stuckReason } from '../tickets/queue.ts';
-import { approvalCriteria, waitingOnOwner } from '../tickets/review.ts';
+import { approvalCriteria, asksApproval, waitingOnOwner } from '../tickets/review.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { builderRuns } from '../usage/usage.ts';
 import { verifyMain } from '../verify-main/verify.ts';
@@ -52,9 +52,9 @@ function takeLock(ctx: Context): () => void {
 function question(ctx: Context, ticket: Ticket): string {
   const t = ctx.commands.tickets;
   if (ticket.status === vocabulary(ctx.config).status.needsHuman) {
-    return `${ticket.question ?? 'A decision is needed.'} ${t} answer ${ticket.id} "<text>"${ticket.plan && !ticket.plan.approved ? ` or ${t} accept ${ticket.id}` : ''}`;
+    return `${ticket.question ?? 'A decision is needed.'} ${t} answer ${ticket.id} "<text>"${ticket.plan && !ticket.plan.approved ? ` or ${t} accept ${ticket.id}` : ''}${asksApproval(ctx, ticket) ? ` or ${t} approve ${ticket.id}` : ''}`;
   }
-  if (waitingOnOwner(ticket)) {
+  if (waitingOnOwner(ctx, ticket)) {
     const files = ticket.review?.map(({ path, what }) => `${path} (${what})`).join(', ');
     return `Waiting for your approval: ${approvalCriteria(ticket).map(({ text }) => text).join('; ')}.${files ? ` Look at ${files}.` : ''} ${t} approve ${ticket.id}`;
   }
@@ -69,7 +69,7 @@ function leftAlone(ctx: Context, ticket: Ticket, tickets: Ticket[], held: Map<st
   if (branch) return { outcome: 'waiting-merge', question: `Finished on ${branch}; merge it.` };
   if (ticket.status === vocabulary(ctx.config).status.needsHuman) return { outcome: 'needs-person', question: question(ctx, ticket) };
   const last = ticket.agentUsage?.at(-1)?.outcome;
-  if (!ticket.changes && !ticket.answer && (waitingOnOwner(ticket) || (last && NEEDS_PERSON.has(last)))) return { outcome: 'needs-person', question: question(ctx, ticket) };
+  if (!ticket.changes && !ticket.answer && (waitingOnOwner(ctx, ticket) || (last && NEEDS_PERSON.has(last)))) return { outcome: 'needs-person', question: question(ctx, ticket) };
   return stuckReason(ctx, ticket, tickets) ? { outcome: 'skipped' } : undefined;
 }
 
@@ -161,7 +161,7 @@ export async function runUnattended(ctx: Context, session: Session, options: Una
       const place = ticketWorktrees(ctx).get(ticket.id);
       // A question or a rejected review ends the child cleanly, with the ticket parked for a person.
       const parked = after.status === vocabulary(ctx.config).status.needsHuman;
-      const needs = parked || (problem && ((last && NEEDS_PERSON.has(last.outcome)) || waitingOnOwner(after)));
+      const needs = parked || (problem && ((last && NEEDS_PERSON.has(last.outcome)) || waitingOnOwner(ctx, after)));
       const first = builderRuns(after.agentUsage)[0];
       results.push({
         id: ticket.id,

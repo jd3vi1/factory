@@ -51,7 +51,7 @@ export function stuckReason(ctx: Context, ticket: Ticket, tickets: Ticket[]): st
   if (waiting.length) return `waits on ${waiting.join(', ')}`;
   const designs = missingDesigns(ctx, ticket);
   if (designs.length) return `needs its design first (${designs.join(', ')} missing); have it drawn with ${ctx.commands.tickets} design ${ticket.id}`;
-  if (builderRuns(ticket.agentUsage).at(-1)?.outcome === 'Blocked' && !ticket.changes && !ticket.answer && !waitingOnOwner(ticket)) {
+  if (builderRuns(ticket.agentUsage).at(-1)?.outcome === 'Blocked' && !ticket.changes && !ticket.answer && !waitingOnOwner(ctx, ticket)) {
     return 'its last run stopped blocked; name it to run it again';
   }
   return undefined;

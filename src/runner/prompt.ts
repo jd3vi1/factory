@@ -25,7 +25,7 @@ function runFacts(ctx: Context, ticket: Ticket, version: string): string {
     perRun && env.FACTORY_PORT_BASE !== undefined && `This checkout has its own ports, ${env.FACTORY_PORT_BASE} to ${Number(env.FACTORY_PORT_BASE) + perRun.size - 1}${Object.keys(ports?.probe ?? {}).map((name) => `, ${name} ${env[portVariable(name)]}`).join('')}. Start servers and tests on these only (FACTORY_PORT_* holds them); others may be in use.`,
     !ticket.design && quickCheck.length && `Before returning ready, run these once: ${quickCheck.map(({ run }) => `\`${run.join(' ')}\``).join(', ')}.`,
     ports?.reserved.length && `Never use these ports: ${ports.reserved.join(', ')}.`,
-    !ticket.design && approvalCriteria(ticket).length && `If the only open criterion needs the owner's approval, record each file they must look at with ${commands.tickets} review ${ticket.id} add <path> <what to check>, and return blocked.`,
+    !ticket.design && approvalCriteria(ticket).length && `If the only open criterion needs the owner's approval, record each file they must look at with ${commands.tickets} review ${ticket.id} add <path> <what to check>, and return blocked without a question: the runner asks for the approval.`,
   ].filter(Boolean).join('\n');
 }
 

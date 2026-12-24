@@ -9,7 +9,7 @@ import { estimateCost, type LiveRequest, type RunOutput } from '../providers/typ
 import { TIMES_ENV } from '../times.ts';
 import { painter, useColor } from '../style.ts';
 import type { Ticket } from '../tickets/schema.ts';
-import { waitingOnOwner } from '../tickets/review.ts';
+import { onlyApprovalLeft } from '../tickets/review.ts';
 import type { AgentAttempt } from '../usage/usage.ts';
 import { LIMIT_REPORT_ENV } from './limited.ts';
 import { endedOnLimit, rememberLimits } from './limits.ts';
@@ -145,7 +145,7 @@ export function recordUsage(
   { agent = run.agent, role, reviewNotes, diff }: { agent?: TicketRun['agent']; role?: 'review' | 'plan'; reviewNotes?: string[]; diff?: string } = {},
 ): void {
   const stopReason = stopReasonFor(outcome, {
-    limit: Boolean(attempt.limit), needsHuman: outcome === 'Blocked' && (Boolean(attempt.result?.question) || waitingOnOwner(ticket) || Boolean(ticket.review?.length)),
+    limit: Boolean(attempt.limit), needsHuman: outcome === 'Blocked' && (Boolean(attempt.result?.question) || onlyApprovalLeft(ticket) || Boolean(ticket.review?.length)),
   });
   writeRecord(ctx, ticket.file, {
     ...toRecord({ agent }, attempt, outcome, gate), stopReason,

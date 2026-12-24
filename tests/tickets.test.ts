@@ -5,7 +5,7 @@ import { decorate, painter, useColor } from '../src/style.ts';
 import { renderBoard } from '../src/tickets/board.ts';
 import { renderTicketList } from '../src/tickets/list.ts';
 import { matchesEpic, missingDesigns, nextTicket, stuckReason } from '../src/tickets/queue.ts';
-import { approvalCriteria, renderReview, reviewItems, waitingOnOwner } from '../src/tickets/review.ts';
+import { approvalCriteria, approvesWith, asksApproval, renderReview, reviewItems, waitingOnOwner } from '../src/tickets/review.ts';
 import { parseTicket, readTicket } from '../src/tickets/store.ts';
 import { brief, renderTicket, ticketDetails } from '../src/tickets/views.ts';
 import { renderUsageReport } from '../src/usage/report.ts';
@@ -157,9 +157,23 @@ describe('owner review', () => {
 
   it('knows when only the owner is left', () => {
     expect(approvalCriteria(waiting)).toHaveLength(1);
-    expect(waitingOnOwner(waiting)).toBe(true);
-    expect(waitingOnOwner({ ...waiting, changes: 'Bigger.' })).toBe(false);
-    expect(waitingOnOwner(ticket)).toBe(false);
+    expect(waitingOnOwner(ctx, waiting)).toBe(true);
+    expect(waitingOnOwner(ctx, { ...waiting, changes: 'Bigger.' })).toBe(false);
+    expect(waitingOnOwner(ctx, { ...waiting, answer: 'Bigger.' })).toBe(false);
+    expect(waitingOnOwner(ctx, ticket)).toBe(false);
+    // Nothing was built that could be approved.
+    expect(waitingOnOwner(ctx, { ...waiting, status: 'ready', agentUsage: [] })).toBe(false);
+  });
+
+  it('takes only a plain yes to an approval question as the approval', () => {
+    const asked = { ...waiting, status: 'needs-human', question: 'Do you approve the sample as drawn?' };
+    expect(asksApproval(ctx, asked)).toBe(true);
+    for (const yes of ['Looks good', 'looks good!', 'Yes, approved.', 'LGTM', 'ok, go ahead', 'Approve it, thanks']) expect(approvesWith(asked, yes), yes).toBe(true);
+    for (const no of ['', 'no', 'Looks good, but make it bigger', 'not approved', 'Yes to the first, no to the second', 'good?', 'What is the 24 px turn?']) expect(approvesWith(asked, no), no).toBe(false);
+    for (const other of [{ question: 'Which colour?' }, { criteria: ticket.criteria }, { plan: { text: 'x', approved: false } }]) {
+      expect(asksApproval(ctx, { ...asked, ...other })).toBe(false);
+      expect(approvesWith({ ...asked, ...other }, 'yes')).toBe(false);
+    }
   });
 });
 

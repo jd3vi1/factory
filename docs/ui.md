@@ -16,14 +16,16 @@ The project's name (`project.name` in `factory.config.json`, or else its folder'
 
 - **Today:** what needs you comes first, each with its first step: a question a run is waiting on (see [live view](#live-view-and-questions)), a question with a box to answer in, a plan or draft to read, work to review, a finished ticket to merge, or a run that stopped, with the reason. Then what is up next, what is being built now, what waits for a release and what was finished since yesterday.
 - **Tickets:** all of them, grouped by what happens next, with a search and filters. Finished ones open on request. Select several to build or move them together.
-- **A ticket:** how far it is (written, building, checks, your review, released) and what is asked of you, then what, criteria, dependencies, designs, attempts and cost, and notes. **More** holds the rest: edit it, have an agent revise a draft, choose the agent, add a note or a file to review, move it.
-- **Its files:** everything to look at in one place, a file at a time: the files recorded for review (`factory review <id> add`), its designs, then each file the branch changes, with its diff against main. Only committed changes are listed. Approving or asking for changes is at the bottom.
+- **A ticket:** how far it is (written, building, checks, your review, released) and what is asked of you, then what, criteria, dependencies, designs, attempts and cost, and notes. Long sections are folded behind their headings, with their first lines, and work to review comes before them. **More** holds the rest: edit it, have an agent revise a draft, choose the agent, add a note or a file to review, move it.
+- **Its files:** everything to look at in one place, a file at a time: the files recorded for review (`factory review <id> add`), its designs, then each file the branch changes, with its diff against main. Only committed changes are listed. Each group of files folds, as do the ticket's text and criteria beside them, and a Markdown file is laid out for reading. Approving or asking for changes is at the bottom.
 - **New:** describe it in a line or two and have an agent write it up, write it yourself, or import GitHub issues (with `gh`).
 - **Runs:** what is running in this checkout and its worktrees, what died, and everything started from the board. A run opens **At a glance**: what the agent said and changed, how commands and checks ended, and what needs you. **Full output** has every line: see [what a run prints](architecture.md#what-a-run-prints). Times are in your own time zone.
 - **Project:** merge and release, run the checks here or on main, what the doctor says with a repair button, and for each installed agent how full its usage windows are and when they reset. That is asked of the agents' own CLIs, without a model request, at most every five minutes. When a CLI does not answer, its last run's reading is shown and dated.
 - **Cost:** what runs took, by agent and by week, the dearest tickets, and what the numbers suggest changing. Costs in different units are listed apart.
 - **Settings:** see [below](#settings-from-the-board).
 - **All actions:** everything the board can do, with a search. `/` opens it from any screen.
+
+On a phone, what you can do with a ticket or its files stays in a bar at the bottom. A page longer than two screens has buttons to its top and bottom.
 
 The page refreshes every few seconds while its tab is visible. A ticket file that does not parse is named at the top until it is fixed.
 
@@ -47,7 +49,7 @@ Files are read from the ticket's worktree or branch when it has one, else from t
 
 | Action | Same as |
 |---|---|
-| Answer, approve a plan, accept a draft | `factory answer`, `accept` |
+| Answer, approve a plan, accept a draft | `factory answer`, `accept`. A plain yes to a question that asks for your approval approves the work |
 | Approve, ask for changes | `factory approve`, `changes` |
 | New ticket, edit | `factory new`, and editing the ticket's file |
 | Have an agent write or revise a ticket | `factory draft`, with `--edit <id>` to revise |

@@ -1,7 +1,10 @@
 /** A run that asks a person a question, and what happens until they answer. */
 import { afterAll, describe, expect, it } from 'vitest';
 import { parseConfig } from '../src/config/load.ts';
-import { tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
+import { writeRecord } from '../src/tickets/records.ts';
+import { readTicket } from '../src/tickets/store.ts';
+import { uiState } from '../src/ui/state.ts';
+import { tempRepo, type Repo, type RepoOptions, type Step } from './helpers/repo.ts';
 
 const repos: Repo[] = [];
 const make = (options?: RepoOptions) => {
@@ -135,5 +138,76 @@ describe.concurrent('owner approval', () => {
     const done = await r.cli(['run', '--once']);
     expect(done.status, done.out).toBe(0);
     expect(r.git('show', 'main:ok.txt')).toBe('ok');
+  });
+});
+
+describe.concurrent('an approval asked for as a question', () => {
+  const criteria = [{ checked: false, text: 'The owner approved the sample.' }];
+  const asks = { status: 'blocked' as const, question: 'Do you approve the sample?', write: { 'drawn.txt': 'drawn' } };
+  /** A ticket whose run has just asked for the approval. */
+  const asked = async (options: RepoOptions, ...more: Step[]) => {
+    const r = make(options);
+    const id = r.ticket(1, { criteria });
+    r.plan({ [id]: [asks, ...more] });
+    const run = await r.cli(['run', '--once']);
+    expect(run.status, run.out).toBe(0);
+    expect(run.out).toContain('factory approve T-001');
+    return { r, id, card: () => uiState(r.context()).tickets[0]! };
+  };
+  /** Without a log there is nothing left to write once the work is approved. */
+  const plain = { config: { paths: { log: undefined, logArchive: undefined } } };
+  const released = async (r: Repo, id: string) => {
+    const run = await r.cli(['run', id]);
+    expect(run.status, run.out).toBe(0);
+    expect(r.git('show', 'main:drawn.txt')).toBe('drawn');
+    expect(r.readTicket(id).status).toBe('done');
+    // Nothing was left for an agent to do.
+    expect(r.exists('.cache/ticket-runs/T-001/attempt-2.prompt.txt')).toBe(false);
+  };
+
+  it('is given by a plain yes, and the next run releases the work', async () => {
+    const { r, id, card } = await asked(plain);
+    expect(card()).toMatchObject({ needs: { kind: 'approve', question: 'Do you approve the sample?' } });
+    expect(card().can).toEqual(expect.arrayContaining(['answer', 'approve', 'changes']));
+    expect(r.tickets('answer', id, 'Looks good')).toContain('Approved T-001');
+    expect(card()).toMatchObject({ needs: null, criteria: [{ checked: true }] });
+    expect(card().can).toContain('run');
+    await released(r, id);
+  });
+
+  it('is given by approving, which answers the question too', async () => {
+    const { r, id, card } = await asked(plain);
+    r.tickets('approve', id);
+    expect(card()).toMatchObject({ needs: null, status: 'ready' });
+    expect(card().can).toContain('run');
+    await released(r, id);
+  });
+
+  it('is found in an answer that an older version only recorded', async () => {
+    const { r, id, card } = await asked(plain);
+    writeRecord(r.context(), readTicket(r.context(), id), () => ({ status: 'ready', answer: 'Looks good' }));
+    expect(card()).toMatchObject({ needs: null, criteria: [{ checked: false }] });
+    expect(card().can).toContain('run');
+    await released(r, id);
+  });
+
+  it('goes back to the agent for its unfinished log entry only, and says so', async () => {
+    const { r, id } = await asked({}, {});
+    r.tickets('approve', id);
+    const run = await r.cli(['run', id]);
+    expect(run.status, run.out).toBe(0);
+    expect(r.read('.cache/ticket-runs/T-001/attempt-2.prompt.txt')).toContain('only finish this and return ready');
+    expect(r.readTicket(id).status).toBe('done');
+  });
+
+  it.each(['answer', 'changes'])('is not given by other words (%s): the agent gets them, and then it is asked for again', async (command) => {
+    const { r, id, card } = await asked({}, { status: 'blocked', write: { 'drawn.txt': 'bigger' } });
+    r.tickets(command, id, 'Looks good, but make it bigger');
+    expect(card().can).toContain('run');
+    const run = await r.cli(['run', id]);
+    expect(run.out).toContain('needs your approval');
+    expect(r.read('.cache/ticket-runs/T-001/attempt-2.prompt.txt')).toContain('Looks good, but make it bigger');
+    expect(card()).toMatchObject({ needs: { kind: 'approve' }, criteria: [{ checked: false }] });
+    expect(card().can).not.toContain('run');
   });
 });
