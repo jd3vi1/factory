@@ -1,6 +1,6 @@
 {
   "name": "@jd3vi1/factory",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "description": "A ticket board and queue runner for coding agents",
   "license": "MIT",
   "keywords": [
