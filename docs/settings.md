@@ -103,6 +103,8 @@ An agent that returns blocked with a `question` moves its ticket to `needs-human
 
 When only the owner's approval is open and the question asks for it, `factory approve <id>` answers it too, and `factory changes <id> "<text>"` sends the ticket back. A plain yes as the answer ("Looks good", "Approved") is that approval; any other words go to the agent, which asks again.
 
+A question that offers a choice ("Which design do you approve: A, B or C?") needs its name, so it is answered, never approved: `factory answer <id> "B, with a smaller sun"`. `factory approve` and a plain yes are refused there and say so. The same holds for a criterion such as "The owner approves one of the options": when the agent leaves the question out, the runner asks which one.
+
 ## Retries
 
 After a failed quick check, gate or incomplete release, the runner continues the same agent session (`claude --resume`, `codex exec resume`) with only the failure, and starts a fresh one if that cannot start. Antigravity by its own CLI, and a run that hit its time cap or stalled, start fresh with the whole prompt. Sessions are kept on disk only when a retry is possible.

@@ -91,12 +91,12 @@ export function factoryCli(ctx: Context): Cli {
       examples: [`${t} review ${prefix}141 --open`, `${t} review ${prefix}141 add docs/x.md "Check the tone"`],
     },
     {
-      name: 'answer', summary: 'Answer the question a ticket waits on; the next run reads it. A plain yes to a question that asks for your approval approves the work.',
+      name: 'answer', summary: 'Answer the question a ticket waits on; the next run reads it. A plain yes to a question that asks for your approval approves the work; one that asks which option needs its name.',
       positionals: [id, { name: 'text', desc: 'Your answer.', rest: true }],
       examples: [`${t} answer ${prefix}141 "Use the first option"`],
     },
     {
-      name: 'approve', summary: 'Owner approves: ticks the ticket’s owner-approval criteria, and creates the tickets a plan proposes.', positionals: [id],
+      name: 'approve', summary: 'Owner approves: ticks the ticket’s owner-approval criteria, and creates the tickets a plan proposes. To choose between options, use answer.', positionals: [id],
       options: [{ name: 'only', arg: 'keys', desc: 'Create only these of the proposed tickets, e.g. A,B.' }],
       examples: [`${t} approve ${prefix}141`, `${t} approve ${prefix}141 --only A,B`],
     },

@@ -88,7 +88,9 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
     addNote(ctx, t, args.slice(1).join(' '));
     console.log(p.ok(`Noted on ${p.bold(t.id)}.`));
   } else if (command === 'review' && args.length >= 1) {
-    const t = readTicket(ctx, args[0]);
+    const own = readTicket(ctx, args[0]);
+    // What a run left to look at, and its question, are on its branch. A file is added where the command is run.
+    const t = args[1] === 'add' ? own : withBranchRecords(ctx, [own])[0]!;
     if (args[1] === 'add') {
       if (args.length < 4) throw new Error(`Usage: ${ctx.commands.tickets} review <id> add <path> <what to check>`);
       addReview(ctx, t, args[2]!, args.slice(3).join(' '));

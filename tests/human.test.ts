@@ -2,6 +2,8 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { parseConfig } from '../src/config/load.ts';
 import { writeRecord } from '../src/tickets/records.ts';
+import { asksChoice } from '../src/tickets/review.ts';
+import type { TicketData } from '../src/tickets/schema.ts';
 import { readTicket } from '../src/tickets/store.ts';
 import { uiState } from '../src/ui/state.ts';
 import { tempRepo, type Repo, type RepoOptions, type Step } from './helpers/repo.ts';
@@ -209,5 +211,54 @@ describe.concurrent('an approval asked for as a question', () => {
     expect(r.read('.cache/ticket-runs/T-001/attempt-2.prompt.txt')).toContain('Looks good, but make it bigger');
     expect(card()).toMatchObject({ needs: { kind: 'approve' }, criteria: [{ checked: false }] });
     expect(card().can).not.toContain('run');
+  });
+});
+
+describe.concurrent('an approval of one of several', () => {
+  const open = 'The owner approves one of the options.', file = 'docs/tickets/T-001-sample.json';
+  const which = 'Which design do you approve: A (fireworks), B (sunrise, our recommendation) or C (party)?';
+  const noLog = { config: { paths: { log: undefined, logArchive: undefined } } };
+  const asked = async (question: string | undefined, text = open) => {
+    const r = make(noLog);
+    const id = r.ticket(1, { criteria: [{ checked: false, text }] });
+    const chosen = JSON.stringify({ ...r.readTicket(id), status: 'in-progress', criteria: [{ checked: true, text }] });
+    r.plan({ [id]: [{ status: 'blocked', ...question && { question }, write: { 'drawn.txt': 'A, B and C' } }, { write: { [file]: chosen, 'drawn.txt': 'B' } }] });
+    const run = await r.cli(['run', '--once']);
+    return { r, id, run, card: () => uiState(r.context()).tickets[0]! };
+  };
+
+  it.each([[which, open], [which, 'The owner approves the result.'], ['Do you approve the designs?', open]])('asks which one instead of offering a yes: %s %s', async (question, text) => {
+    const { r, id, run, card } = await asked(question, text);
+    expect(run.out).toContain('factory answer T-001');
+    expect(run.out).not.toContain('factory approve T-001');
+    expect(card()).toMatchObject({ needs: { kind: 'answer', question } });
+    expect(card().can).toContain('answer');
+    expect(card().can).not.toContain('approve');
+    expect(r.tickets('review', id)).toContain('needs your choice');
+  });
+
+  it('refuses a yes that names none, and hands the choice to the agent', async () => {
+    const { r, id, card } = await asked(which);
+    const waits = card();
+    expect(() => r.tickets('approve', id)).toThrow('say which one');
+    expect(() => r.tickets('answer', id, 'Approved.')).toThrow('say which one');
+    expect(card()).toEqual(waits);
+    r.tickets('answer', id, 'B, with a smaller sun');
+    const run = await r.cli(['run', id]);
+    expect(run.status, run.out).toBe(0);
+    expect(r.read('.cache/ticket-runs/T-001/attempt-2.prompt.txt')).toContain('B, with a smaller sun');
+    expect(r.readTicket(id).status).toBe('done');
+    expect(r.git('show', 'main:drawn.txt')).toBe('B');
+  });
+
+  it('is asked by the runner when the agent did not', async () => {
+    const { card } = await asked(undefined);
+    expect(card()).toMatchObject({ status: 'needs-human', needs: { kind: 'answer', question: 'Which of the options do you approve? Say if anything should change too.' } });
+  });
+
+  it('is told apart from a yes or no', () => {
+    const choice = (question: string) => asksChoice({ criteria: [], question } as unknown as TicketData);
+    for (const question of [which, 'Which is best?', 'Please choose a colour.', 'Do you want A or B?', 'All drawn. Which one do you approve?']) expect(choice(question), question).toBe(true);
+    for (const question of ['Do you approve the sample?', 'Do you approve the page, which is new?', 'Do you approve the form where people choose a size?', 'Is A right?']) expect(choice(question), question).toBe(false);
   });
 });

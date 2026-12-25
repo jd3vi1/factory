@@ -55,11 +55,20 @@ describe('demo/board', () => {
     expect(state().tickets.find(({ id }) => id === 'T-003')!.needs).toMatchObject({ kind: 'approve' });
   }, 60_000);
 
+  it('takes a choice between options by name, and finishes with it', () => {
+    const env = { ...process.env, CLAUDE_BIN: bin('claude') };
+    const factory = (...args: string[]) => spawnSync(process.execPath, [resolve(import.meta.dirname, '../src/cli.ts'), ...args], { cwd: dir, encoding: 'utf8', env });
+    expect(factory('approve', 'T-026').stderr).toContain('say which one');
+    expect(factory('answer', 'T-026', 'B: Quiet beach').status).toBe(0);
+    factory('run', 'T-026', '--parallel', '1');
+    expect(state().tickets.find(({ id }) => id === 'T-026')!.needs).toMatchObject({ kind: 'merge' });
+  }, 60_000);
+
   it('drafts a ticket through the real command', () => {
     const env = { ...process.env, CLAUDE_BIN: bin('claude') };
     const run = spawnSync(process.execPath, [resolve(import.meta.dirname, '../src/cli.ts'), 'draft', 'Add a search box'], { cwd: dir, encoding: 'utf8', env });
-    expect(run.stdout).toMatch(/Drafted \S+T-026-add-a-search-box\.json/);
-    expect(state().tickets.find(({ id }) => id === 'T-026')).toMatchObject({ draft: true, title: 'Add a search box' });
+    expect(run.stdout).toMatch(/Drafted \S+T-027-add-a-search-box\.json/);
+    expect(state().tickets.find(({ id }) => id === 'T-027')).toMatchObject({ draft: true, title: 'Add a search box' });
   }, 60_000);
 
   it('leaves a folder it did not make alone', () => {

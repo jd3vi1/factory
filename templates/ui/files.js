@@ -133,7 +133,7 @@ function menu(id, items, at) {
 export function render({ data }) {
   const { ticket, items, problem, at, shown } = data;
   const { id, needs } = ticket, file = items[at];
-  const steps = ticket.group !== 'against' && track(ticket.step, needs?.kind === 'merge' || ticket.group === 'finished' ? 'good' : needs ? 'warn' : 'info', needs?.kind === 'merge' ? 'Built, and the checks passed' : needs?.kind === 'approve' ? 'Waits for your ' + (ticket.mode === 'build' ? 'review' : 'approval') : undefined, ticket.mode);
+  const steps = ticket.group !== 'against' && track(ticket.step, needs?.kind === 'merge' || ticket.group === 'finished' ? 'good' : needs ? 'warn' : 'info', needs?.kind === 'merge' ? 'Built, and the checks passed' : needs?.kind === 'approve' ? 'Waits for your ' + (ticket.mode === 'build' ? 'review' : 'approval') : needs?.kind === 'answer' ? 'Waits for your answer' : undefined, ticket.mode);
   if (steps) steps.classList.add('full');
   const turn = (by, label, key) => button(label, () => open(id, items[at + by]), { disabled: !items[at + by], key });
   const viewer = file ? [
@@ -152,10 +152,11 @@ export function render({ data }) {
   const body = [
     back(id, 'ticket/' + enc(id)),
     el('div', { className: 'stack' }, dim(id + ', ' + ticket.epic), el('h1', null, ticket.title), steps),
-    needs?.kind === 'approve' && needs.question !== 'Waits for your approval.' && el('div', { className: 'card' }, prose(needs.question)),
+    (needs?.kind === 'approve' || needs?.kind === 'answer') && needs.question !== 'Waits for your approval.' && el('div', { className: 'card' }, prose(needs.question)),
     wide() ? el('div', { className: 'sides' }, el('div', null, viewer), el('div', { className: 'stay', data: { scroll: 'side:' + id } }, side)) : el('div', { className: 'stack' }, side[0], viewer, side.slice(1)),
   ];
   const foot = needs?.kind === 'merge' ? [!app.today.readOnly && go('Merge on the ticket', 'ticket/' + enc(id), { className: 'button primary' })]
+    : needs?.kind === 'answer' && can(ticket, 'answer') ? [go('Answer on the ticket', 'ticket/' + enc(id), { className: 'button primary' })]
     // What a plan creates is chosen on the ticket.
     : ticket.mode === 'plan' && needs?.kind === 'approve' ? [go('Decide on the ticket', 'ticket/' + enc(id), { className: 'button primary' })]
     : [mayChange(ticket) && button('Ask for changes', () => askChanges(ticket), { key: 'changes' }),

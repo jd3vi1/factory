@@ -89,6 +89,7 @@ img, video { max-width: 100%; } iframe { border: 0; height: min(75vh, 900px); }
 .answers { display: flex; flex-direction: column; gap: 8px; }
 .answers button { flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
 .answers .small { font-weight: 400; }
+.answers button[aria-pressed=true] { border-color: var(--accent); background: var(--info-bg); }
 .blank i { height: 16px; border-radius: 4px; background: var(--sunk); } .blank i:last-child { width: 60%; }
 .choice { display: flex; gap: 4px; background: var(--sunk); padding: 4px; border-radius: 10px; }
 .choice button { flex: 1; border-color: transparent; background: none; padding: 9px 8px; } .choice button[aria-pressed=true] { background: var(--panel); border-color: var(--line); }
@@ -157,7 +158,7 @@ dialog form { display: flex; flex-direction: column; gap: 20px; }
 .simple #nav a { min-height: 64px; font-size: 15px; }
 .simple ul:not(.list), .simple ol { padding-left: 26px; margin: 0; } .simple li + li { margin-top: 8px; } .simple .list li + li { margin: 0; }
 .simple .box { gap: 20px; } .simple .box h2 { font-size: 24px; } .simple .line { display: block; }
-.simple .answers .dim { font-weight: 400; } .simple .answers button { padding: 14px 18px; border-width: 2px; } .simple .answers button[aria-pressed=true] { border-color: var(--accent); background: var(--info-bg); }
+.simple .answers .dim { font-weight: 400; } .simple .answers button { padding: 14px 18px; border-width: 2px; }
 .pick { background: var(--panel); border: 2px solid var(--line); border-radius: 14px; padding: 14px 16px; } .pick[aria-current] { border-color: var(--accent); } .pick .line { font-size: 16px; font-weight: 600; } .pick.done { background: none; }
 .dot { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--warn-bg); color: var(--warn); font-weight: 700; } .dot.good { background: var(--good-bg); color: var(--good); }
 .icon.done { width: 56px; height: 56px; padding: 12px; border-radius: 50%; background: var(--good-bg); color: var(--good); }

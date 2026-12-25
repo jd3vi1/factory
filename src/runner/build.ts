@@ -4,7 +4,7 @@ import { movedByRunner } from '../release/moves.ts';
 import { painter, useColor } from '../style.ts';
 import { builderRuns } from '../usage/usage.ts';
 import { writeBoard } from '../tickets/board.ts';
-import { approvesWith, approveTicket, clearChanges, onlyApprovalLeft, renderReview } from '../tickets/review.ts';
+import { approvesOneOf, approvesWith, approveTicket, clearChanges, onlyApprovalLeft, renderReview } from '../tickets/review.ts';
 import { createdWords } from '../tickets/proposals.ts';
 import { vocabulary } from '../tickets/schema.ts';
 import { addNote, moveTicket } from '../tickets/store.ts';
@@ -225,7 +225,11 @@ async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, re
       reopen(ctx, run);
       recordUsage(ctx, run, run.ticket, !attempt.launched ? 'Did not start' : failure ? 'CLI failed' : result ? 'Blocked' : 'Missing result', attempt);
       // A question goes to a person, and the queue goes on. Without one the run stops, as before.
-      if (!failure && (approval || result?.status === 'blocked')) askHuman(ctx, run, result?.question);
+      if (!failure && (approval || result?.status === 'blocked')) {
+        const left = reload(ctx, run.ticket)!;
+        // Approving one of several needs its name, which only an answer can give.
+        askHuman(ctx, run, result?.question || (approval && approvesOneOf(left) ? 'Which of the options do you approve? Say if anything should change too.' : undefined));
+      }
       const blocked = reload(ctx, run.ticket);
       if (blocked && !failure && (onlyApprovalLeft(blocked) || blocked.review?.length)) ctx.log(`\n${renderReview(ctx, blocked, { styled: useColor() })}\n`);
       throw new (attempt.launched ? Error : LaunchError)(`Stopped at ${id} (${failure ?? result?.handoff ?? 'missing agent result'}). Rerun from ${run.branch} with ${ctx.commands.run} after resolving the blocker.${limitHint(ctx, failure, run.agent.provider.id)}`);

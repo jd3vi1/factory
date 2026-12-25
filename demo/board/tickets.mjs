@@ -189,6 +189,12 @@ const TICKETS = [
       review: [{ path: 'designs/account/full.svg', what: 'With orders and four stamps' }, { path: 'designs/account/empty.svg', what: 'A new customer' }], agentUsage: [attempt(0.03, 'Blocked', 'needs-human', { seconds: 300 })] } } },
   { slug: 'account-page', title: 'One page for the account', epic: 'Loyalty', status: 'ready', priority: 'P1', type: 'feature', dependsOn: ['T-024'], startHere: ['designs/account/'],
     what: 'Build the page as drawn in designs/account/. It waits until the drawing is approved and released.', criteria: open('It matches designs/account/') },
+  { slug: 'sale-banner', title: 'Three banners for the summer sale', epic: 'Look and feel', status: 'ready', priority: 'P1', type: 'feature',
+    what: 'Draw three banners to choose from. Try it: press one, and add what should change. A yes alone is not taken here.', criteria: open('Three banners are drawn', 'The owner approves one of the options.'),
+    branch: { files: { 'review/banners/a.svg': phone('Summer sale', '#8a3b12', ['Sun and sea', 'Mugs 20% off']), 'review/banners/b.svg': phone('Summer sale', '#25506b', ['A quiet beach', 'Mugs 20% off']), 'review/banners/c.svg': phone('Summer sale', '#2f6b3a', ['A garden party', 'Mugs 20% off']) }, record: { status: 'needs-human',
+      criteria: [...ticked('Three banners are drawn'), ...open('The owner approves one of the options.')], question: 'Which banner do you approve: A (sun and sea), B (quiet beach, our recommendation) or C (garden party)?',
+      plain: { title: 'Three banners for the summer sale', choices: [{ label: 'A: Sun and sea', about: 'Bright and loud.' }, { label: 'B: Quiet beach', about: 'Calm. We recommend it.' }, { label: 'C: Garden party', about: 'Friendly, with many small things.' }] },
+      review: ['a', 'b', 'c'].map((name) => ({ path: `review/banners/${name}.svg`, what: `Banner ${name.toUpperCase()}` })), agentUsage: [attempt(0.02, 'Blocked', 'needs-human', { seconds: 420 })] } } },
 ];
 
 /** What the scripted agent does differently for a ticket. Any other, also one made on the board, is simply built. */

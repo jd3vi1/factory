@@ -106,7 +106,9 @@ function askMove(ticket) {
   });
 }
 
-/** Where an answer is written, or waits to be sent. */
+/** The choice pressed for each ticket, until it is sent. */
+const picks = () => remember('picks', {});
+/** Where an answer is chosen or written, or waits to be sent. */
 function answerBox(ticket) {
   const key = 'answer:' + ticket.id, waiting = outbox().find((one) => one.id === ticket.id);
   if (waiting) {
@@ -114,12 +116,15 @@ function answerBox(ticket) {
       bar(button('Change', () => { unsend(waiting.id); const box = [...document.querySelectorAll('textarea')].find((one) => one.dataset.key === key); if (box) { box.value = waiting.text; box.dispatchEvent(new Event('input', { bubbles: true })); box.focus(); } }), button('Do not send', () => unsend(waiting.id)))];
   }
   if (app.today.readOnly || !ticket.can.includes('answer')) return [];
+  // The choices of a question that is gone say nothing about this one.
+  const choices = ticket.plain?.choices || [], picked = choices.find(({ label }) => label === picks()[ticket.id])?.label;
   const sendIt = async (start) => {
-    const value = valueOf(key);
-    if (!value) return toast('Write an answer first.');
+    const value = [picked, valueOf(key)].filter(Boolean).join('. ');
+    if (!value) return toast(choices.length ? 'Choose one, or write an answer first.' : 'Write an answer first.');
     const deliver = async () => {
       const sent = await sendWords('answer', ticket.id, value, { start });
       clear(key);
+      delete picks()[ticket.id];
       if (!sent) return;
       const problem = start && await goOn(ticket.id);
       toast(problem ? 'Your answer is kept, but nothing was started: ' + problem : 'Answered ' + ticket.id + (start ? ', and building it. ' : '. '), !start && go('Build it', 'build?ids=' + ticket.id));
@@ -128,7 +133,9 @@ function answerBox(ticket) {
     if (start && app.today.git.mode === 'merge') return ask({ title: 'Answer and build ' + ticket.id + '?', label: 'Answer and build', note: 'When the checks pass, the work is merged into ' + app.today.git.main + ' with nobody asked first.', submit: deliver });
     try { await deliver(); } catch (error) { toast(error.message); }
   };
-  return [field({ key, label: 'Your answer', type: 'textarea', rows: 2 }), bar(button('Answer and build', () => sendIt(true), { className: 'primary', disabled: app.busy || Boolean(app.today.problem), key: 'send:' + ticket.id }), button('Only answer', () => sendIt(false), { disabled: app.busy, key: 'only:' + ticket.id }))];
+  return [choices.length > 0 && el('div', { className: 'answers', role: 'group', ariaLabel: 'Your choice' }, choices.map(({ label, about: hint }) => button([el('span', null, label), hint && el('span', { className: 'dim small' }, hint)],
+    () => { picks()[ticket.id] = picked === label ? undefined : label; redraw(); }, { key: 'pick:' + ticket.id + ':' + label, ariaPressed: String(picked === label) }))),
+  field({ key, label: choices.length ? 'Anything to add, or another answer' : 'Your answer', type: 'textarea', rows: 2 }), bar(button('Answer and build', () => sendIt(true), { className: 'primary', disabled: app.busy || Boolean(app.today.problem), key: 'send:' + ticket.id }), button('Only answer', () => sendIt(false), { disabled: app.busy, key: 'only:' + ticket.id }))];
 }
 
 const HALTS = { limit: 'Out of usage', answered: 'Ready to go on', stopped: 'Stopped' };
@@ -150,7 +157,7 @@ function asked(ticket) {
     };
   }
   if (needs?.kind === 'answer') {
-    if (!ticket.plan) return { head: 'Question', tone: 'warn', words: 'Waits for your answer', body: [text(needs.question), ...answerBox(ticket)], main: [] };
+    if (!ticket.plan) return { head: 'Question', tone: 'warn', words: 'Waits for your answer', body: [prose(needs.question), (ticket.review.length > 0 || ticket.designs) && bar(go('See the files', 'files/' + enc(id))), ...answerBox(ticket)], main: [] };
     return {
       head: 'Plan to approve', tone: 'warn', words: 'Waits for you to read the plan',
       body: [text(needs.question), text(ticket.plan), can(ticket, 'accept') && dim('To change it, answer with what to do instead.'), ...answerBox(ticket)],

@@ -30,14 +30,36 @@ const YES = /^(?:yes|yep|yeah|ok|okay|sure|lgtm|approve|approved|i approve|(?:it
 export const asksApproval = (ctx: Context, ticket: TicketData) =>
   ticket.status === vocabulary(ctx.config).status.needsHuman && approvalQuestion(ticket);
 const approvalQuestion = (ticket: TicketData) =>
-  !(ticket.plan && !ticket.plan.approved) && onlyApprovalLeft(ticket) && ASKS_APPROVAL.test(ticket.question ?? '');
+  !(ticket.plan && !ticket.plan.approved) && !asksChoice(ticket) && onlyApprovalLeft(ticket) && ASKS_APPROVAL.test(ticket.question ?? '');
+
+/** "Which design", "choose one", "A, B or C". Not "the page, which is new", or "where people choose a size". */
+const WHICH = /(?:^|[.!?:;]\s+|\band\s+)which\b|\bwhich\s+(?:one|of|option|design|version)\b|(?:^|[.!?:;]\s+|\byou\s+)(?:please\s+)?(?:choose|pick|prefer)\b|\bapprove\s+one of\b/i;
+const LETTERS = /\bA\b[^?]*\bor\s+(?:option\s+)?[B-H]\b/;
+const questionChooses = (question = '') => WHICH.test(question) || LETTERS.test(question);
+
+/** Whether an approval criterion is met by naming one of several. A design ticket's drawing is approved as a whole. */
+export const approvesOneOf = (ticket: TicketData) =>
+  !ticket.design && ticket.criteria.some(({ checked, text }) => !checked && APPROVAL.test(text) && /\bone of\b|\bwhich\b/i.test(text));
+
+/** Whether the owner has to say which one, so that a yes alone would lose the choice. */
+export const asksChoice = (ticket: TicketData) => questionChooses(ticket.question) || approvesOneOf(ticket);
 
 /** Whether these words, all of them, say yes to a question that asks for the approval. Anything more is for the agent to read. */
 export function approvesWith(ticket: TicketData, answer: string | undefined): boolean {
-  if (!answer || answer.includes('?') || !approvalQuestion(ticket)) return false;
+  return approvalQuestion(ticket) && saysYes(answer);
+}
+
+/** A yes that names nothing, to a question that asks which one. */
+export const missesChoice = (ticket: TicketData, answer: string) => questionChooses(ticket.question) && saysYes(answer);
+
+function saysYes(answer: string | undefined): boolean {
+  if (!answer || answer.includes('?')) return false;
   const parts = answer.toLowerCase().split(/[\n,.!;]+/).map((part) => part.replace(/\b(?:thanks|thank you|please)\b/g, '').replace(/[^a-z\s]+$/, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
   return parts.length > 0 && parts.every((part) => YES.test(part));
 }
+
+export const sayWhich = (ctx: Context, ticket: Ticket) =>
+  `${ticket.id} asks you to choose, so say which one: ${ticket.question ?? ''}\n  ${ctx.commands.tickets} answer ${ticket.id} "<which one, and anything to change>"`;
 
 /** What approving changes on a ticket. */
 export const approval = (data: TicketData) => ({
@@ -62,6 +84,7 @@ export function approveTicket(ctx: Context, ticket: Ticket, { only, board = ctx 
   const newest = withBranchRecords(ctx, [ticket])[0]!;
   const pending = approvalCriteria(newest);
   if (!pending.length) throw new Error(`${ticket.id} has no owner-approval criterion waiting. See it with ${ctx.commands.tickets} show ${ticket.id}.`);
+  if (newest.status === vocabulary(ctx.config).status.needsHuman && asksChoice(newest)) throw new Error(sayWhich(ctx, newest));
   const { made, proposes } = createProposed(board, newest, only);
   writeRecord(ctx, ticket, (current) => ({
     ...approval(current),
@@ -124,16 +147,23 @@ export function renderReview(ctx: Context, ticket: Ticket, { styled = false } = 
     return `  ${p.dim(`${index + 1}.`)} ${p.file(shown, abs)}\n     ${p.dim(what)}`;
   });
   const command = (text: string, note: string) => `  ${p.command(text)}${' '.repeat(Math.max(2, 38 - text.length))}${p.dim(note)}`;
+  const choose = ticket.status === vocabulary(ctx.config).status.needsHuman && asksChoice(ticket);
   return [
-    `${p.bold(`${ticket.id} needs your approval`)} ${p.dim('·')} ${ticket.title}`,
+    `${p.bold(`${ticket.id} needs your ${choose ? 'choice' : 'approval'}`)} ${p.dim('·')} ${ticket.title}`,
+    choose && ticket.question,
     pending.length && p.heading('Waiting on') + '\n' + pending.map((c) => `  ${p.paint('yellow', '○')} ${c.text}`).join('\n'),
     rows.length && p.heading('1. Check these files') + p.dim(styled ? '  (click a path, or run the first command below)' : '') + '\n' + rows.join('\n'),
     [
       p.heading('2. Then run'),
       command(`${tickets} review ${ticket.id} --open`, 'open every file above'),
-      command(`${tickets} approve ${ticket.id}`, 'approve: ticks the criterion'),
-      command(`${run} --once`, 'resume: full check, then release'),
-      command(`${tickets} changes ${ticket.id} "…"`, 'or ask for changes, then resume'),
+      ...choose ? [
+        command(`${tickets} answer ${ticket.id} "…"`, 'say which one, and anything to change'),
+        command(`${run} ${ticket.id}`, 'resume with your answer'),
+      ] : [
+        command(`${tickets} approve ${ticket.id}`, 'approve: ticks the criterion'),
+        command(`${run} --once`, 'resume: full check, then release'),
+        command(`${tickets} changes ${ticket.id} "…"`, 'or ask for changes, then resume'),
+      ],
     ].join('\n'),
   ].filter(Boolean).join('\n\n');
 }

@@ -103,7 +103,9 @@ async function work(prompt) {
 
   const now = read();
   const owner = (text) => /owner.*approv/i.test(text);
-  now.criteria = now.criteria.map((c) => (owner(c.text) ? c : { ...c, checked: true }));
+  // Naming one of the options was the approval, so it is recorded.
+  const chosen = (text) => ticket.answer && /one of/i.test(text);
+  now.criteria = now.criteria.map((c) => (owner(c.text) && !chosen(c.text) ? c : { ...c, checked: true }));
   if (prompt.includes('"logText"')) now.logText = { built: `${ticket.title}.`, checked: 'The example gate.' };
   writeFileSync(file, `${JSON.stringify(now, null, 2)}\n`);
   if (now.criteria.some((c) => !c.checked)) return finish({ status: 'blocked', handoff: 'The basket page is ready to look at.', question: '' });

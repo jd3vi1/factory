@@ -2,7 +2,7 @@
 import type { Context } from '../context.ts';
 import { createProposed } from './proposals.ts';
 import { withBranchRecords, writeRecord } from './records.ts';
-import { approval, approvesWith, asksApproval } from './review.ts';
+import { approval, approvesWith, asksApproval, missesChoice, sayWhich } from './review.ts';
 import { vocabulary, type Ticket, type TicketData } from './schema.ts';
 import { today } from './store.ts';
 
@@ -12,7 +12,7 @@ export const withoutChoices = ({ plain }: TicketData): Partial<TicketData> => (p
 /**
  * Record the answer and make the ticket ready. An answer to a plan approves it, with the answer as guidance. A plain yes
  * to a question that asks for the owner's approval is that approval, which makes the tickets a plan proposes. Returns those,
- * or undefined when it was no approval.
+ * or undefined when it was no approval. A plain yes to a question that asks which one is refused: it would lose the choice.
  */
 export function answerTicket(ctx: Context, ticket: Ticket, answer: string): Ticket[] | undefined {
   const { status } = vocabulary(ctx.config);
@@ -21,6 +21,7 @@ export function answerTicket(ctx: Context, ticket: Ticket, answer: string): Tick
     throw new Error(`${ticket.id} is not waiting for an answer. See it with ${ctx.commands.tickets} show ${ticket.id}.`);
   }
   if (!answer.trim()) throw new Error(`Say what to answer: ${ctx.commands.tickets} answer ${ticket.id} "<text>"`);
+  if (missesChoice(current!, answer)) throw new Error(sayWhich(ctx, current!));
   const approved = approvesWith(current!, answer);
   const { made, proposes } = approved ? createProposed(ctx, current!) : { made: undefined, proposes: undefined };
   writeRecord(ctx, ticket, (data) => {
