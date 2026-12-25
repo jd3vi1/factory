@@ -28,9 +28,9 @@ Agents write in everyday words with the setting [`plainWords`](settings.md#every
 
 The project's name (`project.name` in `factory.config.json`, or else its folder's) and the version of factory are at the top. On a phone the menu is at the bottom; on a wide screen it is at the side, with **Cost**, **Settings** and **All actions** as well, which a phone has under **Project**.
 
-- **Today:** what needs you comes first, each with its first step: a question a run is waiting on (see [live view](#live-view-and-questions)), a question with a box to answer in, a plan or draft to read, work to review, a finished ticket to merge, or a run that stopped, with the reason. What is being built comes above that list, and what is up next, waits for a release or was finished since yesterday below it. On a wide screen the one you choose opens beside the list, with its agent, attempts, cost and branch. **Answer and build** does both; **Only answer** leaves the build for later.
-- **Tickets:** all of them, grouped by what happens next, with a search and filters. Finished ones open on request. Select several to build or move them together.
-- **A ticket:** how far it is (written, building, checks, your review, released) and what is asked of you, then what, criteria, dependencies, designs, attempts and cost, and notes. Long sections are folded behind their headings, with their first lines, and work to review comes before them. **More** holds the rest: edit it, have an agent revise a draft, choose the agent, add a note or a file to review, move it.
+- **Today:** every decision that waits for you, in one list, whatever frees the most work first. Each line says what kind it is (approve a plan or a design, review a build, answer a question, merge, or a run that stopped) and what follows from it, such as the tickets it creates or lets start. A question a run is waiting on (see [live view](#live-view-and-questions)) stands above the list with its choices. An approved plan whose tickets were never made is named at the top until you create them or say that none are needed. Beside the list, or below it on a phone: what is being built, what is up next, what waits for a release and what was finished since yesterday.
+- **Tickets:** open work, what waits on you, what can start now, or what is finished, with a search and filters. Open tickets that belong together, because they came from one plan or build on each other, are listed as one piece of work, and a design stands on one line with what is built from it. **Select several** builds or moves them together.
+- **A ticket:** how far it is, and beside it what is asked of you. What comes first depends on the kind of ticket: a [plan](#plans-that-become-tickets) shows the tickets it creates, a design its pictures, and a build the files to review. Below are what was asked for and the criteria, with what shows that each holds when the agent recorded it. **Linked tickets** names the plan it came from, its design, what it waits for and what waits for it, with where each stands. **More** holds the rest: edit it, have an agent revise a draft, choose the agent, add a note or a file to review, move it.
 - **Its files:** everything to look at in one place, a file at a time: the files recorded for review (`factory review <id> add`), its designs, the pictures, videos and PDFs its branch adds or changes, then each file the branch changes, with its diff against main. Only committed changes are listed. Each group of files folds, as do the ticket's text and criteria beside them, and a Markdown file is laid out for reading. Approving or asking for changes is at the bottom.
 - **New:** describe it in a line or two and have an agent write it up, write it yourself, or import GitHub issues (with `gh`).
 - **Runs:** what is running in this checkout and its worktrees, what died, and everything started from the board. A run opens **At a glance**: what the agent said and changed, how commands and checks ended, and what needs you. **Full output** has every line: see [what a run prints](architecture.md#what-a-run-prints). Times are in your own time zone.
@@ -53,6 +53,14 @@ When such a run asks a question, **Today** shows it first under what needs you, 
 
 `factory live` says whether that server is up and where. A live run starts it, and it stays up when the board or a run ends; `factory live --stop` stops it. It listens on this computer only. To reach it from a phone, serve its port on your private network, never on the public internet: whoever is signed in there can run commands as you.
 
+## Plans that become tickets
+
+A ticket can plan work for other tickets. Give it a criterion that says so, such as "The build tickets are proposed", and a last one, "The owner approves the plan." Its agent lists each ticket under `proposes` in the ticket's file, with a title, criteria and what it waits for.
+
+Approving the plan creates those tickets first, linked to the plan and to each other, and then approves it, so a plan is never approved without them. On the board you can leave some out; one that another needs cannot be left out alone. They start once the plan is finished, because they are built from what it holds. `factory approve <id> --only A,B` does the same from a terminal.
+
+A plan that was finished without its tickets, by an older version or without an approval, stays on **Today**. Create them there or with `factory split <id>`. When the plan lists none in its file, that makes a ticket for an agent to read the plan and list them. `factory split <id> --none` says that none are needed.
+
 ## Designs
 
 Name a design by its path in a ticket's text or criteria, such as `designs/home.png` or a folder, `designs/checkout/` (with the slash). The agent reads the same path, and the ticket shows the pictures, pages, videos and PDFs found there. With `designs` configured, a ticket whose design is missing says so and cannot be run until it is there. **Make its design** creates the ticket that draws it, and **More** offers to redo a design or to design a ticket first: see [designs.md](designs.md).
@@ -66,7 +74,8 @@ Files are read from the ticket's worktree or branch when it has one, else from t
 | Action | Same as |
 |---|---|
 | Answer, approve a plan, accept a draft | `factory answer`, `accept`. A plain yes to a question that asks for your approval approves the work |
-| Approve, ask for changes | `factory approve`, `changes` |
+| Approve, ask for changes | `factory approve`, `changes`. Approving a plan also creates the tickets it proposes, or those you leave ticked (`--only`) |
+| Create the tickets of a finished plan | `factory split` |
 | New ticket, edit | `factory new`, and editing the ticket's file |
 | Have an agent write or revise a ticket | `factory draft`, with `--edit <id>` to revise |
 | Make a design ticket, or one for every missing design | `factory design <id>`, `factory design --missing` |

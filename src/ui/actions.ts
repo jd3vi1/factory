@@ -13,6 +13,7 @@ import { acceptTicket } from '../tickets/accept.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { canDesign, designMissing, designTicket, type Designed } from '../tickets/design.ts';
 import { answerTicket } from '../tickets/human.ts';
+import { createdWords, looseEnd, splitPlan } from '../tickets/proposals.ts';
 import { isClosed, missingDesigns, waitsOn } from '../tickets/queue.ts';
 import { writeRecord } from '../tickets/records.ts';
 import { approveTicket, asksApproval, requestChanges, waitingOnOwner } from '../tickets/review.ts';
@@ -22,7 +23,7 @@ import { ticketWorktrees } from '../unattended/records.ts';
 import type { Jobs, RunRequest } from './jobs.ts';
 import type { KeptRuns } from './kept.ts';
 
-export type Allowed = 'answer' | 'accept' | 'approve' | 'changes' | 'note' | 'move' | 'recommend' | 'edit' | 'run' | 'design';
+export type Allowed = 'answer' | 'accept' | 'approve' | 'changes' | 'note' | 'move' | 'recommend' | 'edit' | 'run' | 'design' | 'split';
 
 /** A refusal the page shows as it is. */
 export class Refused extends Error {
@@ -39,7 +40,7 @@ export type Standing = { live: boolean; pending: boolean };
 export function allowed(ctx: Context, ticket: Ticket, tickets: Ticket[], { live, pending }: Standing): Allowed[] {
   // A run is writing the ticket: a change now would be lost or conflict with it.
   if (live) return [];
-  if (isClosed(ctx, ticket)) return ['move'];
+  if (isClosed(ctx, ticket)) return looseEnd(ctx, ticket, tickets) ? ['move', 'split'] : ['move'];
   const { needsHuman } = vocabulary(ctx.config).status;
   if (pending) return ['move'];
   const can: Allowed[] = ['note', 'move'];
@@ -97,7 +98,10 @@ export const who = { agent: line.optional(), model: line.optional(), effort: lin
 const actionSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('answer'), id, text: prose }),
   z.strictObject({ action: z.literal('accept'), id }),
-  z.strictObject({ action: z.literal('approve'), id }),
+  /** `only`: which of the tickets it proposes to make. Without it, all of them. */
+  z.strictObject({ action: z.literal('approve'), id, only: z.array(line).max(100).optional() }),
+  /** Makes what an approved plan proposes, or with an empty `only` settles that none are wanted. */
+  z.strictObject({ action: z.literal('split'), id, only: z.array(line).max(100).optional() }),
   z.strictObject({ action: z.literal('changes'), id, text: prose }),
   z.strictObject({ action: z.literal('note'), id, text: prose }),
   z.strictObject({ action: z.literal('move'), id, status: line }),
@@ -172,6 +176,15 @@ function move(ctx: Context, ticket: Ticket, current: Ticket, status: string, pen
   // A stopped run's record hides main's while the ticket is open. A finished one keeps saying so on its branch.
   if (!pending && !isClosed(ctx, { ...ticket, status })) writeRecord(ctx, ticket, () => ({ status, ...settled }));
   return `${ticket.id} moved to ${statusNames[status]}.`;
+}
+
+/** What the ticket code says is wrong is for the person, not a fault of the board. */
+function refusing<T>(work: () => T): T {
+  try {
+    return work();
+  } catch (error) {
+    throw new Refused((error as Error).message);
+  }
 }
 
 export type Board = { tickets: Ticket[]; standing: (ticketId: string) => Standing };
@@ -268,11 +281,25 @@ export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown, k
   const current = check(act.id, act.action);
   const place = home(ctx, act.id);
   const own = readTicket(ctx, act.id);
-  let message: string;
+  let message: string, created: string | undefined;
   switch (act.action) {
-    case 'answer': message = answerTicket(ctx, own, act.text) ? `Approved ${act.id}. Run it to finish and release.` : `Answered ${act.id}. It is ready to run.`; break;
+    case 'answer': {
+      const made = answerTicket(ctx, own, act.text);
+      message = made ? `Approved ${act.id}.${createdWords(made)} Run it to finish and release.` : `Answered ${act.id}. It is ready to run.`;
+      break;
+    }
     case 'accept': acceptTicket(ctx, own); message = `Accepted ${act.id}. It is ready to run.`; break;
-    case 'approve': approveTicket(place, readTicket(place, act.id)); message = `Approved ${act.id}. Run it to finish and release.`; break;
+    case 'approve': {
+      const { made } = refusing(() => approveTicket(place, readTicket(place, act.id), { only: act.only, board: ctx }));
+      message = `Approved ${act.id}.${createdWords(made)} Run it to finish and release.`;
+      break;
+    }
+    case 'split': {
+      const made = refusing(() => splitPlan(ctx, own, act.only));
+      message = made.length ? createdWords(made).trim() : `No tickets follow from ${act.id}.`;
+      created = made.length === 1 ? made[0]!.id : undefined;
+      break;
+    }
     case 'changes': requestChanges(place, readTicket(place, act.id), act.text); message = `Recorded the changes for ${act.id}. The next run makes them.`; break;
     case 'note':
       writeRecord(place, readTicket(place, act.id), (data) => ({ notes: [...(data.notes ?? []), { date: today(), text: act.text.replace(/\s+/g, ' ') }] }));
@@ -291,11 +318,11 @@ export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown, k
       const { title, type, priority, epic, what, criteria } = act;
       const dependsOn = act.dependsOn && checkDependencies(board.tickets, act.dependsOn, act.id);
       // A criterion keeps its tick only while its words stay the same.
-      const ticked = new Set(own.criteria.filter(({ checked }) => checked).map(({ text }) => text));
-      updateTicket(ctx, own.file, () => ({ title, type, priority, epic, what, criteria: criteria.map((text) => ({ checked: ticked.has(text), text })), ...dependsOn && { dependsOn: dependsOn.length ? dependsOn : undefined } }));
+      const ticked = new Map(own.criteria.filter(({ checked }) => checked).map((one) => [one.text, one]));
+      updateTicket(ctx, own.file, () => ({ title, type, priority, epic, what, criteria: criteria.map((text) => ticked.get(text) ?? { checked: false, text }), ...dependsOn && { dependsOn: dependsOn.length ? dependsOn : undefined } }));
       message = `Saved ${act.id}.`;
     }
   }
   writeBoard(ctx);
-  return { message };
+  return { message, ...created && { id: created } };
 }

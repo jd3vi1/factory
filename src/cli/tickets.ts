@@ -10,6 +10,7 @@ import { renderTicketList } from '../tickets/list.ts';
 import { answerTicket, waitingMessage } from '../tickets/human.ts';
 import { withBranchRecords, writeRecord } from '../tickets/records.ts';
 import { isClosed, matchesEpic, nextTicket, waitsOn } from '../tickets/queue.ts';
+import { createdWords, splitPlan } from '../tickets/proposals.ts';
 import { acceptTicket } from '../tickets/accept.ts';
 import { ticketWarnings } from '../tickets/quality.ts';
 import { addReview, approveTicket, renderReview, requestChanges, reviewPaths } from '../tickets/review.ts';
@@ -24,7 +25,7 @@ import { show } from './output.ts';
 
 export type TicketValues = {
   suggest?: boolean;
-  missing?: boolean; folder?: string;
+  missing?: boolean; folder?: string; only?: string; none?: boolean;
   epic?: string; status?: string; field?: string; full?: boolean; brief?: boolean; json?: boolean; open?: boolean;
 };
 
@@ -47,6 +48,8 @@ function warnAbout(ctx: Context, ticket: Ticket): void {
   if (isClosed(ctx, ticket)) return;
   for (const warning of ticketWarnings(ticket)) ctx.log(painter(useColor()).warn(`Warning: ${ticket.id} has ${warning}.`));
 }
+
+const keysIn = (only: string | undefined) => only?.split(',').map((key) => key.trim()).filter(Boolean);
 
 /** `command` is undefined for a bare `factory`, which lists. The caller has checked the arguments it needs. */
 export function runTicketCommand(ctx: Context, command: string, args: string[], values: TicketValues): void {
@@ -101,7 +104,7 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
     const t = readTicket(ctx, args[0]);
     const approved = answerTicket(ctx, t, args.slice(1).join(' '));
     writeBoard(ctx);
-    console.log(p.ok(`${approved ? `Approved ${p.bold(t.id)}` : `Recorded the answer for ${p.bold(t.id)}`}; it is ready.`));
+    console.log(p.ok(`${approved ? `Approved ${p.bold(t.id)}` : `Recorded the answer for ${p.bold(t.id)}`}; it is ready.${createdWords(approved ?? [])}`));
     console.log(p.dim(`Resume with ${p.command(`${ctx.commands.run} --once`)}.`));
   } else if (command === 'changes' && args.length >= 1) {
     const t = readTicket(ctx, args[0]);
@@ -111,9 +114,16 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
     console.log(p.dim(`Resume with ${p.command(`${ctx.commands.run} --once`)} and the agent will make them.`));
   } else if (command === 'approve' && args.length >= 1) {
     const t = readTicket(ctx, args[0]);
-    const count = approveTicket(ctx, t);
+    const { count, made } = approveTicket(ctx, t, { only: keysIn(values.only) });
     writeBoard(ctx);
-    console.log(p.ok(`${p.bold(t.id)}: ticked ${count} owner-approval ${count === 1 ? 'criterion' : 'criteria'}.`) + `\n  Resume with: ${p.command(`${ctx.commands.run} --once`)}`);
+    console.log(p.ok(`${p.bold(t.id)}: ticked ${count} owner-approval ${count === 1 ? 'criterion' : 'criteria'}.${createdWords(made)}`) + `\n  Resume with: ${p.command(`${ctx.commands.run} --once`)}`);
+  } else if (command === 'split' && args.length >= 1) {
+    if (values.none && values.only !== undefined) throw new Error('Use --only or --none, not both.');
+    const t = readTicket(ctx, args[0]);
+    const made = splitPlan(ctx, t, values.none ? [] : keysIn(values.only));
+    writeBoard(ctx);
+    for (const one of made) console.log(p.ok(`Created ${p.bold(one.id)}`) + ` ${one.title}`);
+    if (!made.length) console.log(p.ok(`No tickets follow from ${p.bold(t.id)}.`));
   } else if (command === 'recommend' && args.length >= 3) {
     const t = readTicket(ctx, args[0]);
     const { agent, model, effort } = splitSpec(args[1]!) ?? {};

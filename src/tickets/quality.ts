@@ -8,6 +8,7 @@ export const MANY_CRITERIA = 7;
 export const TICKET_ADVICE = [
   `One outcome per ticket. At ${MANY_CRITERIA} or more criteria, split it: large tickets rarely pass the first time.`,
   'Every ticket has criteria, and each one is something a reader can check: a behaviour, an output or a command that passes.',
+  'A ticket whose result is a plan has the criterion "The proposed tickets are listed in the ticket\'s proposes". Approving the plan then creates them.',
   'Avoid "works well", "looks good" or "as expected". Say what happens, with the input and the result.',
   'When a person has to look at the result or choose between options (pictures, mock-ups, wording), make the last criterion "The owner approves the result.", or "The owner approves one of the options.", and nothing else in it. Without it the run finishes and nobody is asked. Name the folder that holds what they look at, with a slash at its end.',
 ];

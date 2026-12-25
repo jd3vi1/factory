@@ -45,9 +45,9 @@ export function withBranchRecords(ctx: Context, tickets: Ticket[]): Ticket[] {
     if (isClosed(ctx, ticket)) return ticket;
     const copy = branchRecord(ctx, ticket)?.copy;
     if (!copy) return ticket;
-    const { agentUsage, changes, criteria, review, question, answer, plan, notes, plain } = copy;
+    const { agentUsage, changes, criteria, review, question, answer, plan, notes, plain, proposes } = copy;
     return {
-      ...ticket, agentUsage, changes, criteria, review, question, answer, plan, notes, ...plain && { plain },
+      ...ticket, agentUsage, changes, criteria, review, question, answer, plan, notes, ...plain && { plain }, ...proposes && { proposes },
       ...statusFromBranch(ctx, copy) && { status: copy.status },
     };
   });

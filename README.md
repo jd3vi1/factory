@@ -156,7 +156,8 @@ factory merge T-001           # merge a finished ticket
 |---|---|
 | `factory review` | What the owner must check |
 | `factory answer <id> "<text>"` | Answer the question a ticket waits on |
-| `factory approve` | Tick the owner-approval criteria |
+| `factory approve` | Tick the owner-approval criteria, and create the tickets a plan proposes |
+| `factory split` | Create the tickets of a plan that was finished without them |
 | `factory changes` | Ask for changes; the next run passes them on |
 | `factory merge <id> [--release]` | Merge a finished ticket: its pull request, or its branch here ([details](docs/ui.md#merging-and-releasing)) |
 | `factory release` | Release finished tickets that have reached main |

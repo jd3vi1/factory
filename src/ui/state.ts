@@ -12,6 +12,8 @@ import { pendingReleases } from '../runner/select.ts';
 import { statusData } from '../runner-status/status.ts';
 import { asksApproval, reviewItems, waitingOnOwner } from '../tickets/review.ts';
 import { madeDesigns } from '../tickets/design.ts';
+import { linkTickets, modeOf } from '../tickets/links.ts';
+import { looseEnd, openProposals } from '../tickets/proposals.ts';
 import { isClosed, missingDesigns, waitsOn } from '../tickets/queue.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { loadTickets } from '../tickets/store.ts';
@@ -80,16 +82,18 @@ function needs(ctx: Context, ticket: Ticket, branch: string | undefined) {
  * agent ran out of usage, `answered` when a person has dealt with it since, else `stopped`.
  */
 function stopped(ctx: Context, ticket: Ticket, last: AgentAttempt | undefined) {
-  if (!last || last.outcome === 'Check passed' || ticket.status !== vocabulary(ctx.config).status.inProgress) return null;
-  const note = ticket.notes?.at(-1)?.text ?? '';
+  const note = ticket.notes?.at(-1)?.text ?? '', approved = note === 'Owner approved.';
+  const { status } = vocabulary(ctx.config);
+  // Approving makes a ticket ready again, and then only its last run is left.
+  if (!last || last.outcome === 'Check passed' || (ticket.status !== status.inProgress && !(approved && ticket.status === status.ready))) return null;
   const outcome = last.outcome === RUNNING ? INTERRUPTED : last.outcome;
   // Older records call an agent that wrapped up on a limit blocked.
   const limit = outcome === 'Usage limit' || (outcome === 'Blocked' && endedOnLimit(ctx, { result: { status: 'blocked', handoff: note }, limits: last.limits }, Date.parse(last.startedAt)));
-  const answered = Boolean(ticket.changes || ticket.answer || note === 'Owner approved.');
+  const answered = Boolean(ticket.changes || ticket.answer || approved);
   const windows = (last.limits?.after ?? last.limits?.before)?.windows ?? [];
   const resets = windows.filter(({ usedPercent, resetsAt }) => resetsAt !== null && usedPercent >= Math.min(95, ctx.config.agents.limits.stopAt)).map(({ resetsAt }) => resetsAt!);
   return {
-    kind: answered ? 'answered' : limit ? 'limit' : 'stopped', outcome, agent: last.provider,
+    kind: answered ? 'answered' : limit ? 'limit' : 'stopped', approved, outcome, agent: last.provider,
     resetsAt: limit && resets.length ? Math.max(...resets) : null,
     why: answered ? null : outcome === 'Blocked' || limit ? withoutRoot(ctx, note) || null : last.gateFailure ? withoutRoot(ctx, last.gateFailure) : null,
   };
@@ -140,6 +144,7 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
     return { ticket, provider, model, phase, activity: activity ?? null, gate: gate ?? null, state, branch, startedAt, lastOutputAt, ...liveSide(ctx, run) };
   });
   const { mode, main, push } = ctx.config.git;
+  const links = linkTickets(ctx, tickets);
   const asking = new Set(tickets.filter((ticket) => !isClosed(ctx, ticket) && needs(ctx, ticket, pending.get(ticket.id))).map(({ id }) => id));
   return {
     project: projectName(ctx),
@@ -182,6 +187,15 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
         dependsOn: ticket.dependsOn ?? [],
         waitingOn: closed ? [] : waitsOn(ctx, ticket, tickets),
         recommended: ticket.recommended ?? null,
+        mode: modeOf(ticket),
+        links: links.of(id),
+        work: links.work(id),
+        /** Open tickets that wait for this one. `next` start as soon as it is finished. */
+        frees: closed ? [] : links.frees(id),
+        next: closed ? [] : tickets.filter((other) => other.dependsOn?.includes(id) && !isClosed(ctx, other) && waitsOn(ctx, other, tickets).length === 1).map((other) => other.id),
+        proposes: ticket.proposes ?? null,
+        unmade: openProposals(ticket).length,
+        loose: looseEnd(ctx, ticket, tickets) ?? null,
         needs: asks,
         stopped: asks || !offered.includes('run') ? null : stopped(ctx, ticket, last),
         owner: closed ? null : ownerOf(ctx, id),

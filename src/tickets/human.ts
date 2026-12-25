@@ -1,5 +1,6 @@
 /** A person's side of a ticket that waits on them: answer a question, or move it on. */
 import type { Context } from '../context.ts';
+import { createProposed } from './proposals.ts';
 import { withBranchRecords, writeRecord } from './records.ts';
 import { approval, approvesWith, asksApproval } from './review.ts';
 import { vocabulary, type Ticket, type TicketData } from './schema.ts';
@@ -10,9 +11,10 @@ export const withoutChoices = ({ plain }: TicketData): Partial<TicketData> => (p
 
 /**
  * Record the answer and make the ticket ready. An answer to a plan approves it, with the answer as guidance. A plain yes
- * to a question that asks for the owner's approval is that approval. Returns whether it was.
+ * to a question that asks for the owner's approval is that approval, which makes the tickets a plan proposes. Returns those,
+ * or undefined when it was no approval.
  */
-export function answerTicket(ctx: Context, ticket: Ticket, answer: string): boolean {
+export function answerTicket(ctx: Context, ticket: Ticket, answer: string): Ticket[] | undefined {
   const { status } = vocabulary(ctx.config);
   const [current] = withBranchRecords(ctx, [ticket]);
   if (current!.status !== status.needsHuman) {
@@ -20,6 +22,7 @@ export function answerTicket(ctx: Context, ticket: Ticket, answer: string): bool
   }
   if (!answer.trim()) throw new Error(`Say what to answer: ${ctx.commands.tickets} answer ${ticket.id} "<text>"`);
   const approved = approvesWith(current!, answer);
+  const { made, proposes } = approved ? createProposed(ctx, current!) : { made: undefined, proposes: undefined };
   writeRecord(ctx, ticket, (data) => {
     const notes = [...(data.notes ?? []), { date: today(), text: `Answered "${data.question ?? ''}": ${answer.trim().replace(/\s+/g, ' ')}` }];
     return {
@@ -29,9 +32,10 @@ export function answerTicket(ctx: Context, ticket: Ticket, answer: string): bool
       ...data.plan && !data.plan.approved && { plan: { ...data.plan, approved: true } },
       notes,
       ...approved && approval({ ...data, notes }),
+      ...proposes && { proposes },
     };
   });
-  return approved;
+  return made;
 }
 
 export const waitingMessage = (ctx: Context, ticket: Ticket) =>

@@ -30,6 +30,9 @@ Every feature, bug and chore is one JSON file in this folder, named `{{prefix}}-
 | `verify` | Focused commands or manual checks |
 | `scope` | Limits: what not to touch |
 | `dependsOn` | Ids of tickets that must close first. The queue skips this one until then |
+| `proposes` | For a ticket that plans others: the tickets to create when it is approved, each with `key`, `title`, `what`, `criteria` and `dependsOn` (keys or ids). `[]` says that none should follow |
+| `from` | The plan that proposed this ticket. Set for you |
+| `criteria[].proof` | What shows that a criterion holds: a test, or what was run and seen |
 | `recommended` | The agent, model and effort to run it with, and why. The model is an alias or a full model id. Every open ticket has one |
 | `notes` | Dated decisions and handoffs |
 | `source` | Where an imported ticket came from: `{ "kind": "github", "url": "…" }`. Written by `{{tickets}} import github`, which skips that issue afterwards |
@@ -40,6 +43,7 @@ A good ticket can be read cold: one outcome, criteria someone could check, and e
 
 - One outcome per ticket. At 7 or more criteria, split it: large tickets rarely pass the first time.
 - Every ticket has criteria, and each one is something a reader can check: a behaviour, an output or a command that passes.
+- When the result is a plan for other tickets, add the criterion "The build tickets are proposed." Approving the plan then creates them from `proposes`.
 - When a person has to look at the result or choose between options, make the last criterion "The owner approves the result.", or "The owner approves one of the options." Without it the run finishes and nobody is asked.
 - Avoid "works well", "looks good" or "as expected". Say what happens, with the input and the result.
 
@@ -54,6 +58,7 @@ A good ticket can be read cold: one outcome, criteria someone could check, and e
 | `{{tickets}} draft "<one line>"` | An agent proposes a ticket; nothing runs it until you accept |
 | `{{tickets}} import github` | Copy open issues into drafts |
 | `{{tickets}} accept <id>` | Make a draft ready |
+| `{{tickets}} split <id>` | Create the tickets a finished plan proposes, when approving it did not; `--none` when none are needed |
 | `{{tickets}} recommend <id> <agent>/<model>[/<effort>] "<why>"` | Set who should run it |
 | `{{tickets}} note <id> "<text>"` | Add a dated note |
 | `{{tickets}} move <id> <status> [version]` | Change status |

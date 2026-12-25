@@ -5,6 +5,7 @@ import { portVariable } from './run-ports.ts';
 import { defaultPromptRules } from '../init/templates.ts';
 import { currentState, logSettings } from '../release/log.ts';
 import { releasesInRun } from '../release/when.ts';
+import { asksForTickets, proposalRule } from '../tickets/proposals.ts';
 import { approvalCriteria } from '../tickets/review.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { ticketPath } from '../tickets/store.ts';
@@ -25,6 +26,8 @@ function runFacts(ctx: Context, ticket: Ticket, version: string): string {
     perRun && env.FACTORY_PORT_BASE !== undefined && `This checkout has its own ports, ${env.FACTORY_PORT_BASE} to ${Number(env.FACTORY_PORT_BASE) + perRun.size - 1}${Object.keys(ports?.probe ?? {}).map((name) => `, ${name} ${env[portVariable(name)]}`).join('')}. Start servers and tests on these only (FACTORY_PORT_* holds them); others may be in use.`,
     !ticket.design && quickCheck.length && `Before returning ready, run these once: ${quickCheck.map(({ run }) => `\`${run.join(' ')}\``).join(', ')}.`,
     ports?.reserved.length && `Never use these ports: ${ports.reserved.join(', ')}.`,
+    (ticket.proposes?.length || asksForTickets(ticket)) && proposalRule(ticketPath(ctx, ticket)),
+    !ticket.design && ticket.criteria.length && 'With each criterion you tick, set its "proof" in the ticket file: the test that shows it, or what you ran and saw, in a few words. Leave proof out when nothing shows it.',
     !ticket.design && approvalCriteria(ticket).length && `If the only open criterion needs the owner's approval, record each file they must look at with ${commands.tickets} review ${ticket.id} add <path> <what to check>, and return blocked without a question: the runner asks for the approval. If they have to choose between options, record the files the same way, but return blocked with a question that asks which one: their answer is the approval, so on the next run record the choice and tick that criterion.`,
     ctx.config.plainWords && `Someone who does not program follows this ticket too. Before you return, set "plain" in the ticket file, in everyday words without file names, code or technical terms: { "title": "a few words", "about": "one to three short sentences on what is different for the people who use it", "check": ["what to try or look at, one to four short lines"] }. If you return blocked with a question that has two to four clear answers, add "choices": [{ "label": "the answer in a few words", "about": "what it means" }] there, and leave "choices" out otherwise.`,
   ].filter(Boolean).join('\n');

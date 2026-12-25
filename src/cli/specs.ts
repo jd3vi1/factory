@@ -95,7 +95,16 @@ export function factoryCli(ctx: Context): Cli {
       positionals: [id, { name: 'text', desc: 'Your answer.', rest: true }],
       examples: [`${t} answer ${prefix}141 "Use the first option"`],
     },
-    { name: 'approve', summary: 'Owner approves: ticks the ticket’s owner-approval criteria.', positionals: [id] },
+    {
+      name: 'approve', summary: 'Owner approves: ticks the ticket’s owner-approval criteria, and creates the tickets a plan proposes.', positionals: [id],
+      options: [{ name: 'only', arg: 'keys', desc: 'Create only these of the proposed tickets, e.g. A,B.' }],
+      examples: [`${t} approve ${prefix}141`, `${t} approve ${prefix}141 --only A,B`],
+    },
+    {
+      name: 'split', summary: 'Create the tickets a finished plan proposes, when approving it did not.', positionals: [id],
+      options: [{ name: 'only', arg: 'keys', desc: 'Only these of them, e.g. A,B. The others are turned down.' }, { name: 'none', desc: 'No ticket should follow from it.' }],
+      examples: [`${t} split ${prefix}141`, `${t} split ${prefix}141 --none`],
+    },
     {
       name: 'changes', summary: 'Owner asks for changes: the next run gives them to the agent.',
       positionals: [id, { name: 'text', desc: 'What to change.', rest: true }],

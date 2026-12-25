@@ -49,14 +49,12 @@ export type BranchPlan =
 
 /** The ticket's `<provider>/<id>` branches as they stand against main. */
 export function readTicketBranches(git: Git, providers: string[], id: string, main: string): TicketBranch[] {
+  // One listing for all of them: the board asks this of every ticket, and remembers the answer.
+  const tips = new Map(git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads').split('\n').map((line) => line.split(' ') as [string, string]));
   return providers.flatMap((provider) => {
     const name = `${provider}/${id}`;
-    let tip: string;
-    try {
-      tip = git('rev-parse', '--verify', '--quiet', `refs/heads/${name}`);
-    } catch {
-      return [];
-    }
+    const tip = tips.get(`refs/heads/${name}`);
+    if (!tip) return [];
     const ahead = Number(git('rev-list', '--count', `${main}..${tip}`));
     const onMain = git('merge-base', main, tip) === main;
     return [{ name, provider, ahead, onMain }];

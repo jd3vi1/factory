@@ -167,6 +167,28 @@ const TICKETS = [
       review: [{ path: 'review/look/README.md', what: 'The rules, and the two decisions at the end' }, { path: 'review/look/pieces.svg', what: 'Every piece on one page' }],
       notes: [{ date: day(0), text: 'The look is drawn and waits only for the owner. **What was made:** one page of pieces and a README with the rules. The colours are the ones the shop has today.' }],
       agentUsage: [attempt(0.02, 'Blocked', 'needs-human', { model: 'opus', seconds: 940 })] } } },
+  { slug: 'plan-loyalty', title: 'Plan: a card for regular customers', epic: 'Loyalty', status: 'ready', priority: 'P1', type: 'feature',
+    what: 'Work out how regular customers collect stamps. Try it: leave out a ticket that another one needs, put it back, then approve. The tickets are made and linked.',
+    criteria: open('The build tickets are proposed, each with what it waits for', 'The owner approves the plan.'),
+    branch: { files: { 'plans/loyalty.md': '# A card for regular customers\n\nOne stamp for each order. Ten stamps are a free mug.\n' }, record: { status: 'needs-human',
+      criteria: [...ticked('The build tickets are proposed, each with what it waits for'), ...open('The owner approves the plan.')], question: 'Do you approve this plan?',
+      review: [{ path: 'plans/loyalty.md', what: 'The whole plan, on one page' }],
+      proposes: [
+        { key: 'A', title: 'Count stamps for each customer', what: 'One stamp for each paid order, kept with the account.', criteria: ['A paid order adds one stamp', 'A refund takes it back'], startHere: ['plans/loyalty.md'] },
+        { key: 'B', title: 'Show the stamps on the account page', criteria: ['Ten places, filled as stamps come in'], dependsOn: ['A'] },
+        { key: 'C', title: 'Give a free mug for ten stamps', criteria: ['The mug costs nothing in the basket', 'The card starts over'], dependsOn: ['A'] },
+        { key: 'D', title: 'Tell customers when the card is full', criteria: ['One mail for each full card'], dependsOn: ['C'], priority: 'P3' },
+      ], agentUsage: [attempt(0.04, 'Blocked', 'needs-human', { model: 'opus', seconds: 520 })] } } },
+  { slug: 'plan-gift-cards', title: 'Plan: gift cards', epic: 'Loyalty', status: 'done', priority: 'P2', type: 'feature', version: '0.1.1',
+    what: 'Approved before its tickets were made. Try it: create them, or say that none are needed.', criteria: ticked('The build tickets are proposed', 'The owner approved the plan'),
+    proposes: [{ key: 'A', title: 'Sell a gift card', criteria: ['It has a code of its own'] }, { key: 'B', title: 'Pay with a gift card', criteria: ['What is left stays on it'], dependsOn: ['A'] }], agentUsage: [attempt(3, 'Check passed', 'passed')] },
+  { slug: 'design-account', title: 'Design: One page for the account', epic: 'Loyalty', status: 'ready', priority: 'P1', type: 'feature', design: 'designs/account/',
+    what: 'Draw the account page. Try it: choose between the pictures, then approve the drawing. The ticket that builds it can start.', criteria: open('Every state is drawn', 'The owner approves the design.'),
+    branch: { files: { 'designs/account/README.md': '# The account page\n', 'designs/account/full.svg': phone('Account', '#25506b', ['Orders', 'Address', 'Stamps: 4 of 10']), 'designs/account/empty.svg': phone('Account', '#25506b', ['No orders yet', 'Address', 'Stamps: none yet']) }, record: { status: 'needs-human',
+      criteria: [{ checked: true, text: 'Every state is drawn', proof: 'full.svg and empty.svg, looked at side by side' }, ...open('The owner approves the design.')], question: 'Do you approve the design?',
+      review: [{ path: 'designs/account/full.svg', what: 'With orders and four stamps' }, { path: 'designs/account/empty.svg', what: 'A new customer' }], agentUsage: [attempt(0.03, 'Blocked', 'needs-human', { seconds: 300 })] } } },
+  { slug: 'account-page', title: 'One page for the account', epic: 'Loyalty', status: 'ready', priority: 'P1', type: 'feature', dependsOn: ['T-024'], startHere: ['designs/account/'],
+    what: 'Build the page as drawn in designs/account/. It waits until the drawing is approved and released.', criteria: open('It matches designs/account/') },
 ];
 
 /** What the scripted agent does differently for a ticket. Any other, also one made on the board, is simply built. */

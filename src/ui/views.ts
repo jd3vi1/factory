@@ -13,7 +13,7 @@ export type Group = 'needs' | 'building' | 'next' | 'later' | 'finished' | 'agai
 /** Written, Building, Checks, Your review, Released. */
 export function stepOf(ticket: FullTicket, done: string): 1 | 2 | 3 | 4 | 5 {
   if (ticket.live) return /gate|check/.test(ticket.live) ? 3 : 2;
-  if (ticket.needs?.kind === 'merge' || ticket.needs?.kind === 'approve') return 4;
+  if (ticket.needs?.kind === 'merge' || ticket.needs?.kind === 'approve' || ticket.stopped?.approved) return 4;
   if (ticket.status === done) return 5;
   return ticket.attempts ? 2 : 1;
 }
@@ -28,7 +28,7 @@ function groupOf(state: State, ticket: FullTicket): Group {
 
 /** One line of the ticket list. Everything longer than a line is in `/api/ticket`. */
 export function row(state: State, ticket: FullTicket) {
-  const { id, title, type, priority, epic, status, column, live, agent, waitingOn, draft, version, can, attempts, lastOutcome, owner, recommended } = ticket;
+  const { id, title, type, priority, epic, status, column, live, agent, waitingOn, draft, version, can, attempts, lastOutcome, owner, recommended, criteria } = ticket;
   const run = state.runs.find((one) => one.ticket === id && one.state === 'running');
   return {
     id, title, type, priority, epic, status, column, group: groupOf(state, ticket), step: stepOf(ticket, state.statuses[4]!.id),
@@ -36,10 +36,17 @@ export function row(state: State, ticket: FullTicket) {
     agent: owner ?? recommended?.agent ?? state.defaultAgent, model: recommended?.model ?? null, lastAgent: agent,
     waitingOn, noDesign: ticket.missingDesigns.length > 0, draft, version, can, attempts, lastOutcome,
     ...ticket.plain?.title && { plain: ticket.plain.title },
+    mode: ticket.mode, work: ticket.work, frees: ticket.frees.length, builds: ticket.links.find(({ kind }) => kind === 'builds')?.id ?? null, ...ticket.loose && { loose: true }, met: criteria.filter(({ checked }) => checked).length, of: criteria.length,
     needs: ticket.needs?.kind ?? null, plan: ticket.plan !== null, stopped: ticket.stopped?.kind ?? null,
   };
 }
 export type Row = ReturnType<typeof row>;
+
+/** Everything about one ticket, with a line for each ticket it is linked to. */
+export function whole(state: State, ticket: FullTicket) {
+  const of = (id: string) => state.tickets.find((one) => one.id === id)!;
+  return { ...row(state, ticket), ...ticket, links: ticket.links.map((link) => ({ ...link, row: row(state, of(link.id)) })) };
+}
 
 const DAY_MS = 86_400_000;
 const FEW = 5;
@@ -55,19 +62,26 @@ export function today(state: State, now = Date.now()) {
   const count = (group: Group) => rows.filter((one) => one.group === group).length;
   // Asked by runs that are still going, so their tickets are under "building" and nothing is asked twice.
   const questions = runs.flatMap((run) => (run.question ? [{ ...run, title: titles.get(run.ticket) ?? null, ...inPlain(run.ticket) }] : []));
+  /** Whatever lets the most other work start comes first. */
+  const effect = ({ frees, unmade }: FullTicket) => frees.length + unmade;
+  const loose = tickets.flatMap(({ id, title, loose: end }) => (end ? [{ id, title, count: end.count }] : []));
   return {
     ...about,
     counts: { needs: count('needs') + questions.length, building: count('building'), next: count('next'), later: count('later'), finished: count('finished'), against: count('against') },
     epics: [...new Set(rows.filter(({ group }) => group !== 'finished' && group !== 'against').map(({ epic }) => epic))].sort((a, b) => a.localeCompare(b)),
     ...(questions.length && { questions }),
+    ...(loose.length && { loose }),
     needs: tickets.flatMap((ticket, at) => rows[at]!.group === 'needs' ? [{
       ...rows[at]!, needs: ticket.needs, stopped: ticket.stopped, planText: ticket.plan, at: ticket.lastAt, review: ticket.review.length, designs: ticket.designs,
-      cost: ticket.spend.cost, branch: ticket.owner ? `${ticket.owner}/${ticket.id}` : null,
+      next: ticket.next, unmade: ticket.unmade, effect: effect(ticket), cost: ticket.spend.cost, branch: ticket.owner ? `${ticket.owner}/${ticket.id}` : null,
       ...(ticket.plain && { words: ticket.plain }),
-    }] : []),
+    }] : []).sort((a, b) => b.effect - a.effect),
     drafts: rows.filter(({ draft, group }) => draft && group === 'later').map(({ id, title }) => ({ id, title, ...inPlain(id), ...(imported.has(id) && { imported: true }) })),
     next: rows.filter(({ group }) => group === 'next').slice(0, FEW),
-    runs: runs.map((run) => ({ ...run, title: titles.get(run.ticket) ?? null, ...inPlain(run.ticket) })),
+    runs: runs.map((run) => {
+      const its = rows.find(({ id }) => id === run.ticket);
+      return { ...run, title: titles.get(run.ticket) ?? null, ...its && { mode: its.mode, met: its.met, of: its.of }, ...inPlain(run.ticket) };
+    }),
     recent: tickets.filter(({ lastAt, lastOutcome, status }) => lastAt && now - Date.parse(lastAt) < DAY_MS && status === state.statuses[4]!.id && lastOutcome === 'Check passed')
       .sort((a, b) => b.lastAt!.localeCompare(a.lastAt!)).slice(0, FEW).map(({ id, title, version, lastAt }) => ({ id, title, version, at: lastAt, ...inPlain(id) })),
     /** Finished work that no release holds yet: on its branch, or already on main. */

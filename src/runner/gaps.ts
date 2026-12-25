@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Context } from '../context.ts';
 import { isNewestEntry, logEntryUnfinished, logSettings } from '../release/log.ts';
+import { asksForTickets } from '../tickets/proposals.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { releasesInRun } from '../release/when.ts';
 import { currentVersion } from './prepare.ts';
@@ -48,6 +49,7 @@ export function releaseGaps(ctx: Context, ticket: Ticket | undefined, base: { sh
   const changed = ticket && criteriaChanges(ctx, ticket, base.sha);
   if (changed) gaps.push(changed);
   if (needCriteria && ctx.config.release.requireCriteria && open.length) gaps.push(`${open.length} acceptance criteria are not checked: ${open.map(({ text }) => text).join('; ')}`);
+  if (needCriteria && ticket && !ticket.design && !ticket.proposes && asksForTickets(ticket)) gaps.push('the ticket\'s criteria ask for tickets, so its file needs "proposes" with each of them, or "proposes": [] when none should follow');
   if (version !== undefined) {
     if (!isVersion(version) || version === baseVersion) gaps.push(`${ctx.config.version.source} needs a new version past ${baseVersion}`);
     if (ticket?.status === status.done && ticket.version !== version) gaps.push(`the ticket is done as ${ticket.version}, not ${version}`);

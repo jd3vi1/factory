@@ -5,6 +5,7 @@ import { painter, useColor } from '../style.ts';
 import { builderRuns } from '../usage/usage.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { approvesWith, approveTicket, clearChanges, onlyApprovalLeft, renderReview } from '../tickets/review.ts';
+import { createdWords } from '../tickets/proposals.ts';
 import { vocabulary } from '../tickets/schema.ts';
 import { addNote, moveTicket } from '../tickets/store.ts';
 import { askHuman } from './human.ts';
@@ -81,9 +82,9 @@ async function settleOwner(ctx: Context, run: TicketRun, version: string | undef
   if (!onlyApprovalLeft(before)) return {};
   // Said yes to where the answer was only recorded, by an older version: that was the approval.
   if (approvesWith(before, before.answer)) {
-    approveTicket(ctx, before);
+    const { made } = approveTicket(ctx, before);
     writeBoard(ctx);
-    ctx.log(p.ok(`${p.bold(before.id)} approved: you answered "${before.answer}".`));
+    ctx.log(p.ok(`${p.bold(before.id)} approved: you answered "${before.answer}".${createdWords(made)}`));
     return {};
   }
   // Any other answer is for the agent, and so is a ticket that nothing was built for yet.
@@ -96,8 +97,8 @@ async function settleOwner(ctx: Context, run: TicketRun, version: string | undef
     throw new Error(`${ticket.id} is waiting on your approval. Nothing was run. Resume with ${ctx.commands.run} --once after approving (${ctx.commands.tickets} approve ${ticket.id}), or ask for changes with ${ctx.commands.tickets} changes ${ticket.id} "<what to change>".`);
   }
   if (answer === 'approve') {
-    approveTicket(ctx, ticket);
-    ctx.log(p.ok(`${p.bold(ticket.id)} approved.`));
+    const { made } = approveTicket(ctx, ticket);
+    ctx.log(p.ok(`${p.bold(ticket.id)} approved.${createdWords(made)}`));
   }
   writeBoard(ctx);
   return { approved: answer === 'approve' && checked !== undefined };

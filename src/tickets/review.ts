@@ -2,6 +2,7 @@
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { Context } from '../context.ts';
 import { painter } from '../style.ts';
+import { createProposed } from './proposals.ts';
 import { withBranchRecords, writeRecord } from './records.ts';
 import { builderRuns } from '../usage/usage.ts';
 import { vocabulary, type Ticket, type TicketData } from './schema.ts';
@@ -52,17 +53,23 @@ export function addReview(ctx: Context, ticket: Ticket, path: string, what: stri
   }));
 }
 
-/** Tick the owner-approval criteria, clear the review list and leave a note. Returns how many were ticked. */
-export function approveTicket(ctx: Context, ticket: Ticket): number {
+/**
+ * Tick the owner-approval criteria, clear the review list and leave a note. The tickets a plan proposes are made first, in
+ * the checkout of `board`, so that it is never approved without them; `only` leaves some out.
+ */
+export function approveTicket(ctx: Context, ticket: Ticket, { only, board = ctx }: { only?: string[]; board?: Context } = {}): { count: number; made: Ticket[] } {
   // A run records its progress on its branch, so the approval has to land there too.
-  const pending = approvalCriteria(withBranchRecords(ctx, [ticket])[0]!);
+  const newest = withBranchRecords(ctx, [ticket])[0]!;
+  const pending = approvalCriteria(newest);
   if (!pending.length) throw new Error(`${ticket.id} has no owner-approval criterion waiting. See it with ${ctx.commands.tickets} show ${ticket.id}.`);
+  const { made, proposes } = createProposed(board, newest, only);
   writeRecord(ctx, ticket, (current) => ({
     ...approval(current),
+    ...proposes && { proposes },
     // Approving also answers the question that asked for it, or the ticket would go on waiting.
     ...asksApproval(ctx, current) && { status: vocabulary(ctx.config).status.ready, answer: 'Approved.' },
   }));
-  return pending.length;
+  return { count: pending.length, made };
 }
 
 /** Record what the owner wants changed. The next run hands it to the agent instead of asking for approval again. */

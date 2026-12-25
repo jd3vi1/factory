@@ -29,7 +29,7 @@ export function about(ticket, { open = true } = {}) {
   return [
     fold({ key: 'what:' + id, title: 'What', peek: what, open: whole(what) }, what ? prose(what) : text('Nothing written.')),
     fold({ key: 'done:' + id, title: 'Done when', note: criteria.length > 0 && done + ' of ' + criteria.length + ' done', peek: left.length > 0 && done > 0 && 'Open: ' + left[0].text, open: whole(criteria.map((one) => one.text).join('')) },
-      criteria.length ? list(criteria.map((one) => checked(one.checked, words(one.text)))) : el('p', { className: 'warn' }, 'No criteria yet.'),
+      criteria.length ? list(criteria.map((one) => checked(one.checked, words(one.text), one.proof && el('span', { className: 'line dim small' }, 'How we know: ', words(one.proof))))) : el('p', { className: 'warn' }, 'No criteria yet.'),
       criteria.length > 0 && warnings.map((warning) => el('p', { className: 'warn small' }, 'Has ' + warning))),
   ];
 }
@@ -52,8 +52,8 @@ export function askChanges(ticket, value = '') {
   });
 }
 export const mayChange = (ticket) => !app.today.readOnly && ticket.can.includes('changes') && !outbox().some((one) => one.id === ticket.id);
-export const approve = (ticket, then) => act({ action: 'approve', id: ticket.id }, () => {
-  toast('Approved ' + ticket.id + '. ', go('Build it', 'build?ids=' + enc(ticket.id)));
+export const approve = (ticket, then, only) => act({ action: 'approve', id: ticket.id, ...only && { only } }, ({ message }) => {
+  toast(message + ' ', go('Finish it', 'build?ids=' + enc(ticket.id)));
   if (then) then();
 });
 
@@ -133,7 +133,7 @@ function menu(id, items, at) {
 export function render({ data }) {
   const { ticket, items, problem, at, shown } = data;
   const { id, needs } = ticket, file = items[at];
-  const steps = ticket.group !== 'against' && track(ticket.step, needs?.kind === 'merge' || ticket.group === 'finished' ? 'good' : needs ? 'warn' : 'info', needs?.kind === 'merge' ? 'Built, and the checks passed' : needs?.kind === 'approve' ? 'Built, and waits for your review' : undefined);
+  const steps = ticket.group !== 'against' && track(ticket.step, needs?.kind === 'merge' || ticket.group === 'finished' ? 'good' : needs ? 'warn' : 'info', needs?.kind === 'merge' ? 'Built, and the checks passed' : needs?.kind === 'approve' ? 'Waits for your ' + (ticket.mode === 'build' ? 'review' : 'approval') : undefined, ticket.mode);
   if (steps) steps.classList.add('full');
   const turn = (by, label, key) => button(label, () => open(id, items[at + by]), { disabled: !items[at + by], key });
   const viewer = file ? [
@@ -156,6 +156,8 @@ export function render({ data }) {
     wide() ? el('div', { className: 'sides' }, el('div', null, viewer), el('div', { className: 'stay', data: { scroll: 'side:' + id } }, side)) : el('div', { className: 'stack' }, side[0], viewer, side.slice(1)),
   ];
   const foot = needs?.kind === 'merge' ? [!app.today.readOnly && go('Merge on the ticket', 'ticket/' + enc(id), { className: 'button primary' })]
+    // What a plan creates is chosen on the ticket.
+    : ticket.mode === 'plan' && needs?.kind === 'approve' ? [go('Decide on the ticket', 'ticket/' + enc(id), { className: 'button primary' })]
     : [mayChange(ticket) && button('Ask for changes', () => askChanges(ticket), { key: 'changes' }),
       can(ticket, 'approve') && button('Approve', approve(ticket, () => navigate('ticket/' + enc(id))), { className: 'primary', disabled: app.busy, key: 'approve' })];
   const shownFoot = foot.filter(Boolean);

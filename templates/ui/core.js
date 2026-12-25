@@ -26,6 +26,7 @@ const SVG = 'http' + '://www.w3.org/2000/svg';
 const ICONS = {
   today: 'M4 11l8-7 8 7v9H4z', tickets: 'M5 5h14v4H5zM5 13h14v6H5z', new: 'M12 5v14M5 12h14', runs: 'M7 5l12 7-12 7z',
   project: 'M4 7h16M4 12h16M4 17h16M9 5v4M15 10v4M8 15v4', back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', check: 'M5 12.5l4.5 4.5L19 7.5',
+  plan: 'M6 3h9l4 4v14H6zM9 11h7M9 15h7', design: 'M4 20l1-5L16 4l4 4L9 19z', build: 'M8 7l-5 5 5 5M16 7l5 5-5 5', review: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0zM12 9.5v5M9.5 12h5', ask: 'M4 5h16v11H11l-5 4v-4H4z',
   warn: 'M12 4l9 16H3zM12 10v4M12 17v.5', open: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', bad: 'M6 6l12 12M18 6L6 18',
 };
 export function icon(name, className = '') {
@@ -61,7 +62,26 @@ export const bar = (...children) => el('div', { className: 'bar' }, ...children)
 export const text = (value, className = '') => el('p', { className: 'text ' + className }, value);
 export const dim = (...children) => el('p', { className: 'dim small' }, ...children);
 /** tone: '', 'info', 'warn', 'bad' or 'good' */
-export const tag = (label, tone = '') => el('span', { className: 'tag ' + tone }, label);
+export const tag = (label, tone = '', mark) => el('span', { className: 'tag ' + tone }, mark && icon(mark), label);
+const APPROVE = { plan: 'Approve a plan', design: 'Approve a design', build: 'Review a build' };
+const LIVE = { plan: 'Planning', design: 'Drawing', build: 'Building' };
+/** Where a ticket stands: the words, the colour and the picture of its chip. Amber waits for you, blue is at work. */
+export function stand(row) {
+  const { mode, group } = row, needs = row.needs?.kind ?? row.needs, halt = row.stopped?.kind ?? row.stopped;
+  if (row.live) return [row.checking ? 'Running checks' : LIVE[mode], 'info', mode];
+  if (needs === 'approve') return [APPROVE[mode], 'warn', mode === 'build' ? 'review' : mode];
+  if (needs === 'merge') return ['Ready to merge', 'warn', 'review'];
+  if (needs) return row.plan || row.planText ? ['Approve the approach', 'warn', 'plan'] : ['Answer a question', 'warn', 'ask'];
+  if (halt) return halt === 'limit' ? ['Out of usage', 'warn', 'warn'] : halt === 'answered' ? ['Ready to go on', 'warn', mode] : ['Stopped', 'bad', 'warn'];
+  if (row.loose) return ['Tickets not made', 'warn', 'plan'];
+  if (group === 'finished') return ['Finished', 'good', 'check'];
+  if (group === 'against') return ['Decided against', ''];
+  if (row.draft) return ['Draft to read', 'info', 'plan'];
+  if (group === 'later') return ['Later', ''];
+  if (row.waitingOn.length) return ['Waits for ' + row.waitingOn.slice(0, 2).join(', ') + (row.waitingOn.length > 2 ? ' and ' + (row.waitingOn.length - 2) + ' more' : ''), ''];
+  return row.noDesign || row.missingDesigns?.length ? ['Needs its design', 'warn', 'design'] : ['Ready to start', 'info', mode];
+}
+export const chip = (row) => tag(...stand(row));
 export const card = (...children) => el('div', { className: 'card' }, ...children);
 /** A titled part of a screen. Nothing at all when it has no content. */
 export function part(title, ...children) {
@@ -76,11 +96,13 @@ export const checked = (done, ...children) => el('div', { className: 'checked ' 
 export const meter = (value, tone = '', aria = '') => el('progress', { max: 100, value, className: tone, aria });
 export const back = (label, route) => el('a', { className: 'back', href: '#/' + route }, icon('back'), label);
 
-const STEPS = ['Written', 'Building', 'Checks', 'Your review', 'Released'];
+const STEPS = { plan: ['Written', 'Planning', 'Your approval', 'Finished'], design: ['Written', 'Drawing', 'Your approval', 'Finished'], build: ['Written', 'Building', 'Your review', 'Released'] };
 /** Where a ticket is on its way. `words` say more than the step's name. */
-export function track(step, tone = 'info', words) {
-  return el('div', { className: 'track ' + tone }, el('div', { className: 'steps', ariaHidden: 'true' }, STEPS.map((name, at) => el('span', { className: (at < step ? 'on' : '') + (at === step - 1 ? ' now' : '') }, name))),
-    el('p', null, el('span', { className: 'hide' }, 'Step ' + step + ' of 5: '), words || STEPS[step - 1]));
+export function track(step, tone = 'info', words, mode = 'build') {
+  // The checks belong to the work.
+  const at4 = step > 2 ? step - 1 : step, names = STEPS[mode];
+  return el('div', { className: 'track ' + tone }, el('div', { className: 'steps', ariaHidden: 'true' }, names.map((name, at) => el('span', { className: (at < at4 ? 'on' : '') + (at === at4 - 1 ? ' now' : '') }, name))),
+    el('p', null, el('span', { className: 'hide' }, 'Step ' + at4 + ' of 4: '), words || names[at4 - 1]));
 }
 /** How far a running gate is. The share is an estimate, from the time each check took in earlier runs. */
 export function checking({ step, index, of, usual, startedAt }) {
@@ -336,7 +358,7 @@ function menu() {
     $('made').replaceChildren(...[...$('version').childNodes].map((node) => node.cloneNode(true)));
     $('made').querySelector('[id]')?.removeAttribute('id');
   }
-  const { counts, drafts } = app.today || {}, badge = counts && (isSimple() ? { today: asks(app.today).length } : { today: (app.today.questions || []).length + app.today.needs.length + drafts.length, runs: counts.building });
+  const { counts, drafts } = app.today || {}, badge = counts && (isSimple() ? { today: asks(app.today).length } : { today: (app.today.questions || []).length + app.today.needs.length + drafts.length + (app.today.loose || []).length, runs: counts.building });
   const at = current.module?.tab || current.name;
   draw('nav', [mode, at, badge], () => (isSimple() ? SIMPLE : [...MENU, ...MORE]).map(([name, label]) => el('a', { href: '#/' + name, key: 'nav:' + name, className: 'to-' + name + (MORE.some(([one]) => one === name) ? ' wide' : ''), ariaCurrent: name === at || (name === 'project' && MORE.some(([one]) => one === at)) && !matchMedia('(min-width: 900px)').matches ? 'page' : null },
     ICONS[name] && icon(name), label, badge?.[name] ? el('span', { className: 'count' }, String(badge[name])) : '')));

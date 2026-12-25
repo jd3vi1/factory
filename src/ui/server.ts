@@ -32,7 +32,7 @@ import { KeptRuns } from './kept.ts';
 import * as setup from './setup.ts';
 import { projectName, uiBoard, uiChanges, uiDiff, uiState } from './state.ts';
 import type { Updates } from './update.ts';
-import { Lists, row, today, type State } from './views.ts';
+import { Lists, today, type State, row, whole } from './views.ts';
 
 const DEFAULT_PORT = 4747;
 
@@ -239,7 +239,7 @@ async function look(site: Site, path: string, query: URLSearchParams, request: I
     say(site.lists.answer(state.tickets.map((ticket) => row(state, ticket)), query.get('have')));
   } else if (path === '/api/ticket') {
     const state = stateNow(site), ticket = state.tickets.find((one) => one.id === id);
-    if (ticket) say({ ...row(state, ticket), ...ticket });
+    if (ticket) say(whole(state, ticket));
     else orMissing(undefined, `No such ticket. List them with ${ctx.commands.tickets} list.`);
   } else if (path === '/api/state') say({ ...stateNow(site), app: { manifest: manifestPath(site), icon: iconPath(projectName(ctx)) } });
   else if (more) say(await more.reads[path]!(host(site), query));
