@@ -253,6 +253,15 @@ describe('doctor', () => {
     expect(readFileSync(join(root, 'docs/tickets/README.md'), 'utf8')).toContain(START);
   });
 
+  it('asks for Git 2.38 only where conflicts go to an agent', () => {
+    const { deps, root } = setup({ git: { main: 'main', remote: 'origin', mode: 'merge', conflictRounds: 1 } });
+    const version = (said: string) => doctor(root, { ...deps, exec: (...args) => (args[1][0] === '--version' ? { ...defaultExec(...args), stdout: said } : defaultExec(...args)) })
+      .find(({ id }) => id === 'git-version');
+    expect(version('git version 2.38.0')?.ok).toBe(true);
+    failing(version('git version 2.37.4')!, /2\.37\.4 cannot give conflicts to an agent/);
+    expect(doctor(root, setup().deps).some(({ id }) => id === 'git-version')).toBe(false);
+  });
+
   it('accepts a tickets README the project wrote', () => {
     const { root, check } = setup();
     write(root, { 'docs/tickets/README.md': 'Ours.\n' });

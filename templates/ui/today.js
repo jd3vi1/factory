@@ -58,9 +58,9 @@ const asking = (run) => card(el('div', { className: 'bar' }, tag('Answer a quest
 
 /** What a run does now, also used on the runs screen. */
 export function runCard(run, job) {
-  const dead = run.state === 'dead', checks = run.gate || /gate|check/.test(run.phase);
+  const dead = run.state === 'dead', checks = run.gate || (!run.waits && /gate|check/.test(run.phase));
   const asks = Boolean(run.question);
-  return card(el('div', { className: 'bar' }, dead ? tag('Broke off', 'bad', 'warn') : asks ? tag('Asks you', 'warn', 'ask') : chip({ live: true, checking: checks, mode: run.mode || 'build' }), dim(run.ticket + ', ' + agentName(run.provider) + ', ', el('span', { since: run.startedAt }))),
+  return card(el('div', { className: 'bar' }, dead ? tag('Broke off', 'bad', 'warn') : asks ? tag('Asks you', 'warn', 'ask') : chip({ live: true, waitsFor: run.waits?.id, checking: checks, mode: run.mode || 'build' }), dim(run.ticket + ', ' + agentName(run.provider) + ', ', el('span', { since: run.startedAt }))),
     el('h3', null, link(run.title || run.ticket, 'ticket/' + run.ticket)),
     dead ? text('It ended without a word during: ' + run.phase + '. The work so far is kept.') : [run.of > 0 && el('p', null, el('strong', null, run.met + ' of ' + run.of), ' criteria met'), asks ? text('Waits for your answer') : run.gate ? checkMeter(run.gate) : text(run.activity || run.phase, 'clamp small')],
     bar(!dead && go('Watch', 'run/' + (job ? job.id : run.ticket)), !dead && job?.state === 'running' && canAct() && button('Stop', () => stopJob(job), { className: 'danger', disabled: app.busy }),

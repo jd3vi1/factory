@@ -5,6 +5,7 @@ import { isBasedOn, mainProblems, mainRef, planTicketBranch, readTicketBranches 
 import { rebaseOntoMain, unparkBranch, worktreeOf } from '../git/rebase.ts';
 import { nextPatch, versionSourceFor } from '../release/versionSources.ts';
 import { releasesInRun } from '../release/when.ts';
+import { giveConflict } from './conflict.ts';
 import { agentFor } from '../providers/index.ts';
 import { painter, useColor } from '../style.ts';
 import { writeBoard } from '../tickets/board.ts';
@@ -51,22 +52,26 @@ function switchToBranch(ctx: Context, ticket: Ticket, choice: AgentChoice, base:
   }
 }
 
+const FAILURE = 'gate-failure.txt';
+const runDir = (ctx: Context, ticket: Ticket) => join(ctx.root, ctx.config.paths.runs, ticket.id);
+
 /** Work left on an older main is brought up to date rather than refused. */
-function rebaseBranch(ctx: Context, ticket: Ticket, branch: string, main: string): Ticket {
+function rebaseBranch(ctx: Context, ticket: Ticket, branch: string, main: string): { ticket: Ticket; conflict: boolean } {
   const { main: mainBranch } = ctx.config.git;
   const p = painter(useColor());
   ctx.log(p.dim(`${branch} is behind ${mainBranch}; rebasing it onto ${main.slice(0, 7)}.`));
-  const rebased = rebaseOntoMain(ctx, branch, main);
+  const rebased = rebaseOntoMain(ctx, branch, main, { leaveConflicts: ctx.config.git.conflictRounds > 0 });
   if (rebased.action === 'stop') throw new Error(`${ticket.id}: ${rebased.message}`);
   const kept = rebased.keptChanges ? ', keeping its uncommitted work' : '';
   const moved = rebased.version ? `; its release moves to ${rebased.version}` : '';
   ctx.log(p.ok(`Rebased ${branch} (${rebased.commits} commits) onto ${mainBranch}${kept}${moved}.`));
   let current = reload(ctx, ticket) ?? ticket;
+  if (rebased.conflicts) return { conflict: true, ticket: giveConflict(ctx, { ticket: current, branch, paths: rebased.conflicts, failure: join(runDir(ctx, ticket), FAILURE) }) };
   // A ticket closed before the rebase is closed as the release it is now, not the one it was.
   const { done } = vocabulary(ctx.config).status;
   if (rebased.version && current.status === done && current.version !== rebased.version) current = moveTicket(ctx, current, done, rebased.version);
   writeBoard(ctx);
-  return current;
+  return { ticket: current, conflict: false };
 }
 
 export function enterTicketBranch(
@@ -79,6 +84,7 @@ export function enterTicketBranch(
   const base = readBase(ctx);
   let ticket = selected;
   let { branch, resumed } = checkout;
+  let conflict = false;
   if (branch === mainBranch) {
     switchToBranch(ctx, ticket, choice, base);
     branch = git('branch', '--show-current');
@@ -88,7 +94,7 @@ export function enterTicketBranch(
   }
   if (unparkBranch(git)) ctx.log(painter(useColor()).dim(`Put ${branch}'s parked work back, uncommitted.`));
   if (!isBasedOn(git, base.sha, 'HEAD')) {
-    ticket = rebaseBranch(ctx, ticket, branch, base.sha);
+    ({ ticket, conflict } = rebaseBranch(ctx, ticket, branch, base.sha));
     // The rebase may have brought a newer runner or config.
     restartOnNewCode();
   }
@@ -99,9 +105,9 @@ export function enterTicketBranch(
     takeover = takeoverPrompt(ctx, ticket, handedFrom, ticketBranch);
     recordHandoff(ctx, ticket, handedFrom, { provider: agent.provider.id, model: agent.model.id, effort: agent.effort });
   }
-  const logDir = join(ctx.root, ctx.config.paths.runs, ticket.id);
+  const logDir = runDir(ctx, ticket);
   return {
-    ticket, branch: ticketBranch, agent, base, takeover, start: git('rev-parse', 'HEAD'),
-    files: { logDir, log: join(logDir, 'check.log'), failure: join(logDir, 'gate-failure.txt'), schema: join(logDir, 'result.schema.json') },
+    ticket, branch: ticketBranch, agent, base, takeover, start: git('rev-parse', 'HEAD'), ...conflict && { conflictRounds: 1 },
+    files: { logDir, log: join(logDir, 'check.log'), failure: join(logDir, FAILURE), schema: join(logDir, 'result.schema.json') },
   };
 }

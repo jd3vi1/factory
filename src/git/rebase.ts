@@ -20,7 +20,7 @@ import type { Git } from './git.ts';
 export const WIP_SUBJECT = 'WIP: factory run rebase (put back uncommitted automatically)';
 
 export type RebaseResult =
-  | { action: 'rebased'; worktree: string; commits: number; keptChanges: boolean; version?: string }
+  | { action: 'rebased'; worktree: string; commits: number; keptChanges: boolean; version?: string; conflicts?: string[] }
   | { action: 'stop'; message: string };
 
 /** The worktree that has `branch` checked out, if any. */
@@ -200,12 +200,27 @@ function redoBookkeeping(ctx: Context, dir: string, kept: Bookkeeping): string |
   return version;
 }
 
+/** Where a branch is kept as it was before its conflicts were given to an agent. */
+export const beforeConflict = (branch: string) => `refs/factory/before-conflict/${branch}`;
+
+/** HEAD merged with `main` as a tree, with markers where they conflict. Undefined where Git is older than 2.38. */
+function mergedTree(gw: Git, main: string): string | undefined {
+  let said: string;
+  try {
+    said = gw('merge-tree', '--write-tree', '--name-only', main, 'HEAD');
+  } catch (error) {
+    said = String((error as { stdout?: unknown }).stdout ?? ''); // It exits 1 on a conflict.
+  }
+  return /^[0-9a-f]{40,64}(?=\s|$)/.exec(said)?.[0];
+}
+
 /**
  * Rebase `branch` onto `main` (a commit) in the worktree that has it checked out, keeping its
  * uncommitted work. Stops, changing nothing, when it can't: not checked out, another operation in
- * progress, or a conflict (listing the files and the command to rebase by hand).
+ * progress, or a conflict (listing the files and the command to rebase by hand). With `leaveConflicts` a conflict
+ * is left in the files for an agent instead, and the branch as it was is kept under `beforeConflict`.
  */
-export function rebaseOntoMain(ctx: Context, branch: string, main: string): RebaseResult {
+export function rebaseOntoMain(ctx: Context, branch: string, main: string, { leaveConflicts = false } = {}): RebaseResult {
   const { git } = ctx;
   const { main: mainBranch } = ctx.config.git;
   const dir = worktreeOf(git, branch);
@@ -304,6 +319,18 @@ export function rebaseOntoMain(ctx: Context, branch: string, main: string): Reba
       } catch {
         return { action: 'stop', message: `Rebasing ${branch} onto ${mainBranch} failed and could not be aborted. Check ${dir} (git status), then run git rebase --abort.` };
       }
+    }
+    const left = leaveConflicts && conflicts.some((path) => !kept.clean.has(path)) ? mergedTree(gw, main) : undefined;
+    if (left) {
+      // The whole of the branch as one uncommitted change on the new main, marked where the two disagree.
+      const whole = gw('rev-parse', 'HEAD');
+      gw('update-ref', `${beforeConflict(branch)}/${whole.slice(0, 12)}`, whole);
+      gw('reset', '--quiet', '--hard', main);
+      gw('read-tree', '-m', '-u', main, left);
+      for (const path of kept.clean) if (show(main, path) !== undefined) gw('checkout', main, '--', path);
+      gw('reset', '--quiet');
+      const version = redoBookkeeping(ctx, dir, kept);
+      return { action: 'rebased', worktree: dir, commits, keptChanges: true, conflicts: conflicts.filter((path) => !kept.clean.has(path)), ...(version && { version }) };
     }
     restore();
     const what = conflicts.length

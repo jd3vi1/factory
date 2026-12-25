@@ -28,7 +28,7 @@ export type Step = {
   /** Write the FACTORY_PORT_* variables to this file. */
   writePorts?: string;
   /** Wait this long, in milliseconds, after writing. */
-  sleep?: number;
+  sleep?: number; waitFor?: string;
   /** Never finish. */
   hang?: boolean;
   /** Tokens spent so far, reported before anything else happens. */

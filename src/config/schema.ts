@@ -67,6 +67,8 @@ export const configSchema = z.strictObject({
     tag: text.regex(/^[^\s]*\{version\}[^\s]*$/).default('v{version}'),
     mode: z.enum(['local', 'merge', 'pr']).default('local'),
     push: z.boolean().default(true),
+    /** How often a run gives its conflicts with a newer main to the agent before a person has to settle them. 0: never. */
+    conflictRounds: z.number().int().min(0).max(3).default(0),
   }).prefault({}),
   version: z.strictObject({ source: path.default('none') }).prefault({}),
   log: z.strictObject({
@@ -156,6 +158,8 @@ export const configSchema = z.strictObject({
     when: z.enum(['in-run', 'after-merge']).default('in-run'),
     /** How long a run or `factory release` waits for another release to finish. */
     lockWaitMinutes: minutes.default(60),
+    /** Run the gate again before a merge when only ticket files changed on main meanwhile. For a gate that reads them. */
+    gateAfterTicketEdits: z.boolean().default(false),
   }).prefault({}),
   protected: z.array(text).default(DEFAULT_PROTECTED),
   review: z.strictObject({

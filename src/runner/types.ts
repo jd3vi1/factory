@@ -37,6 +37,8 @@ export type TicketRun = {
   base: { sha: string; version: string | undefined };
   /** The branch's HEAD when building starts. */
   start: string;
+  /** How often its conflicts with main were given to the agent. */
+  conflictRounds?: number;
   /** Told to the first attempt after a handoff. */
   takeover: string;
   files: { logDir: string; log: string; failure: string; schema: string };

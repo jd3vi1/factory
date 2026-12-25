@@ -15,6 +15,7 @@ import { painter, useColor } from '../style.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import { approvalStands } from './approval.ts';
 import { amendTicket, catchUpWithMain, reopenOnBranch, sendBack } from './behind.ts';
+import { dropBeforeConflict } from './conflict.ts';
 import { NeedsHuman } from './human.ts';
 import { releaseTag } from './branch.ts';
 import { assertRefs } from './build.ts';
@@ -26,6 +27,7 @@ import { removedTests, removedTestsNote } from './removed-tests.ts';
 import { addNote } from '../tickets/store.ts';
 import { reviewWork } from './review.ts';
 import { setPhase } from './status.ts';
+import { commitEditsBeforeMerge } from './sync.ts';
 import { reload, type TicketRun } from './types.ts';
 
 function subject(ctx: Context, run: TicketRun): string {
@@ -97,18 +99,23 @@ function logEntry(ctx: Context, version: string | undefined, id: string): string
 const gateLine = (ctx: Context, run: TicketRun) => `Passed: ${gateNames(ctx, run)}`;
 
 /**
+ * `conflict`: the branch conflicts with main and is with the agent again, so it has to be built and committed first.
  * Releases are one at a time, and a merge is always of a branch checked against the main it lands on. A review
  * the change has outgrown is done again outside the lock, so others are not held up by it.
  */
-export async function publishTicket(ctx: Context, run: TicketRun, { inWorktree }: { inWorktree: boolean }): Promise<void> {
+export async function publishTicket(ctx: Context, run: TicketRun, { inWorktree }: { inWorktree: boolean }): Promise<'published' | 'conflict'> {
   for (;;) {
     const unreviewed = await withReleaseLock(ctx, async () => {
-      if (ctx.config.git.mode === 'merge' && ctx.git('rev-parse', mainRef(ctx)) !== run.base.sha) catchUpWithMain(ctx, run);
+      if (ctx.config.git.mode === 'merge') {
+        commitEditsBeforeMerge(ctx);
+        if (ctx.git('rev-parse', mainRef(ctx)) !== run.base.sha && catchUpWithMain(ctx, run)) return 'conflict' as const;
+      }
       if (ctx.config.review.enabled && !approvalStands(ctx, run)) return true;
       await release(ctx, run, inWorktree);
       return false;
     }, () => setPhase(run, 'waiting for the release lock'));
-    if (!unreviewed) return;
+    if (unreviewed === 'conflict') return 'conflict';
+    if (!unreviewed) return 'published';
     await reviewAgain(ctx, run);
   }
 }
@@ -151,7 +158,10 @@ async function release(ctx: Context, run: TicketRun, inWorktree: boolean): Promi
     logText: logEntry(ctx, version, ticket.id),
     ...notice && { notice },
   });
-  if (result.merged) noteMain(ctx);
+  if (result.merged) {
+    noteMain(ctx);
+    dropBeforeConflict(ctx, run.branch);
+  }
   if (result.mode === 'pr') rememberPull(ctx, run.branch, result.url);
   ctx.log(painter(useColor()).ok(result.message));
   if (gone.length) ctx.log(painter(useColor()).fail(`${ticket.id}: ${removedTestsNote(gone)}`));

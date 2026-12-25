@@ -6,6 +6,7 @@ import { isNewestEntry, logEntryUnfinished, logSettings } from '../release/log.t
 import { asksForTickets } from '../tickets/proposals.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { releasesInRun } from '../release/when.ts';
+import { leftMarkers } from './conflict.ts';
 import { currentVersion } from './prepare.ts';
 import { mainTicket } from './protected.ts';
 import { nextPatch } from '../release/versionSources.ts';
@@ -54,6 +55,8 @@ export function releaseGaps(ctx: Context, ticket: Ticket | undefined, base: { sh
     if (!isVersion(version) || version === baseVersion) gaps.push(`${ctx.config.version.source} needs a new version past ${baseVersion}`);
     if (ticket?.status === status.done && ticket.version !== version) gaps.push(`the ticket is done as ${ticket.version}, not ${version}`);
   }
+  const marked = leftMarkers(ctx, base.sha);
+  if (marked.length) gaps.push(`conflict markers are left in ${marked.join(', ')}`);
   const log = logSettings(ctx.config);
   if (!releasesInRun(ctx.config)) {
     if (log && ticket && !ticket.logText) gaps.push('the ticket file needs "logText": { "built": "…", "checked": "…" } for the release log');

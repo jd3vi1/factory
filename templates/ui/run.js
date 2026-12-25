@@ -1,5 +1,5 @@
 /** One run: how far it is, what it says, and what to do when it has ended. */
-import { act, agentName, app, ask, back, bar, button, canAct, can, card, checkMeter, clock, dim, el, go, icon, link, list, navigate, openRow, part, read, redraw, remember, send, tag, text, track } from './core.js';
+import { act, agentName, app, ask, back, bar, button, canAct, can, card, checkMeter, clock, dim, el, go, icon, link, list, navigate, openRow, part, read, redraw, remember, send, tag, text, track, waitText } from './core.js';
 import { liveButtons, questionBox, stopJob } from './today.js';
 import { drafted, glance, jobTitle, readable, STATES, tail } from './glance.js';
 
@@ -78,6 +78,7 @@ function ending(git) {
 /** How far one ticket's run is, from its status file. */
 function progress(run, today) {
   if (run.state === 'dead') return card(el('div', { className: 'bar' }, tag('Broke off', 'bad')), text('It ended without a word during: ' + run.phase + '. The work so far is kept.'));
+  if (run.waits) return card(el('div', { className: 'bar' }, tag('Waits for ' + run.waits.id, 'info')), text(waitText(run)));
   const checks = run.gate || /gate|check/.test(run.phase);
   return [
     track(checks ? 3 : 2, run.question ? 'warn' : 'info', run.question ? 'Waits for your answer' : run.gate ? 'Running the checks' : checks ? run.phase : 'Building'),

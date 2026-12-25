@@ -140,8 +140,8 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
   const mains = new Map(loadTickets(ctx).map((ticket) => [ticket.id, fingerprint(ticket)]));
   // Times are sent as instants, so an unchanged project gives an unchanged answer.
   const runs = working.map((run) => {
-    const { ticket, provider, model, phase, activity, gate, state, branch, startedAt, lastOutputAt } = run;
-    return { ticket, provider, model, phase, activity: activity ?? null, gate: gate ?? null, state, branch, startedAt, lastOutputAt, ...liveSide(ctx, run) };
+    const { ticket, provider, model, phase, waits, activity, gate, state, branch, startedAt, lastOutputAt } = run;
+    return { ticket, provider, model, phase, ...(waits && { waits }), activity: activity ?? null, gate: gate ?? null, state, branch, startedAt, lastOutputAt, ...liveSide(ctx, run) };
   });
   const { mode, main, push } = ctx.config.git;
   const links = linkTickets(ctx, tickets);

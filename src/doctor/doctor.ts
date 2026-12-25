@@ -35,7 +35,7 @@ export type DoctorConfig = {
   project: { ticketPrefix: string };
   paths: { tickets: string; board: string; guide: string };
   tickets?: { statuses?: { done?: { id: string }; wontfix?: { id: string } } };
-  git: { main: string; remote: string; mode: 'merge' | 'pr' | 'local'; push?: boolean };
+  git: { main: string; remote: string; mode: 'merge' | 'pr' | 'local'; push?: boolean; conflictRounds?: number };
   gate: DoctorStep[];
   quickCheck?: DoctorStep[];
   ports?: { reserved?: number[]; probe?: Record<string, number>; perRun?: { base: number; size: number } };
@@ -245,6 +245,13 @@ function gitChecks<C extends DoctorConfig, T extends DoctorTicket>(
   const hasMain = git('rev-parse', '--verify', '--quiet', `refs/heads/${main}`).status === 0;
   add('git', 'error', hasMain ? undefined : `There is no "${main}" branch with a commit`, `The main branch "${main}" exists`,
     'Commit once, or set "git.main" to the branch you work from');
+
+  if (config.git.conflictRounds) {
+    const version = /(\d+)\.(\d+)[\d.]*/.exec(git('--version').stdout);
+    const old = !version || Number(version[1]) < 2 || (Number(version[1]) === 2 && Number(version[2]) < 38);
+    add('git-version', 'warning', old ? `Git ${version?.[0] ?? '(version unknown)'} cannot give conflicts to an agent (git.conflictRounds); they wait for a person` : undefined,
+      'Git can give conflicts to an agent', 'Install Git 2.38 or newer');
+  }
 
   const url = git('remote', 'get-url', remote);
   const hasRemote = url.status === 0;

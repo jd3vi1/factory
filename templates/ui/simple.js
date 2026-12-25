@@ -137,7 +137,7 @@ function news(today) {
   return [
     el('section', null, el('h2', null, 'Being made now'),
       writing.some((job) => job.state === 'running') && el('p', null, el('strong', null, 'A wish is being written out as a plan'), el('span', { className: 'line dim' }, 'You will be asked to read it in a few minutes.')),
-      today.runs.filter((run) => run.state === 'running').map((run) => el('p', null, link(titled(run) || run.ticket, 'ticket/' + enc(run.ticket), { className: 'title' }), el('span', { className: 'line dim' }, 'Started ', el('span', { since: run.startedAt }), ' ago. You will be asked when there is something to see.'))),
+      today.runs.filter((run) => run.state === 'running').map((run) => el('p', null, link(titled(run) || run.ticket, 'ticket/' + enc(run.ticket), { className: 'title' }), run.waits ? el('span', { className: 'line dim' }, 'Waits for ' + run.waits.id + ', which changes the same file') : el('span', { className: 'line dim' }, 'Started ', el('span', { since: run.startedAt }), ' ago. You will be asked when there is something to see.'))),
       starting(today).map((id) => el('p', null, el('strong', null, titled(app.rows?.get(id) || { title: id })), el('span', { className: 'line dim' }, soon(kept(today, id) || {})))),
       !writing.some((job) => job.state === 'running') && !starting(today).length && !today.runs.some((run) => run.state === 'running') && dim('Nothing right now.')),
     made(today).length > 0 && el('section', null, el('h2', null, 'Made, to look at'), dim('Someone technical puts these into the project.'),

@@ -35,6 +35,8 @@ if (step.writeEnv) writeFileSync(step.writeEnv, process.env.FACTORY_RUN ?? '');
 // The port variables the runner handed out, to a file.
 if (step.writePorts) writeFileSync(step.writePorts, JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith('FACTORY_PORT_')))));
 if (step.sleep) await new Promise((resolve) => setTimeout(resolve, step.sleep));
+// Works until a test makes this file, so the order of two runs does not hang on their speed.
+for (const until = Date.now() + 90_000; step.waitFor && !existsSync(step.waitFor) && Date.now() < until;) await new Promise((resolve) => setTimeout(resolve, 50));
 for (const path of step.remove ?? []) rmSync(path, { force: true });
 if (step.writePid) writeFileSync(step.writePid, String(process.pid));
 if (step.usage) console.log(JSON.stringify({ type: 'usage', ...step.usage }));

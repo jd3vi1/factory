@@ -6,13 +6,14 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { cpSync, existsSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Context } from '../context.ts';
 import { CONFIG_FILE } from '../config/defaults.ts';
 import { isBasedOn, mainRef } from '../git/branches.ts';
 import { agentFor, formatSpec, isInstalled } from '../providers/index.ts';
 import { ensureBatchWorktree, gitIn, removeWorktree, worktreeDir } from '../git/worktree.ts';
-import type { Lock } from '../lock/lock.ts';
-import { LOCKS_ENV, lockTicket, Taken, withReleaseLock } from '../lock/runner.ts';
+import { tryLock, type Lock } from '../lock/lock.ts';
+import { LOCKS_ENV, locksDir, lockTicket, Taken, withReleaseLock } from '../lock/runner.ts';
 import { releasesInRun } from '../release/when.ts';
 import { readStatus, writeStatus } from '../runner-status/status.ts';
 import { painter, useColor } from '../style.ts';
@@ -31,6 +32,7 @@ import { takePorts, type RunPorts } from './run-ports.ts';
 import { logSkip, pendingReleases, withBranchRecords } from './select.ts';
 import { bringMainUpToDate, commitTicketEdits } from './sync.ts';
 import type { AgentChoice } from './types.ts';
+import { clashElsewhere, endWait, showWait, type Clash } from './waits.ts';
 import { branchInWorktree, installOnce, lines } from './worktree-ticket.ts';
 
 /** Set on a parallel child, which then ends with one line saying why it stopped. */
@@ -41,6 +43,9 @@ export const LIMITED_MARK = 'factory-limited: ';
 
 /** How long children get to stop after Ctrl-C before they are killed. */
 const STOP_GRACE_MS = 15_000;
+
+/** How often a ticket that waits for another run looks whether it may start. */
+const LOOK_AGAIN_MS = 1000;
 
 export type ParallelOptions = { limit: number; ids?: string[]; epic?: string; choice: AgentChoice; retries: number; rerun: boolean;
   /** Pass the one named ticket to this agent, with the work on its branch. */
@@ -170,7 +175,7 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
   const limited = new Map<string, number | null>();
   const agentOf = (ticket: Ticket) => {
     const branch = Object.keys(ctx.providers).find((provider) => git('branch', '--list', `${provider}/${ticket.id}`));
-    return agentFor(agentSettings(ctx), ticket.recommended, choice, branch).provider.id;
+    return agentFor(agentSettings(ctx), ticket.recommended, choice, branch);
   };
   const isOut = (agent: string) => {
     const until = limited.get(agent);
@@ -179,7 +184,7 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
   /** Why no ticket should start on this ticket's agent now. */
   const outOfUsage = (ticket: Ticket) => {
     if (!limited.size) return undefined;
-    const agent = agentOf(ticket);
+    const agent = agentOf(ticket).provider.id;
     if (!isOut(agent)) return undefined;
     const until = limited.get(agent)!;
     return `${agent} is out of usage${until === null ? '' : ` until ${resetTime(until)}`}`;
@@ -286,12 +291,21 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
   const running = new Map<string, Promise<void>>();
   const pending = [...queue];
   const files = new Map(queue.map((ticket) => [ticket.id, sharedFiles(ctx, ticket)]));
-  const held = new Set<string>();
+  /** What each waiting ticket was last said to wait for. */
+  const held = new Map<string, string>();
+  const hold = (ticket: Ticket, other: Clash, said: string) => {
+    if (held.get(ticket.id) === other.id) return;
+    held.set(ticket.id, other.id);
+    ctx.log(p.dim(said));
+    showWait(ctx, ticket.id, agentOf(ticket), other);
+  };
+  const letGo = (id: string) => { if (held.delete(id)) endWait(ctx, id); };
   /** A running ticket that starts from the same file: side by side they would conflict, one after the other they don't. */
   const clash = (ticket: Ticket) => (mode !== 'merge' ? undefined
     : [...running.keys()].flatMap((id) => files.get(ticket.id)!.filter((path) => files.get(id)!.includes(path)).map((path) => ({ id, path })))[0]);
   try {
     for (;;) {
+      let lookAgain = false;
       for (const ticket of [...pending]) {
         if (interrupted || running.size >= limit) break;
         if ((ticket.dependsOn ?? []).some((id) => !landed(id))) continue;
@@ -299,20 +313,38 @@ export async function runParallel(ctx: Context, options: ParallelOptions): Promi
         if (!instead && outOfUsage(ticket)) continue;
         const other = clash(ticket);
         if (other) {
-          if (!held.has(ticket.id)) ctx.log(p.dim(`${ticket.id} waits for ${other.id}: both start from ${other.path}.`));
-          held.add(ticket.id);
+          hold(ticket, other, `${ticket.id} waits for ${other.id}: both start from ${other.path}.`);
           continue;
         }
-        pending.splice(pending.indexOf(ticket), 1);
-        running.set(ticket.id, runOne(ticket, instead).then((outcome) => {
-          outcomes.set(ticket.id, outcome);
-          running.delete(ticket.id);
-        }));
+        // One process at a time looks and takes a ticket, so two that clash cannot both start.
+        const turn = tryLock(locksDir(ctx), 'starts');
+        if ('holder' in turn) {
+          lookAgain = true;
+          continue;
+        }
+        try {
+          const far = mode === 'merge' ? clashElsewhere(ctx, files.get(ticket.id)!, new Set(running.keys()), (one) => sharedFiles(ctx, one)) : undefined;
+          if (far) {
+            lookAgain = true;
+            hold(ticket, far, `${ticket.id} waits for ${far.id}, which another run is building: both change ${far.path}.`);
+            continue;
+          }
+          letGo(ticket.id);
+          pending.splice(pending.indexOf(ticket), 1);
+          // It takes the ticket's lock before its first pause, so while this process still has the turn.
+          running.set(ticket.id, runOne(ticket, instead).then((outcome) => {
+            outcomes.set(ticket.id, outcome);
+            running.delete(ticket.id);
+          }));
+        } finally {
+          turn.release();
+        }
       }
-      if (!running.size) break;
-      await Promise.race(running.values());
+      if (!running.size && !lookAgain) break;
+      await Promise.race([...running.values(), ...lookAgain ? [sleep(LOOK_AGAIN_MS)] : []]);
     }
   } finally {
+    for (const id of [...held.keys()]) letGo(id);
     process.off('SIGINT', interrupt).off('SIGTERM', interrupt);
     clearTimeout(killTimer);
   }

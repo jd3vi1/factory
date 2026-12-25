@@ -66,10 +66,12 @@ const GROUPS: { title: string; fields: Field[] }[] = [
   { title: 'When a ticket is finished', fields: [
     { key: 'git.mode', label: 'Finished work', type: 'choice', options: [['local', 'Waits for you to merge'], ['merge', 'Merges into main by itself'], ['pr', 'Opens a pull request']], ask: 'This decides what happens to finished work: it waits for you, merges into main by itself, or becomes a pull request.' },
     { key: 'git.push', label: 'Push to the remote', type: 'switch', ask: 'With this on, merged work and tags are sent to the remote. With it off, they stay on this computer.' },
+    { key: 'git.conflictRounds', label: 'Times an agent may settle a conflict with main', type: 'number', unit: '0 to 3', hint: '0: a conflict waits for you. Each time uses your agent’s allowance.' },
     { key: 'release.when', label: 'Release', type: 'choice', options: [['in-run', 'During the run'], ['after-merge', 'After the merge, when you ask']], ask: 'This decides when a new version is made: during each run, or only when you release after merging.' },
     { key: 'release.requireCriteria', label: 'Release only with every criterion ticked', type: 'switch' },
     { key: 'version.source', label: 'Version number is in', type: 'choice', options: ['none', 'package.json', 'pyproject.toml', 'Cargo.toml', 'VERSION'].map((one) => [one, one === 'none' ? 'Nowhere (no versions)' : one]) },
     { key: 'release.lockWaitMinutes', label: 'Wait for another release', type: 'number', unit: 'minutes' },
+    { key: 'release.gateAfterTicketEdits', label: 'Check again when only tickets changed on main', type: 'switch', hint: 'For checks that read the ticket files.' },
     { key: 'plan.approval', label: 'Ask me to approve the plan first', type: 'switch' },
     { key: 'review.enabled', label: 'Another agent reviews first', type: 'switch' },
     { key: 'review.agent', label: 'Reviewer', type: 'text', hint: 'agent/model/effort, such as claude/opus. Empty: claude/opus.' },

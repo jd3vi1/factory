@@ -1,7 +1,7 @@
 /** `status`: the runs recorded in this checkout and in the repository's other worktrees. */
 import { join } from 'node:path';
 import type { Context } from '../context.ts';
-import { readStatuses, renderStatus, statusData, type RunStatus } from '../runner-status/status.ts';
+import { isAlive, readStatuses, renderStatus, statusData, type RunStatus } from '../runner-status/status.ts';
 
 function worktrees(ctx: Context): string[] {
   try {
@@ -15,8 +15,9 @@ function worktrees(ctx: Context): string[] {
 export function allRuns(ctx: Context): RunStatus[] {
   const { runs } = ctx.config.paths;
   const folders = [...new Set([ctx.root, ...worktrees(ctx)])].map((root) => join(root, runs));
+  // A wait whose process is gone left nothing behind.
   // A parallel run's record is copied here when it ends, and a folder can have two paths: each run is listed once.
-  return [...new Map(folders.flatMap(readStatuses).map((run) => [`${run.ticket}:${run.startedAt}:${run.pid}`, run])).values()]
+  return [...new Map(folders.flatMap(readStatuses).filter((run) => !run.waits || isAlive(run.pid)).map((run) => [`${run.ticket}:${run.startedAt}:${run.pid}`, run])).values()]
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
 }
 

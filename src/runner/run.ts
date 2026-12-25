@@ -93,13 +93,15 @@ export async function runQueue(ctx: Context, options: RunOptions, session: Sessi
       startStatus(ctx, run, 'preparing');
       recoverRecords(ctx, run.ticket);
       try {
-        if (run.ticket.status !== vocabulary(ctx.config).status.done) {
-          const { version, feedback } = prepareTicket(ctx, run);
-          if (needsPlan(ctx, reload(ctx, run.ticket)!)) await planTicket(ctx, run);
-          await buildTicket(ctx, run, { version, feedback, retries, rerun });
-          commitTicket(ctx, run);
-        } else await commitClosedTicket(ctx, run);
-        await publishTicket(ctx, run, session);
+        // Again when its conflicts with a newer main were given back to the agent.
+        do {
+          if (run.ticket.status !== vocabulary(ctx.config).status.done) {
+            const { version, feedback } = prepareTicket(ctx, run);
+            if (needsPlan(ctx, reload(ctx, run.ticket)!)) await planTicket(ctx, run);
+            await buildTicket(ctx, run, { version, feedback, retries, rerun });
+            commitTicket(ctx, run);
+          } else await commitClosedTicket(ctx, run);
+        } while (await publishTicket(ctx, run, session) === 'conflict');
       } catch (error) {
         if (!(error instanceof NeedsHuman)) {
           setPhase(run, 'stopped');

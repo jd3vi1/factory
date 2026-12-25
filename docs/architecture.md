@@ -21,6 +21,8 @@
 | `src/runner/planning.ts`, `src/tickets/plan.ts` | The planning run, and what a plan means for a ticket (`needsPlan`, `acceptPlan`) |
 | `src/tickets/proposals.ts`, `src/tickets/links.ts` | The tickets a plan proposes and their creation when it is approved; what kind of work a ticket is, what it is linked to and which piece of work it belongs to |
 | `src/runner/human.ts`, `src/tickets/human.ts`, `records.ts` | `needs-human`: asking, setting the branch aside, answering, and reading tickets as their branches have them |
+| `src/runner/conflict.ts` | `git.conflictRounds`: giving a branch's conflicts with main back to the agent, and the check for markers left behind |
+| `src/runner/waits.ts` | Which ticket of another run works on the same file, and the record that shows the wait |
 | `src/runner/protected.ts` | Paths and JSON keys a run may not release by itself, read from main; `allows` |
 | `src/runner/removed-tests.ts` | Names the test files a run deleted, without holding the release |
 | `src/providers/` | one adapter per agent CLI, plus `stub` for tests |

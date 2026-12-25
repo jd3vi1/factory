@@ -294,6 +294,12 @@
         "push": {
           "default": true,
           "type": "boolean"
+        },
+        "conflictRounds": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
         }
       },
       "additionalProperties": false
@@ -760,6 +766,10 @@
         "lockWaitMinutes": {
           "default": 60,
           "$ref": "#/$defs/__schema27"
+        },
+        "gateAfterTicketEdits": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "additionalProperties": false

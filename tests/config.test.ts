@@ -90,7 +90,7 @@ describe('config', () => {
     expect(config.project.ticketDigits).toBe(3);
     expect(config.paths).toMatchObject({ tickets: 'queue', board: 'queue/BOARD.md', guide: 'AGENTS.md', runs: '.cache/ticket-runs' });
     expect(config.paths.log).toBeUndefined();
-    expect(config.git).toEqual({ main: 'main', remote: 'origin', tag: 'v{version}', mode: 'local', push: true });
+    expect(config.git).toEqual({ main: 'main', remote: 'origin', conflictRounds: 0, tag: 'v{version}', mode: 'local', push: true });
     expect(config.version.source).toBe('none');
     expect(config.commands.run).toBe('factory run');
     expect(config.tickets.statuses.done.id).toBe('done');

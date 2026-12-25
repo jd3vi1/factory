@@ -1,5 +1,5 @@
 /** One ticket: first what it asks of the person, then what it is, and everything that can be done with it. */
-import { act, agentName, app, ask, back, bar, button, can, canAct, card, checkMeter, chip, clear, count, dim, el, field, go, goOn, list, mergeSteps, navigate, openRow, outbox, part, read, redraw, remember, send, sendWords, tag, text, toast, track, unsend, valueOf } from './core.js';
+import { act, agentName, app, ask, back, bar, button, can, canAct, card, checkMeter, chip, clear, count, dim, el, field, go, goOn, list, mergeSteps, navigate, openRow, outbox, part, read, redraw, remember, send, sendWords, tag, text, toast, track, unsend, valueOf, waitText } from './core.js';
 import { about, approve, askChanges, fileRoute, held, lineCounts, mayChange, picture } from './files.js';
 import { fold, isShort, prose } from './reading.js';
 import { offered, pickProposals, proposals } from './proposals.js';
@@ -142,6 +142,7 @@ function asked(ticket) {
     const job = run && jobOf(run), where = 'run/' + enc(job ? job.id : id);
     if (run?.state === 'dead') return { head: 'Broke off', tone: 'bad', body: [text('It ended without a word during: ' + run.phase + '. The work so far is kept.')], main: [canAct() && go('Go on', route, { className: 'button primary' })] };
     if (run?.question) return { head: 'Question', tone: 'warn', words: 'Waits for your answer', body: [...questionBox(run), liveButtons(run)], main: [go('Watch', where, { className: 'button' })] };
+    if (run?.waits) return { head: 'Waits its turn', tone: 'info', words: 'Waits for ' + run.waits.id, body: [text(waitText(run))], main: [go('Watch', where, { className: 'button' })] };
     return {
       head: 'Being built', tone: 'info', words: run?.gate ? 'Running the checks' : 'Being built',
       body: [text(run?.activity || run?.phase || ticket.live), run?.gate && checkMeter(run.gate), run && liveButtons(run), dim('It can be changed again when the run ends.')],

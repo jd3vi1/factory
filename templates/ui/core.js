@@ -63,11 +63,14 @@ export const text = (value, className = '') => el('p', { className: 'text ' + cl
 export const dim = (...children) => el('p', { className: 'dim small' }, ...children);
 /** tone: '', 'info', 'warn', 'bad' or 'good' */
 export const tag = (label, tone = '', mark) => el('span', { className: 'tag ' + tone }, mark && icon(mark), label);
+/** Why a run has not started: another one works on the same file. */
+export const waitText = ({ waits }) => waits.id + ' is changing ' + waits.path + ' too. This starts by itself when ' + waits.id + ' ends.';
 const APPROVE = { plan: 'Approve a plan', design: 'Approve a design', build: 'Review a build' };
 const LIVE = { plan: 'Planning', design: 'Drawing', build: 'Building' };
 /** Where a ticket stands: the words, the colour and the picture of its chip. Amber waits for you, blue is at work. */
 export function stand(row) {
   const { mode, group } = row, needs = row.needs?.kind ?? row.needs, halt = row.stopped?.kind ?? row.stopped;
+  if (row.live && row.waitsFor) return ['Waits for ' + row.waitsFor, 'info', mode];
   if (row.live) return [row.checking ? 'Running checks' : LIVE[mode], 'info', mode];
   if (needs === 'approve') return [APPROVE[mode], 'warn', mode === 'build' ? 'review' : mode];
   if (needs === 'merge') return ['Ready to merge', 'warn', 'review'];

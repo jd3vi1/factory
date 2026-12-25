@@ -43,6 +43,8 @@
 | `release.requireCriteria` | `true` | Refuse to release with an unchecked criterion |
 | `protected` | the runner's config, CI workflows, test, lint and typecheck settings, `package.json` scripts | Globs (or `<glob>#<key-glob>` for keys of a JSON file) a run may not change and release by itself; `[]` turns it off |
 | `release.when` | `in-run` | `after-merge`: a run bumps, logs and tags nothing; `factory release` does, once the work is in main (below) |
+| `git.conflictRounds` | `0` | How often a run gives its conflicts with a newer main back to the agent (0 to 3) before a person has to settle them. See [parallel.md](parallel.md#conflicts) |
+| `release.gateAfterTicketEdits` | `false` | Run the gate again before a merge even when only ticket files changed on main meanwhile. Turn it on when your gate reads the ticket files |
 | `release.lockWaitMinutes` | `60` | How long a run or `factory release` waits for another release before giving up |
 | `prompt.rules` | built in | Paragraphs that open every prompt. `{ticketId}`, `{guide}`, `{version}`, `{logPath}`, `{reservedPorts}`, `{tickets}`, `{run}`, `{verify}` and `{port:<name>}` are filled in |
 

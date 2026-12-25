@@ -21,6 +21,8 @@ export type RunStatus = {
   worktree: string;
   /** The OpenCode session of a live run, by which its live view is opened. */
   live?: { session: string };
+  /** Not started: another run's ticket works on the same file. */
+  waits?: { id: string; path: string };
   /** What the agent is waiting to be told. */
   question?: LiveQuestion;
 };
