@@ -13,6 +13,8 @@ export interface Option {
   short?: string;
   /** The value's placeholder, e.g. `number`. Omit for a flag. */
   arg?: string;
+  /** May be given several times. */
+  many?: boolean;
   desc: string;
   values?: Values;
   default?: string;
@@ -209,9 +211,9 @@ type ParseOptions<S extends string, B extends string> =
  * Name the string and flag options in the type arguments so `values` stays typed.
  */
 export function parseOptionsOf<S extends string, B extends string>(cli: Cli, defaults: Readonly<Record<string, string | boolean>> = {}): ParseOptions<S, B> {
-  const out: Record<string, { type: 'string' | 'boolean'; short?: string; default?: string | boolean }> = {};
+  const out: Record<string, { type: 'string' | 'boolean'; multiple?: true; short?: string; default?: string | boolean }> = {};
   for (const o of [...(cli.options ?? []), ...cli.commands.flatMap((c) => c.options ?? [])]) {
-    out[o.name] = { type: o.arg ? 'string' : 'boolean', ...(o.short && { short: o.short }), ...(o.name in defaults && { default: defaults[o.name]! }) };
+    out[o.name] = { type: o.arg ? 'string' : 'boolean', ...(o.many && { multiple: true }), ...(o.short && { short: o.short }), ...(o.name in defaults && { default: defaults[o.name]! }) };
   }
   return out as ParseOptions<S, B>;
 }

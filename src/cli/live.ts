@@ -2,10 +2,13 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import type { Context } from '../context.ts';
+import { answerRun, liveRun } from '../live/answer.ts';
 import { pairingCode, stopOrphans } from '../live/run.ts';
 import { activeSessions, ensureServer, findServer, ServerBusy, stopServer, type LiveServer } from '../live/server.ts';
 import { opencodeEnv } from '../providers/opencode.ts';
-import { openCommand } from './open.ts';
+import { painter, useColor } from '../style.ts';
+import { readTicket } from '../tickets/store.ts';
+import { openCommand } from '../open.ts';
 
 export type LiveValues = { start?: boolean; stop?: boolean; force?: boolean; open?: boolean };
 
@@ -53,4 +56,15 @@ export async function liveCommand(ctx: Context, values: LiveValues): Promise<num
   const [opener, args] = openCommand(address, process.platform, '');
   if (spawnSync(opener, args, { stdio: 'ignore' }).status !== 0) ctx.log(`Open this within 5 minutes; it works once:\n  ${address}`);
   return 0;
+}
+
+/** Pass `text` to the ticket's run when it is asking something. False when no run is. */
+export async function answerRunning(ctx: Context, given: string, text: string): Promise<boolean> {
+  const { id } = readTicket(ctx, given);
+  const question = liveRun(ctx, id)?.question;
+  if (!question) return false;
+  if (!text.trim()) throw new Error(`Say what to answer: ${ctx.commands.tickets} answer ${id} "<text>"`);
+  if (!await answerRun(ctx, id, question.id, text)) throw new Error(`Nothing was sent: ${id}'s question was settled meanwhile. See ${ctx.commands.tickets} show ${id}.`);
+  ctx.log(painter(useColor()).ok(`Answered ${id}. The run goes on.`));
+  return true;
 }

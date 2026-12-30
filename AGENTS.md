@@ -12,5 +12,6 @@ A ticket board and queue runner for coding agents. Tickets are JSON files in the
 6. **Off means unchanged.** Every new station is a setting, with a test that the default behaviour stays the same.
 7. **Errors say what to do next**, with the exact command, using the project's own command names.
 8. **Docs with the change.** A new command, flag or setting is in the CLI spec, `schema.json` and `docs/` in the same commit.
+9. **One core, two faces.** What the CLI can do the board can do, and the other way round. Rules, state and caching live in core modules; `src/ui` and `src/cli` only parse input and present output.
 
 Check: `npm run check` (typecheck, lint, tests, build).

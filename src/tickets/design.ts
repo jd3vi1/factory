@@ -5,7 +5,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Context } from '../context.ts';
-import { mainRef, readTicketBranches } from '../git/branches.ts';
+import { workBranches } from '../git/heads.ts';
 import { splitSpec } from '../providers/index.ts';
 import { designsNamed, isClosed, missingDesigns } from './queue.ts';
 import { vocabulary, type Recommended, type Ticket } from './schema.ts';
@@ -25,8 +25,7 @@ export const madeDesigns = (ctx: Context, ticket: Ticket) =>
 export const drawnBy = (ctx: Context, tickets: Ticket[], folder: string) =>
   tickets.find((ticket) => ticket.design === folder && !isClosed(ctx, ticket));
 
-const hasWork = (ctx: Context, id: string) =>
-  readTicketBranches(ctx.git, Object.keys(ctx.providers), id, mainRef(ctx)).some(({ ahead, uncommitted }) => ahead > 0 || uncommitted);
+const hasWork = (ctx: Context, id: string) => workBranches(ctx, id).length > 0;
 
 /** Why no design ticket can be made for this one, or undefined. */
 function refusal(ctx: Context, ticket: Ticket): string | undefined {

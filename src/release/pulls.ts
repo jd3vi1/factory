@@ -33,6 +33,9 @@ export function keptPull(ctx: Context, branch: string): string | undefined {
   return kept && /^https?:\/\//.test(kept) ? kept : undefined;
 }
 
+/** Every branch the remote is known to have, so that one listing answers for all tickets. */
+export const remoteBranches = (remote: string) => ['for-each-ref', '--format=%(refname)', `refs/remotes/${remote}`];
+
 /** Whether `factory merge` merges the pull request of `branch`, rather than the branch here. */
 export const mergesPull = (ctx: Context, branch: string) => ctx.config.git.mode === 'pr' || (ctx.config.git.mode === 'merge' && keptPull(ctx, branch) !== undefined);
 
@@ -44,7 +47,7 @@ export function pullLink(ctx: Context, branch: string): { url: string; label: st
   const kept = keptPull(ctx, branch);
   if (kept) return { url: kept, label: 'Open the pull request' };
   const { remote, main } = ctx.config.git;
-  if (!hasRemote(ctx) || !ctx.git('for-each-ref', '--format=%(refname)', `refs/remotes/${remote}/${branch}`)) return null;
+  if (!hasRemote(ctx) || !ctx.git(...remoteBranches(remote)).split('\n').includes(`refs/remotes/${remote}/${branch}`)) return null;
   const url = compareUrl(ctx.git('remote', 'get-url', remote), main, branch);
   return url ? { url, label: 'Find the pull request' } : null;
 }

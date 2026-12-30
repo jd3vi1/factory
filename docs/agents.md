@@ -47,7 +47,7 @@ A ticket asks for `claude`, `codex`, `agy` or `opencode`, written `<agent>/<mode
 ## Pick and finish a ticket
 
 1. `factory next`, or `factory show <id> --brief`.
-2. No ticket? `factory new <type> <priority> "<epic>" "<title>"`, fill in `what` and `criteria`, then `factory recommend <id> <agent>/<model>[/<effort>] "<why>"`.
+2. No ticket? `factory new <type> <priority> "<epic>" "<title>" --what "<why>" --criterion "<check>"`, with `--criterion` once for each, then `factory recommend <id> <agent>/<model>[/<effort>] "<why>"`.
 3. `factory move <id> in-progress`, and do that ticket only. New problems become new tickets.
 4. Tick each criterion after verifying it. Run every `gate` command.
 5. `factory move <id> done`, with the release version if the project has one. Commit only if asked.

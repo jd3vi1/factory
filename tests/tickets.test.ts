@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { openCommand, openFiles } from '../src/cli/open.ts';
+import { openCommand, openFiles } from '../src/open.ts';
 import { buildPrompt } from '../src/runner/prompt.ts';
 import { decorate, painter, useColor } from '../src/style.ts';
 import { renderBoard } from '../src/tickets/board.ts';

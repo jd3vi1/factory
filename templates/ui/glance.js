@@ -58,6 +58,6 @@ export function jobTitle({ kind, ids, epic }) {
 }
 
 export const STATES = {
-  running: ['Running', 'info'], stopping: ['Stopping', 'warn'], finished: ['Finished', 'good'], 'needs you': ['Needs you', 'warn'],
-  'budget reached': ['Budget reached', 'warn'], stopped: ['Stopped', ''], failed: ['Failed', 'bad'],
+  running: ['Running', 'work'], stopping: ['Stopping', 'wait'], finished: ['Finished', 'good'], 'needs you': ['Needs you', 'approve'],
+  'budget reached': ['Budget reached', 'limit'], stopped: ['Stopped', 'wait'], failed: ['Failed', 'bad'],
 };

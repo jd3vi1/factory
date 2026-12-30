@@ -1,5 +1,5 @@
 /** One ticket: first what it asks of the person, then what it is, and everything that can be done with it. */
-import { act, agentName, app, ask, back, bar, button, can, canAct, card, checkMeter, chip, clear, count, dim, el, field, go, goOn, list, mergeSteps, navigate, openRow, outbox, part, read, redraw, remember, send, sendWords, tag, text, toast, track, unsend, valueOf, waitText } from './core.js';
+import { act, agentName, app, ask, back, bar, button, can, canAct, checkMeter, chip, clear, count, dim, el, field, go, goOn, list, mergeSteps, navigate, openRow, outbox, part, read, redraw, remember, send, sendWords, stand, tag, text, toast, track, typeTag, unsend, valueOf, waitText } from './core.js';
 import { about, approve, askChanges, fileRoute, held, lineCounts, mayChange, picture } from './files.js';
 import { fold, isShort, prose } from './reading.js';
 import { offered, pickProposals, proposals } from './proposals.js';
@@ -38,7 +38,7 @@ async function askMerge(ticket) {
   const { mode, main, push } = app.today.git;
   const { pull } = ticket.needs;
   ask({
-    title: 'Merge ' + ticket.id + '?', label: 'Merge',
+    title: 'Merge ' + ticket.id + '?', label: 'Merge', final: true,
     note: [ticket.title, '', pull ? 'Its pull request is merged into ' + main + ' on your Git host.' : 'Its branch is merged into ' + main + '. If ' + main + ' has moved, the branch is brought up to date and checked again first.',
       !pull && (push && mode !== 'local' ? main + ' is then pushed to the remote.' : 'Nothing is pushed.'), mergeSteps(app.today.git), 'This cannot be undone from the board.'].filter((one) => one !== false).join('\n'),
     fields: releases ? [{ key: 'release', label: 'Release it too', type: 'checkbox', hint: 'Runs the release after the merge.' }] : [],
@@ -112,7 +112,7 @@ const picks = () => remember('picks', {});
 function answerBox(ticket) {
   const key = 'answer:' + ticket.id, waiting = outbox().find((one) => one.id === ticket.id);
   if (waiting) {
-    return [tag(waiting.problem ? 'Not sent' : 'Waiting to send', waiting.problem ? 'bad' : 'info'), text(waiting.text), dim(waiting.problem || 'Kept on this device. It is sent when you are back online.'),
+    return [tag(waiting.problem ? 'Not sent' : 'Waiting to send', waiting.problem ? 'bad' : 'wait'), text(waiting.text), dim(waiting.problem || 'Kept on this device. It is sent when you are back online.'),
       bar(button('Change', () => { unsend(waiting.id); const box = [...document.querySelectorAll('textarea')].find((one) => one.dataset.key === key); if (box) { box.value = waiting.text; box.dispatchEvent(new Event('input', { bubbles: true })); box.focus(); } }), button('Do not send', () => unsend(waiting.id)))];
   }
   if (app.today.readOnly || !ticket.can.includes('answer')) return [];
@@ -176,14 +176,14 @@ function asked(ticket) {
       head, tone: 'warn', words: 'Waits for your ' + (mode === 'build' ? 'review' : 'approval'),
       body: [needs.question !== 'Waits for your approval.' && prose(needs.question), text(says), chosen?.blocked && el('p', { className: 'warn', role: 'status' }, chosen.blocked), mode === 'build' && bar(go('See the files', 'files/' + enc(id))), ...(waiting ? held(ticket, waiting) : [])],
       main: [mayChange(ticket) && button('Ask for changes', () => askChanges(ticket), { key: 'changes' }),
-        can(ticket, 'approve') && button(chosen?.open.length ? 'Approve and create ' + count(chosen.keys.length, 'ticket') : 'Approve', approve(ticket, null, chosen?.only), { className: 'primary', disabled: app.busy || Boolean(chosen?.blocked), key: 'approve' })],
+        can(ticket, 'approve') && button(chosen?.open.length ? 'Approve and create ' + count(chosen.keys.length, 'ticket') : 'Approve', approve(ticket, null, chosen?.only), { className: 'yes', disabled: app.busy || Boolean(chosen?.blocked), key: 'approve' })],
     };
   }
   if (needs?.kind === 'merge') {
     return {
       head: 'Ready to merge', tone: 'good', words: 'Built, and the checks passed',
       body: [text(needs.question), text('Merging cannot be undone from the board.', 'small dim'), needs.link && bar(outside(needs.link.label, needs.link.url, { className: 'button' })), bar(go('See the files', 'files/' + enc(id)))],
-      main: [canAct() && button('Merge', () => askMerge(ticket), { className: 'primary', disabled: app.busy, key: 'merge' })],
+      main: [canAct() && button('Merge', () => askMerge(ticket), { className: 'yes', disabled: app.busy, key: 'merge' })],
     };
   }
   if (stopped) {
@@ -226,25 +226,30 @@ function asked(ticket) {
 }
 const closed = (ticket) => ticket.group === 'finished' || ticket.group === 'against';
 
-/** The files of one kind as buttons, a picture as itself. */
-const thumbs = (ticket, files, key, width) => el('div', { className: 'pair' }, files.map((file) => el('a', { className: 'button stack', href: '#/' + fileRoute(ticket.id, file), key: key + file.path },
-  file.kind === 'image' && file.url && picture(file, width),
-  el('span', null, file.path.split('/').at(file.path.endsWith('/') ? -2 : -1)),
-  file.what && !ticket.draws && el('span', { className: 'dim small' }, file.what),
-  file.problem && el('span', { className: 'small warn' }, 'Missing'))));
+/** The files of one kind: pictures as themselves, the rest as rows. */
+function thumbs(ticket, files, key, width) {
+  const name = (file) => file.path.split('/').at(file.path.endsWith('/') ? -2 : -1), what = (file) => !ticket.draws && file.what;
+  const pictures = files.filter((file) => file.kind === 'image' && file.url), others = files.filter((file) => !pictures.includes(file));
+  return [
+    pictures.length > 0 && el('div', { className: 'pair' }, pictures.map((file) => el('a', { className: 'button stack', href: '#/' + fileRoute(ticket.id, file), key: key + file.path },
+      picture(file, width), el('span', null, name(file)), what(file) && el('span', { className: 'dim small' }, what(file)), file.problem && el('span', { className: 'small warn' }, 'Missing')))),
+    others.length > 0 && list(others.map((file) => openRow(name(file), [what(file), file.problem && el('span', { className: 'warn' }, what(file) ? ', missing' : 'Missing')], fileRoute(ticket.id, file), { key: key + file.path }))),
+  ];
+}
 
-/** A design is reviewed by looking at it, so one picture is large, with the others under it to choose from. */
+/** A design is reviewed by looking at it, so its pictures are side by side. */
 function drawn(ticket) {
   const { files } = kept()[ticket.id] || {};
   const found = Array.isArray(files) ? files.filter((one) => one.group === 'review' && !one.problem) : [];
   const pictures = found.filter((one) => one.kind === 'image' && one.url), others = found.filter((one) => !pictures.includes(one));
-  const s = remember('drawn', {}), shown = pictures.find((one) => one.path === s[ticket.id]) || pictures[0];
   if (!found.length) return false;
-  return part('The design', shown && card(el('a', { className: 'frame', href: '#/' + fileRoute(ticket.id, shown), aria: 'Open ' + shown.path }, picture(shown)),
-    el('p', null, el('strong', null, shown.path.split('/').at(-1)), shown.what && el('span', { className: 'line dim small' }, shown.what)),
-    pictures.length > 1 && el('div', { className: 'strip' }, pictures.map((one) => button(picture(one, 120), () => { s[ticket.id] = one.path; redraw(); }, { key: 'show:' + one.path, aria: 'Show ' + one.path.split('/').at(-1), ariaPressed: String(one === shown) })))),
+  return part('The design', pictures.length > 0 && el('div', { className: 'pictures' }, pictures.map((one) => el('a', { href: '#/' + fileRoute(ticket.id, one), key: 'show:' + one.path }, picture(one),
+    el('strong', null, one.path.split('/').at(-1)), one.what && el('span', { className: 'small' }, one.what)))),
   others.length > 0 && list(others.map((one) => openRow(one.path.split('/').at(one.path.endsWith('/') ? -2 : -1), one.what, fileRoute(ticket.id, one)))));
 }
+
+/** The lines a change adds and removes, in their colours. */
+const changedLines = (file) => lineCounts(file).split(', ').map((words, at) => [at > 0 && ', ', el('span', { className: words.endsWith('removed') ? 'bad' : words.endsWith('added') ? 'good' : '' }, words)]);
 
 const LINKS = { plan: 'From the plan', design: 'Its design', needs: 'Waits for', builds: 'Built from this design', made: 'Tickets from this plan', unlocks: 'Waiting for this one' };
 /** Every ticket this one hangs together with, by how, with where each stands. */
@@ -274,8 +279,23 @@ function filesParts(ticket) {
   ];
   return { look, changed: [
     changes?.error && el('p', { className: 'bad' }, changes.error),
-    changed.length > 0 && fold({ key: 'changed:' + ticket.id, title: 'What changed', note: count(changed.length, 'file'), open: changed.length <= 6 }, list(changed.map((file) => openRow(file.path, lineCounts(file), fileRoute(ticket.id, file))))),
+    changed.length > 0 && fold({ key: 'changed:' + ticket.id, title: 'What changed', note: count(changed.length, 'file'), open: changed.length <= 6 }, list(changed.map((file) => openRow(file.path, changedLines(file), fileRoute(ticket.id, file))))),
   ] };
+}
+
+/** The agent and what it has spent, as a list. */
+function runFacts(ticket) {
+  const { recommended: by, spend, owner, attempts } = ticket, agent = by && !closed(ticket);
+  const facts = [
+    agent && ['Agent', agentName(owner || by.agent) + (owner && owner !== by.agent ? ', which holds the work so far' : ', ' + by.model)],
+    agent && !(owner && owner !== by.agent) && by.effort && ['Effort', by.effort],
+    ['Attempts', attempts ? String(attempts) : 'None yet'],
+    attempts > 0 && ['Last', ticket.lastOutcome || 'Unknown'],
+    spend.time && ['Agent time', spend.time], spend.cost && ['Cost', spend.cost], spend.tokens && ['Tokens', spend.tokens],
+    ticket.lastAt && ['Started', [el('span', { since: ticket.lastAt }), ' ago']],
+  ].filter(Boolean);
+  return part('The run', el('dl', { className: 'run' }, facts.map(([name, value]) => el('div', null, el('dt', null, name), el('dd', null, value)))),
+    agent && by.why && !(owner && owner !== by.agent) && dim('Why this agent: ' + by.why));
 }
 
 function more(ticket) {
@@ -286,23 +306,24 @@ function more(ticket) {
     can(ticket, 'recommend') && button('Agent', () => askAgent(ticket), { key: 'agent' }),
     can(ticket, 'design') && !ticket.missingDesigns.length && button(ticket.designed ? 'Redo the design' : 'Design it first', () => askDesign(ticket), { key: 'design' }),
     can(ticket, 'note') && button('Add note', () => askWords(ticket), { key: 'note' }),
-    can(ticket, 'note') && button('Add a file to review', () => askFile(ticket), { key: 'file' }),
+    can(ticket, 'note') && button('Add a file', () => askFile(ticket), { key: 'file' }),
     can(ticket, 'move') && button('Move', () => askMove(ticket), { key: 'move' }),
   ].filter(Boolean);
   return actions.length > 0 && part('More', el('div', { className: 'pair' }, actions));
 }
 
 export function render({ data: ticket, params }) {
-  const { id, recommended: by, spend, mode } = ticket;
+  const { id, mode } = ticket;
   const now = asked(ticket), main = now.main.filter(Boolean), beside = wide();
   const { look, changed } = filesParts(ticket), reviewing = ticket.needs?.kind === 'approve' || ticket.needs?.kind === 'merge';
   const steps = ticket.group !== 'against' && track(ticket.loose ? 4 : ticket.step, now.tone, now.words, mode);
   if (steps) steps.classList.add('full');
-  const action = (now.head || main.length > 0) && el('section', { className: 'action ' + now.tone }, el('h2', null, now.head || now.words), ...now.body.filter(Boolean), beside && main.length > 0 && el('div', { className: 'stack' }, [...main].reverse()));
+  const kind = stand(ticket)[1];
+  const action = (now.head || main.length > 0) && el('section', { className: 'action s-' + (kind === 'work' ? 'start' : kind) }, el('h2', null, now.head || now.words), ...now.body.filter(Boolean), beside && main.length > 0 && el('div', { className: 'stack' }, [...main].reverse()));
   const plan = pickProposals(ticket) && proposals(ticket);
   const body = [
     params.from === 'today' ? back('Today', 'today') : back('Tickets', 'tickets'),
-    el('div', { className: 'stack' }, el('div', { className: 'bar' }, chip(ticket), dim([id, ticket.priority, ticket.type, ticket.epic].filter(Boolean).join(', '))), el('h1', null, ticket.title), steps),
+    el('div', { className: 'stack' }, el('h1', null, ticket.title), el('div', { className: 'bar' }, chip(ticket), typeTag(ticket), dim([id, ticket.priority, ticket.epic].filter(Boolean).join(', '))), steps),
     !beside && action,
     el('div', { className: 'sides' },
       el('div', null,
@@ -312,9 +333,7 @@ export function render({ data: ticket, params }) {
       el('div', null,
         beside && action,
         linked(ticket),
-        by && !closed(ticket) && part('Agent', text(agentName(ticket.owner || by.agent) + (ticket.owner && ticket.owner !== by.agent ? ', which holds the work so far.' : ' ' + by.model + (by.effort ? ', ' + by.effort + ' effort' : '') + '. ' + by.why))),
-        part('Attempts', text(ticket.attempts ? [count(ticket.attempts, 'attempt') + ', last: ' + (ticket.lastOutcome || 'unknown').toLowerCase(), spend.time && 'agent time ' + spend.time, spend.cost && 'cost ' + spend.cost, spend.tokens && 'tokens ' + spend.tokens].filter(Boolean).join(', ') + '.' : 'None yet.'),
-          ticket.lastAt && dim('Last one started ', el('span', { since: ticket.lastAt }), ' ago.')),
+        runFacts(ticket),
         ticket.notes.length > 0 && fold({ key: 'notes:' + id, title: 'Notes', note: count(ticket.notes.length, 'note'), peek: ticket.notes.at(-1).text, open: isShort(ticket.notes.map((note) => note.text).join('')) }, list(ticket.notes.map((note) => el('div', null, dim(note.date), prose(note.text))))),
         ticket.source && !ticket.draft && part('Source', web(ticket.source) ? bar(outside('Open the source', ticket.source, { className: 'button' })) : text(ticket.source)),
         more(ticket))),

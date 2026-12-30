@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
@@ -7,11 +7,11 @@ import { newerOnDisk } from '../src/factory-version.ts';
 import { rememberPull } from '../src/release/pulls.ts';
 import { writeStatus } from '../src/runner-status/status.ts';
 import { uiCommand } from '../src/cli/ui.ts';
-import { Agents, stateOf } from '../src/ui/agents.ts';
+import { Agents, stateOf } from '../src/usage/agents.ts';
 import { agentArgs } from '../src/ui/actions.ts';
 import { readAssets } from '../src/ui/assets.ts';
 import { startUi, type Ui } from '../src/ui/server.ts';
-import { uiState } from '../src/ui/state.ts';
+import { uiState } from '../src/state/state.ts';
 import { tempRepo, type Repo } from './helpers/repo.ts';
 
 let repo: Repo;
@@ -585,6 +585,10 @@ describe('ui behind a proxy', () => {
     expect(worker.headers).toMatchObject({ 'content-type': 'text/javascript; charset=utf-8', 'content-security-policy': "default-src 'none'; connect-src 'self'" });
     // It keeps the page and its files, and never an answer about the project.
     expect(worker.body).toMatch(/files = \["\/ui\/\w+\/actions\.js"/);
+    // The font is kept too, apart from the rest: a failure to fetch it stops neither the install nor the kept page.
+    expect(worker.body).toMatch(/const fonts = \["\/ui\/\w+\/archivo\.woff2"\];/);
+    expect(worker.body.match(/const name = .*, files = .*;/)![0]).not.toContain('woff2');
+    expect(worker.body).toContain('cache.addAll(files).then(page).then(() => cache.addAll(fonts).catch(() => {}))');
     expect(worker.body).not.toContain('/api/');
     expect((await via(ui, '/')).headers['content-security-policy']).toContain("manifest-src 'self'; worker-src 'self'");
     for (const body of [manifest.body, worker.body]) expect(body).not.toContain(ui.key!);
@@ -690,12 +694,34 @@ describe('ui page', () => {
   it('never parses text as HTML and asks nothing of other hosts', () => {
     project();
     const { html, files } = readAssets();
-    for (const [name, text] of [['index.html', html], ...[...files].map(([name, { body }]) => [name, body.toString()])]) {
+    // A font is packed bytes, not text to be read.
+    for (const [name, text] of [['index.html', html], ...[...files].filter(([name]) => !name.endsWith('.woff2')).map(([name, { body }]) => [name, body.toString()])]) {
       expect(text, name).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|srcdoc/);
       expect(text, name).not.toMatch(/https?:\/\/|['"(]\/\/|@import|\sstyle=/);
       expect(text!.match(/\ssrc="(?!\/ui\/\{\{mark\}\}\/)/), name).toBeNull();
     }
     expect(html.match(/<link[^>]*href="[^"]*"/g)?.map((link) => /href="(.*)"/.exec(link)![1])).toEqual(['{{manifest}}', '{{tab}}', '{{icon}}', '/ui/{{mark}}/app.css', '/ui/{{mark}}/core.js', '/ui/{{mark}}/asks.js', '/ui/{{mark}}/today.js']);
+  });
+
+  it('serves its font as it is, to be kept, and lets the page use only its own', async () => {
+    project();
+    const ui = await serve(), { mark, files } = readAssets();
+    const font = await fetch(`http://127.0.0.1:${ui.port}/ui/${mark}/archivo.woff2`, { headers: { 'Accept-Encoding': 'br, gzip' } });
+    expect([font.status, font.headers.get('content-type'), font.headers.get('content-encoding'), font.headers.get('cache-control')]).toEqual([200, 'font/woff2', null, 'public, max-age=31536000, immutable']);
+    expect(Buffer.from(await font.arrayBuffer())).toEqual(files.get('archivo.woff2')!.body);
+    expect((await get(ui, '/')).headers['content-security-policy']).toContain("font-src 'self';");
+    // The licence comes with the package, and is not part of the page.
+    expect(files.has('archivo-LICENSE.txt')).toBe(false);
+    expect(files.get('app.css')!.body.toString()).toContain('url(archivo.woff2)');
+  });
+
+  it('sends scripts and styles without their comment lines, still as scripts', async () => {
+    const { files } = readAssets();
+    for (const [name, { body }] of files) {
+      if (name.endsWith('.woff2')) continue;
+      expect(body.toString(), name).not.toMatch(/^\s*(\/\*|\/\/)/m);
+      if (name.endsWith('.js')) expect(spawnSync(process.execPath, ['--check', '--input-type=module'], { input: body }).status, name).toBe(0);
+    }
   });
 
   it('is small to begin with, packed, and kept by the browser until it changes', async () => {
@@ -707,6 +733,7 @@ describe('ui page', () => {
     expect(packed.reduce((sum, headers) => sum + Number(headers.get('content-length')), 0)).toBeLessThan(25_000);
     expect(packed.map((headers) => headers.get('cache-control'))).toEqual(['no-store', ...Array<string>(5).fill('public, max-age=31536000, immutable')]);
     for (const [name, { body }] of files) {
+      if (name.endsWith('.woff2')) continue;
       const plain = await get(ui, `/ui/${mark}/${name}`);
       expect([plain.status, plain.headers['content-encoding'], plain.body], name).toEqual([200, undefined, body.toString()]);
     }

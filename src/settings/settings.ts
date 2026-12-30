@@ -1,5 +1,5 @@
 /**
- * The settings screen: the parts of factory.config.json a person changes often. What would break the tickets or folders
+ * The settings a person changes often, for `factory settings` and the board's screen: parts of factory.config.json. What would break the tickets or folders
  * there are is only named, to be changed in the file. A save writes the file as it was, apart from the fields changed,
  * and commits that file alone when nothing else of it is waiting.
  */
@@ -12,8 +12,7 @@ import type { Context } from '../context.ts';
 import { NTFY_URL_ENV } from '../notify/send.ts';
 import { noteMain } from '../release/moves.ts';
 import { parseHandoff } from '../runner/handoff.ts';
-import { Refused } from './actions.ts';
-import type { Answer, Host } from './host.ts';
+import { Refused } from '../refused.ts';
 
 type Type = 'switch' | 'number' | 'text' | 'choice' | 'list' | 'commands';
 /**
@@ -33,7 +32,7 @@ const AGENTS: [string, string][] = [['claude', 'Claude'], ['codex', 'Codex'], ['
 const ROUTES: [string, string][] = [['direct', 'Its own CLI'], ['opencode', 'OpenCode']];
 const route = (agent: string, name: string, ask: string): Field => ({ key: `agents.through.${agent}`, label: `${name} runs through`, type: 'choice', options: ROUTES, ask, askWhen: 'opencode' });
 
-const GROUPS: { title: string; fields: Field[] }[] = [
+export const GROUPS: { title: string; fields: Field[] }[] = [
   { title: 'Project', fields: [
     { key: 'project.name', label: 'Project name', type: 'text', hint: 'Shown at the top. Empty: the folder\'s name.' },
     { key: 'plainWords', label: 'Everyday words for the simple view', type: 'switch', hint: 'Agents also say what a ticket is for, what to look at and what the choices are, for someone who does not program.' },
@@ -220,7 +219,7 @@ function source(ctx: Context): { file: string; text: string; data: Json; version
   return { file, text, data, version: createHash('sha256').update(text).digest('hex').slice(0, 16) };
 }
 
-export function settings({ ctx }: Host) {
+export function settings(ctx: Context) {
   const { data, version } = source(ctx);
   const defaults = parseConfig({ project: { ticketPrefix: 'T' } });
   return {
@@ -290,9 +289,9 @@ function replace(file: string, text: string): void {
   }
 }
 
-export function saveSettings({ ctx }: Host, { version, changes }: { version: string; changes: Record<string, unknown> }): Answer & { committed?: boolean } {
+export function saveSettings(ctx: Context, { version, changes }: { version: string; changes: Record<string, unknown> }): { message: string; committed?: boolean } {
   const now = source(ctx);
-  if (version !== now.version) throw new Refused('The settings changed meanwhile. Reload this screen, then make your changes again.', 409);
+  if (version !== now.version) throw new Refused('The settings changed meanwhile. Look at them again, then make your changes again.', 409);
   const fields = GROUPS.flatMap((group) => group.fields);
   const data = structuredClone(now.data);
   const labels: string[] = [];
@@ -329,5 +328,5 @@ export function saveSettings({ ctx }: Host, { version, changes }: { version: str
   }
   if (!problem) return { message: `Saved and committed: ${labels.join(', ')}.`, committed: true };
   const add = problem.endsWith('never been committed') ? `git add ${CONFIG_FILE} && ` : '';
-  return { message: `Saved, but not committed: ${problem}. Runs from the board need ${CONFIG_FILE} committed on ${main}. On ${main}, run: ${add}${commit}`, committed: false };
+  return { message: `Saved, but not committed: ${problem}. Runs from the board and side by side need ${CONFIG_FILE} committed on ${main}. On ${main}, run: ${add}${commit}`, committed: false };
 }

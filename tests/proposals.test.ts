@@ -6,7 +6,7 @@ import { asksForTickets, looseEnd, splitPlan } from '../src/tickets/proposals.ts
 import { releaseGaps } from '../src/runner/gaps.ts';
 import { approveTicket } from '../src/tickets/review.ts';
 import { loadTickets, readTicket, updateTicket } from '../src/tickets/store.ts';
-import { uiState } from '../src/ui/state.ts';
+import { uiState } from '../src/state/state.ts';
 import { today } from '../src/ui/views.ts';
 import { tempRepo, type Repo } from './helpers/repo.ts';
 

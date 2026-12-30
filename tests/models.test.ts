@@ -7,7 +7,7 @@ import { draftTicket } from '../src/draft/draft.ts';
 import { agentFor, createProviders, formatSpec, modelProblem, resolveModel, splitSpec } from '../src/providers/index.ts';
 import { limitHint, parseHandoff } from '../src/runner/handoff.ts';
 import { parseTicket } from '../src/tickets/store.ts';
-import { Agents } from '../src/ui/agents.ts';
+import { Agents } from '../src/usage/agents.ts';
 import { agentArgs } from '../src/ui/actions.ts';
 import { tempRepo } from './helpers/repo.ts';
 

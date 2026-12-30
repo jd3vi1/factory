@@ -2,6 +2,8 @@
 
 `factory.config.json` sits at the top of the repository. Only `project.ticketPrefix` is required; `schema.json` describes every key. Commands are argument arrays, run without a shell, from the project's root.
 
+`factory settings` lists the ones that change often, with their values. `factory settings <key>` explains one, `factory settings <key> <value>` changes it, and `--default` puts it back. A change is checked first and then committed by itself, as on the board. A list takes several values, and commands are quoted one by one: `factory settings gate "lint: npm run lint" "test: npm test"`. Change the others in the file.
+
 | Key | Default | Meaning |
 |---|---|---|
 | `project.ticketPrefix`, `ticketDigits` | required, `3` | Ids look like `T-001` |

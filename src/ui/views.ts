@@ -3,7 +3,7 @@
  * the ticket list, one whole ticket, and everything else come when they are opened.
  */
 import { createHash } from 'node:crypto';
-import type { uiState } from './state.ts';
+import type { uiState } from '../state/state.ts';
 
 export type State = ReturnType<typeof uiState>;
 export type FullTicket = State['tickets'][number];
@@ -18,6 +18,24 @@ export function stepOf(ticket: FullTicket, done: string): 1 | 2 | 3 | 4 | 5 {
   return ticket.attempts ? 2 : 1;
 }
 
+/** Where an open ticket is on the factory line. Each is at exactly one station; a closed one is at none. */
+export type Station = 'waiting' | 'start' | 'building' | 'yours';
+function stationOf(ticket: FullTicket, group: Group, asking: boolean): Station | null {
+  if (asking || group === 'needs' || ticket.loose) return 'yours';
+  if (group === 'finished' || group === 'against') return null;
+  if (ticket.draft) return 'yours';
+  if (group === 'building') return 'building';
+  return group === 'next' && !ticket.waitingOn.length && !ticket.missingDesigns.length ? 'start' : 'waiting';
+}
+
+/** What a ticket at "yours" asks for, which gives its block its colour. The order is the page's. */
+function blockOf({ needs, stopped, plan, loose }: FullTicket, asking: boolean) {
+  if (asking) return 'ask';
+  if (needs) return needs.kind === 'answer' ? (plan ? 'approve' : 'ask') : needs.kind === 'merge' ? 'merge' : 'approve';
+  if (stopped) return stopped.kind === 'limit' ? 'limit' : stopped.kind === 'answered' ? 'start' : 'error';
+  return loose ? 'limit' : 'draft';
+}
+
 function groupOf(state: State, ticket: FullTicket): Group {
   if (ticket.live) return 'building';
   if (ticket.needs || ticket.stopped) return 'needs';
@@ -30,8 +48,9 @@ function groupOf(state: State, ticket: FullTicket): Group {
 export function row(state: State, ticket: FullTicket) {
   const { id, title, type, priority, epic, status, column, live, agent, waitingOn, draft, version, can, attempts, lastOutcome, owner, recommended, criteria } = ticket;
   const run = state.runs.find((one) => one.ticket === id && one.state === 'running');
+  const group = groupOf(state, ticket);
   return {
-    id, title, type, priority, epic, status, column, group: groupOf(state, ticket), step: stepOf(ticket, state.statuses[4]!.id),
+    id, title, type, priority, epic, status, column, group, station: stationOf(ticket, group, Boolean(run?.question)), step: stepOf(ticket, state.statuses[4]!.id),
     live, checking: run?.gate ? { step: run.gate.step, index: run.gate.index, of: run.gate.of } : null,
     ...run?.waits && { waitsFor: run.waits.id },
     agent: owner ?? recommended?.agent ?? state.defaultAgent, model: recommended?.model ?? null, lastAgent: agent,
@@ -66,8 +85,17 @@ export function today(state: State, now = Date.now()) {
   /** Whatever lets the most other work start comes first. */
   const effect = ({ frees, unmade }: FullTicket) => frees.length + unmade;
   const loose = tickets.flatMap(({ id, title, loose: end }) => (end ? [{ id, title, count: end.count }] : []));
+  const line = { waiting: 0, start: 0, building: 0, yours: {} as Partial<Record<ReturnType<typeof blockOf>, number>> };
+  tickets.forEach((ticket, at) => {
+    const { station } = rows[at]!;
+    if (station === 'yours') {
+      const block = blockOf(ticket, questions.some((run) => run.ticket === ticket.id));
+      line.yours[block] = (line.yours[block] ?? 0) + 1;
+    } else if (station) line[station]++;
+  });
   return {
     ...about,
+    line,
     counts: { needs: count('needs') + questions.length, building: count('building'), next: count('next'), later: count('later'), finished: count('finished'), against: count('against') },
     epics: [...new Set(rows.filter(({ group }) => group !== 'finished' && group !== 'against').map(({ epic }) => epic))].sort((a, b) => a.localeCompare(b)),
     ...(questions.length && { questions }),
@@ -77,7 +105,7 @@ export function today(state: State, now = Date.now()) {
       next: ticket.next, unmade: ticket.unmade, effect: effect(ticket), cost: ticket.spend.cost, branch: ticket.owner ? `${ticket.owner}/${ticket.id}` : null,
       ...(ticket.plain && { words: ticket.plain }),
     }] : []).sort((a, b) => b.effect - a.effect),
-    drafts: rows.filter(({ draft, group }) => draft && group === 'later').map(({ id, title }) => ({ id, title, ...inPlain(id), ...(imported.has(id) && { imported: true }) })),
+    drafts: rows.filter(({ draft, group }) => draft && group === 'later').map(({ id, title, type, mode }) => ({ id, title, type, mode, ...inPlain(id), ...(imported.has(id) && { imported: true }) })),
     next: rows.filter(({ group }) => group === 'next').slice(0, FEW),
     runs: runs.map((run) => {
       const its = rows.find(({ id }) => id === run.ticket);

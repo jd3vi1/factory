@@ -56,17 +56,17 @@ function describeTab({ today, params }) {
     el('div', { className: 'pair' },
       field({ key: 'new:depic', label: 'Epic', value: params.epic || '', options: [['', 'Let the agent choose'], ...epics(today, params.epic)] }),
       field({ key: 'new:dtype', label: 'Type', options: [['', 'Let the agent choose'], ...today.types] })),
-    canAct() && !today.problem && button('Write the ticket', write, { className: 'primary', disabled: app.busy }),
+    canAct() && !today.problem && bar(button('Write the ticket', write, { className: 'primary', disabled: app.busy })),
     dim('The agent reads the project and fills in the details. You read the draft before anything is built.'),
   ];
 }
 
 function draftCard(ticket) {
   const { id } = ticket;
-  return card(el('div', { className: 'bar' }, tag('Draft', 'info'), dim(id)), el('h2', null, link(ticket.title, 'ticket/' + id, { className: 'title' })),
+  return card(el('div', { className: 'bar' }, tag('Draft', 'draft', 'draft'), dim(id)), el('h2', null, link(ticket.title, 'ticket/' + id, { className: 'title' })),
     ticket.criteria.map(({ text }) => el('div', { className: 'checked good' }, icon('check'), el('span', null, text))),
-    can(ticket, 'accept') && [bar(button('Accept', act({ action: 'accept', id }), { className: 'primary', disabled: app.busy }), link('Change', 'new?redraft=' + id, { className: 'button' })),
-      button('Accept and build now', act({ action: 'accept', id }, () => navigate('build?ids=' + id)), { className: 'quiet', disabled: app.busy })]);
+    can(ticket, 'accept') && bar(button('Accept', act({ action: 'accept', id }), { className: 'primary', disabled: app.busy }), link('Change', 'new?redraft=' + id, { className: 'button' }),
+      button('Accept and build now', act({ action: 'accept', id }, () => navigate('build?ids=' + id)), { className: 'quiet', disabled: app.busy })));
 }
 
 const epics = (today, more) => [...new Set([...today.epics, ...more ? [more] : []])];
@@ -160,7 +160,7 @@ function importTab(state) {
   return {
     nodes: [
       field({ key: 'new:label', label: 'Only with this label', hint: 'Leave empty for every open issue.', maxLength: 300 }),
-      button(state.loading ? 'Asking GitHub' : 'Show the issues', show, { disabled: state.loading }),
+      bar(button(state.loading ? 'Asking GitHub' : 'Show the issues', show, { disabled: state.loading })),
       state.problem && el('div', { className: 'banner bad text', role: 'alert' }, state.problem),
       state.issues && el('h2', null, state.issues.length ? count(state.issues.length, 'open issue') + ' on GitHub' : 'No open issues found'),
       state.issues?.length > 0 && list(state.issues.map((one) => one.state === 'exists'
@@ -185,7 +185,7 @@ function change(context, ticket, state) {
       if (!text) return toast('Say what should change first.');
       withAgent('r:who', 'Revise the draft', 'rewrites ' + id + '. It stays a draft until you accept it.', { action: 'draft', edit: id, text }, 'r:text:' + id);
     };
-    return { body: [...top, el('h1', null, 'Revise ' + id), dim(ticket.title), field({ key: 'r:text:' + id, label: 'What should change?', type: 'textarea', maxLength: 5000 }), agentField('r:who', 'Who rewrites it', today)],
+    return { body: [...top, el('h1', null, 'Revise ' + id), dim(ticket.title), el('div', { className: 'stack form' }, field({ key: 'r:text:' + id, label: 'What should change?', type: 'textarea', maxLength: 5000 }), agentField('r:who', 'Who rewrites it', today))],
       foot: canAct() && !today.problem && button('Revise the draft', revise, { className: 'primary', disabled: app.busy }) };
   }
   const { nodes, values, done } = form(context, ticket, state);
@@ -200,7 +200,7 @@ function change(context, ticket, state) {
   };
   // Not asked of a ticket that cannot be changed, but of one only while the board cannot be reached.
   const fixed = canAct() && !can(ticket, 'edit');
-  return { body: [...top, el('h1', null, 'Change ' + id), fixed && el('div', { className: 'banner warn' }, 'This ticket cannot be changed now: it is being built, or has work on a branch.'), ...nodes],
+  return { body: [...top, el('h1', null, 'Change ' + id), fixed && el('div', { className: 'banner warn' }, 'This ticket cannot be changed now: it is being built, or has work on a branch.'), el('div', { className: 'stack form' }, ...nodes)],
     foot: canAct() && !fixed && button('Save', save, { className: 'primary', disabled: app.busy }) };
 }
 
@@ -215,13 +215,13 @@ export function render(context) {
   const at = ways.some(([id]) => id === state.tab) ? state.tab : 'describe';
   const write = writeTab(context, remember('write', {})), bring = importTab(remember('import', {}));
   // All stay in the page, so what is typed in one is there after a look at another.
-  const panel = (id, ...nodes) => el('div', { className: 'stack', hidden: at !== id }, ...nodes);
+  const panel = (id, ...nodes) => el('div', { className: 'stack form', hidden: at !== id }, ...nodes);
   return {
     body: [
       el('h1', null, 'New ticket'),
       readOnly(),
       today.problem && el('div', { className: 'banner warn text' }, today.problem),
-      el('div', { className: 'choice', role: 'group', ariaLabel: 'How to make it' }, ways.map(([id, label]) => button(label, () => { state.tab = id; redraw(); }, { key: 'tab:' + id, ariaPressed: String(at === id) }))),
+      el('div', { className: 'choice form', role: 'group', ariaLabel: 'How to make it' }, ways.map(([id, label]) => button(label, () => { state.tab = id; redraw(); }, { key: 'tab:' + id, ariaPressed: String(at === id) }))),
       panel('describe', describeTab(context), data.draft?.draft && draftCard(data.draft)),
       panel('write', write.nodes),
       data.commands.issues && panel('import', bring.nodes),

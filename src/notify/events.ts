@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Context } from '../context.ts';
-import { uiState } from '../ui/state.ts';
+import { prepared } from '../git/prepared.ts';
+import { uiState } from '../state/state.ts';
 import { send, wanted, type Kind, type Notice } from './send.ts';
 
 const EVERY_MS = 20_000;
@@ -58,7 +59,7 @@ export async function checkEvents(ctx: Context): Promise<boolean> {
   const known = load(ctx);
   const told = new Set(known);
   let allSent = true;
-  for (const { key, kind, notice, limit, holding } of happenings(uiState(ctx))) {
+  for (const { key, kind, notice, limit, holding } of happenings(uiState(await prepared(ctx)))) {
     if (told.has(key)) continue;
     // Kinds that are off are remembered too, as is all that was there before the first look, except a question that a
     // run is waiting on: turning a kind on must not send everything old.

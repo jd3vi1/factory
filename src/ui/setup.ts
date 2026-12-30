@@ -3,11 +3,11 @@ import { z } from 'zod';
 import type { Context } from '../context.ts';
 import { loadConfig } from '../config/load.ts';
 import type { Check } from '../doctor/doctor.ts';
+import { saveSettings, settings } from '../settings/settings.ts';
 import { Refused } from './actions.ts';
 import { askFactory } from './ask.ts';
 import { parsed, type Answer, type Host, type Read } from './host.ts';
 import { withoutRoot } from './jobs.ts';
-import { saveSettings, settings } from './settings.ts';
 import { usage } from './usage.ts';
 
 const NAMES: Record<string, string> = {
@@ -90,11 +90,11 @@ const schema = z.discriminatedUnion('action', [
 ]);
 
 export const actions: Record<string, z.ZodType> = { settings: schema, 'doctor-fix': schema, restart: schema, 'update-look': schema, update: schema };
-export const reads: Record<string, Read> = { '/api/settings': settings, '/api/doctor': health, '/api/usage': usage };
+export const reads: Record<string, Read> = { '/api/settings': ({ ctx }) => settings(ctx), '/api/doctor': health, '/api/usage': usage };
 
 export async function perform(host: Host, body: unknown): Promise<Answer> {
   const act = parsed(schema, body);
-  if (act.action === 'settings') return saveSettings(host, act);
+  if (act.action === 'settings') return saveSettings(host.ctx, act);
   if (act.action === 'update-look') return look(host);
   if (act.action === 'update') return update(host, act.version);
   return act.action === 'doctor-fix' ? repair(host) : restart(host);

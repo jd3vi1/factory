@@ -2,7 +2,7 @@
 import { chmodSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { uiState } from '../src/ui/state.ts';
+import { uiState } from '../src/state/state.ts';
 import type { Summary } from '../src/unattended/summary.ts';
 import { tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
 

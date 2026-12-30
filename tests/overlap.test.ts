@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { allRuns } from '../src/cli/status.ts';
 import { loadConfig } from '../src/config/load.ts';
 import { createContext } from '../src/context.ts';
-import { uiState } from '../src/ui/state.ts';
+import { uiState } from '../src/state/state.ts';
 import { CLI, tempRepo, type Repo, type RepoOptions } from './helpers/repo.ts';
 
 const repos: Repo[] = [];

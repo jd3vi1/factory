@@ -17,7 +17,7 @@ export const iconPath = (project?: string, size: '' | '-small' = '') => `/icon${
 
 const manifest = (project?: string) => JSON.stringify({
   id: '/', name: project ?? 'Factory board', short_name: project ?? 'Factory', start_url: '/', scope: '/', display: 'standalone',
-  background_color: '#0c0e11', theme_color: '#252a33',
+  background_color: '#131516', theme_color: '#131516',
   icons: ['any', 'maskable'].map((purpose) => ({ src: iconPath(project), sizes: '512x512', type: 'image/png', purpose })),
 });
 
@@ -51,7 +51,9 @@ const offline = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name
  * Keeps the page and its own files, so that it opens at once on a slow network, and never what the server says about
  * the project. The page is shown as it was kept and fetched again behind it, for the next time.
  */
-const worker = (mark: string, files: readonly string[]) => `const name = ${JSON.stringify(`factory-${mark}`)}, files = ${JSON.stringify(files.map((file) => `/ui/${mark}/${file}`))};
+const worker = (mark: string, files: readonly string[]) => `const name = ${JSON.stringify(`factory-${mark}`)}, files = ${JSON.stringify(files.filter((file) => !file.endsWith('.woff2')).map((file) => `/ui/${mark}/${file}`))};
+// Kept too, but the board works without them, so one that cannot be fetched stops nothing.
+const fonts = ${JSON.stringify(files.filter((file) => file.endsWith('.woff2')).map((file) => `/ui/${mark}/${file}`))};
 const offline = ${JSON.stringify(offline)};
 const page = async () => {
   const response = await fetch('/', { cache: 'no-store' });
@@ -61,7 +63,7 @@ const page = async () => {
 };
 self.addEventListener('install', (event) => {
   self.skipWaiting();
-  event.waitUntil(caches.open(name).then((cache) => cache.addAll(files)).then(page));
+  event.waitUntil(caches.open(name).then((cache) => cache.addAll(files).then(page).then(() => cache.addAll(fonts).catch(() => {}))));
 });
 self.addEventListener('activate', (event) => event.waitUntil(caches.keys()
   .then((names) => Promise.all(names.filter((one) => one.startsWith('factory-') && one !== name).map((one) => caches.delete(one)))).then(() => self.clients.claim())));

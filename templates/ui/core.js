@@ -24,10 +24,14 @@ export function el(tag, props, ...children) {
 }
 const SVG = 'http' + '://www.w3.org/2000/svg';
 const ICONS = {
-  today: 'M4 11l8-7 8 7v9H4z', tickets: 'M5 5h14v4H5zM5 13h14v6H5z', new: 'M12 5v14M5 12h14', runs: 'M7 5l12 7-12 7z',
-  project: 'M4 7h16M4 12h16M4 17h16M9 5v4M15 10v4M8 15v4', back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', check: 'M5 12.5l4.5 4.5L19 7.5',
-  plan: 'M6 3h9l4 4v14H6zM9 11h7M9 15h7', design: 'M4 20l1-5L16 4l4 4L9 19z', build: 'M8 7l-5 5 5 5M16 7l5 5-5 5', review: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0zM12 9.5v5M9.5 12h5', ask: 'M4 5h16v11H11l-5 4v-4H4z',
-  warn: 'M12 4l9 16H3zM12 10v4M12 17v.5', open: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', bad: 'M6 6l12 12M18 6L6 18',
+  today: 'M4 11l8-7 8 7v9H4z', tickets: 'M4 5h16v5H4zM4 14h16v5H4z', new: 'M12 5v14M5 12h14', runs: 'M7 4l12 8-12 8z',
+  project: 'M4 7h16M4 12h16M4 17h16', back: 'M19 12H5M11 6l-6 6 6 6', next: 'M5 12h14M13 6l6 6-6 6', check: 'M5 13l4 4L19 7',
+  plan: 'M6 3h9l4 4v14H6zM9 11h7M9 15h7', design: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', build: 'M8 7l-5 5 5 5M16 7l5 5-5 5', ask: 'M4 5h16v11H10l-5 4v-4H4z',
+  review: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z', merge: 'M6 4v16M18 4v4c0 5-12 3-12 9', stop: 'M6 6h12v12H6z', draft: 'M5 4h14v16H5zM9 9h6M9 13h3',
+  clock: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2', warn: 'M12 4l9 16H3zM12 10v4M12 17v.5', open: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', bad: 'M6 6l12 12M18 6L6 18',
+  search: 'M10 4a6 6 0 100 12 6 6 0 000-12zM15 15l5 5',
+  feature: 'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z', bug: 'M8 9h8v7a4 4 0 01-8 0zM9 9a3 3 0 016 0M3 12h5M16 12h5M4 19l4-3M20 19l-4-3M4 6l4 3M20 6l-4 3',
+  chore: 'M4 20l9-9M13 11a5 5 0 016-7l-3 3 1 3 3 0 1-2a5 5 0 01-8 3', other: 'M4 4h8l8 8-8 8-8-8z',
 };
 export function icon(name, className = '') {
   const svg = document.createElementNS(SVG, 'svg'), path = document.createElementNS(SVG, 'path');
@@ -61,31 +65,45 @@ export const link = (label, route, props) => el('a', { href: '#/' + route, ...pr
 export const bar = (...children) => el('div', { className: 'bar' }, ...children);
 export const text = (value, className = '') => el('p', { className: 'text ' + className }, value);
 export const dim = (...children) => el('p', { className: 'dim small' }, ...children);
-/** tone: '', 'info', 'warn', 'bad' or 'good' */
-export const tag = (label, tone = '', mark) => el('span', { className: 'tag ' + tone }, mark && icon(mark), label);
+/** tone: '', 'info', 'warn', 'bad', 'good', or a status as in `stand` */
+export const tag = (label, tone = '', mark) => el('span', { className: 'tag ' + (tone && 's-' + tone) }, mark && icon(mark), label);
 /** Why a run has not started: another one works on the same file. */
 export const waitText = ({ waits }) => waits.id + ' is changing ' + waits.path + ' too. This starts by itself when ' + waits.id + ' ends.';
 const APPROVE = { plan: 'Approve a plan', design: 'Approve a design', build: 'Review a build' };
 const LIVE = { plan: 'Planning', design: 'Drawing', build: 'Building' };
-/** Where a ticket stands: the words, the colour and the picture of its chip. Amber waits for you, blue is at work. */
+/** Where a ticket stands: the words, the status that colours its chip, and the picture. */
 export function stand(row) {
   const { mode, group } = row, needs = row.needs?.kind ?? row.needs, halt = row.stopped?.kind ?? row.stopped;
-  if (row.live && row.waitsFor) return ['Waits for ' + row.waitsFor, 'info', mode];
-  if (row.live) return [row.checking ? 'Running checks' : LIVE[mode], 'info', mode];
-  if (needs === 'approve') return [APPROVE[mode], 'warn', mode === 'build' ? 'review' : mode];
-  if (needs === 'merge') return ['Ready to merge', 'warn', 'review'];
-  if (needs) return row.plan || row.planText ? ['Approve the approach', 'warn', 'plan'] : ['Answer a question', 'warn', 'ask'];
-  if (halt) return halt === 'limit' ? ['Out of usage', 'warn', 'warn'] : halt === 'answered' ? ['Ready to go on', 'warn', mode] : ['Stopped', 'bad', 'warn'];
-  if (row.loose) return ['Tickets not made', 'warn', 'plan'];
-  if (group === 'finished') return ['Finished', 'good', 'check'];
-  if (group === 'against') return ['Decided against', ''];
-  if (row.draft) return ['Draft to read', 'info', 'plan'];
-  if (group === 'later') return ['Later', ''];
-  if (row.waitingOn.length) return ['Waits for ' + row.waitingOn.slice(0, 2).join(', ') + (row.waitingOn.length > 2 ? ' and ' + (row.waitingOn.length - 2) + ' more' : ''), ''];
-  return row.noDesign || row.missingDesigns?.length ? ['Needs its design', 'warn', 'design'] : ['Ready to start', 'info', mode];
+  if (row.live && row.waitsFor) return ['Waits for ' + row.waitsFor, 'wait', 'clock'];
+  if (row.live) return [row.checking ? 'Running checks' : LIVE[mode], 'work', mode];
+  if (needs === 'approve') return [APPROVE[mode], 'approve', mode === 'build' ? 'review' : mode];
+  if (needs === 'merge') return ['Ready to merge', 'merge', 'merge'];
+  if (needs) return row.plan || row.planText ? ['Approve the approach', 'approve', 'plan'] : ['Answer a question', 'ask', 'ask'];
+  if (halt) return halt === 'limit' ? ['Out of usage', 'limit', 'clock'] : halt === 'answered' ? ['Ready to go on', 'start', 'runs'] : ['Stopped', 'error', 'stop'];
+  if (row.loose) return ['Tickets not made', 'limit', 'clock'];
+  if (group === 'finished') return ['Finished', 'merge', 'check'];
+  if (group === 'against') return ['Decided against', 'wait', 'bad'];
+  if (row.draft) return ['Draft to read', 'draft', 'draft'];
+  if (group === 'later') return ['Later', 'wait', 'clock'];
+  if (row.waitingOn.length) return ['Waits for ' + row.waitingOn.slice(0, 2).join(', ') + (row.waitingOn.length > 2 ? ' and ' + (row.waitingOn.length - 2) + ' more' : ''), 'wait', 'clock'];
+  return row.noDesign || row.missingDesigns?.length ? ['Needs its design', 'wait', 'design'] : ['Ready to start', 'start', 'runs'];
 }
 export const chip = (row) => tag(...stand(row));
+/** The kind of ticket, as words and a picture. A project names its own types, so one not known here is plain. */
+export function typeTag({ type, mode }) {
+  const name = mode && mode !== 'build' ? mode : type;
+  if (!name) return null;
+  const known = ['feature', 'bug', 'chore', 'design', 'plan'].includes(name) ? name : 'other';
+  return el('span', { className: 'type y-' + known }, icon(known), name[0].toUpperCase() + name.slice(1));
+}
+/** How many open tickets wait for the person, and how many there are, from the factory line. */
+export function tally(line) {
+  const yours = Object.values(line?.yours || {}).reduce((sum, n) => sum + n, 0);
+  return { yours, open: line ? yours + line.waiting + line.start + line.building : 0 };
+}
 export const card = (...children) => el('div', { className: 'card' }, ...children);
+/** Fields as rows: where there is room, the words stand left and what is set stands right. */
+export const fields = (...children) => el('div', { className: 'card fields' }, ...children);
 /** A titled part of a screen. Nothing at all when it has no content. */
 export function part(title, ...children) {
   const found = children.flat(4).filter(Boolean);
@@ -129,15 +147,15 @@ function moveGate(node) {
 
 /**
  * A labelled field. `key` keeps what is typed when the screen is redrawn. `options` ([value, label] or a word) makes a
- * menu, `type: 'textarea'` a box, `type: 'checkbox'` a switch with its hint beside it.
+ * menu, `type: 'textarea'` a box, `type: 'checkbox'` a switch with its hint beside it. `unit` stands behind a number.
  */
-export function field({ key, label, value = '', type = 'text', options, hint, rows = 4, ...rest }) {
+export function field({ key, label, value = '', type = 'text', options, hint, unit, rows = 4, ...rest }) {
   const props = { key, name: key, ...rest };
-  if (type === 'checkbox') return el('label', { className: 'switch' }, el('span', { className: 'grow' }, el('strong', null, label), hint && el('span', { className: 'dim small' }, hint)), el('input', { type, checked: Boolean(value), ...props }));
+  if (type === 'checkbox') return el('label', { className: 'switch' }, el('span', { className: 'grow' }, el('strong', null, label), hint && el('span', { className: 'dim small' }, hint)), el('input', { type, role: 'switch', className: 'toggle', checked: Boolean(value), ...props }));
   const input = options ? el('select', props, options.map((one) => { const [id, shown] = Array.isArray(one) ? one : [one, one]; return el('option', { value: id }, shown); }))
     : type === 'textarea' ? el('textarea', { rows, ...props }) : el('input', { type, ...props });
   input.value = said.get(key) ?? value;
-  return el('label', null, el('strong', null, label), input, hint && el('span', { className: 'dim small' }, hint));
+  return el('label', null, el('strong', null, label, unit && el('span', { className: 'hide' }, ' (' + unit + ')')), unit ? el('span', { className: 'unit' }, input, el('span', { className: 'dim small', ariaHidden: 'true' }, unit)) : input, hint && el('span', { className: 'dim small' }, hint));
 }
 /** One of a few, all in view: options are [value, label, hint]. */
 export const choices = ({ key, label, value, options, onchange }) => el('fieldset', null, el('legend', null, label), list(options.map(([id, shown, hint]) =>
@@ -159,9 +177,9 @@ export function toast(message, ...extra) {
  * Asks before something, or for a few words. `fields` are given to `field`; `submit` gets their values by key and may
  * throw, and the dialog then stays open and says why.
  */
-export function ask({ title, note, fields = [], label, danger = false, submit }) {
+export function ask({ title, note, fields = [], label, danger = false, final = false, submit }) {
   const problem = el('p', { className: 'bad text', role: 'alert', hidden: true });
-  const yes = el('button', { type: 'submit', className: danger ? 'danger' : 'primary' }, label);
+  const yes = el('button', { type: 'submit', className: danger ? 'danger' : final ? 'yes' : 'primary' }, label);
   const form = el('form', { onsubmit: async (event) => {
     event.preventDefault();
     yes.disabled = true;
@@ -361,7 +379,7 @@ function menu() {
     $('made').replaceChildren(...[...$('version').childNodes].map((node) => node.cloneNode(true)));
     $('made').querySelector('[id]')?.removeAttribute('id');
   }
-  const { counts, drafts } = app.today || {}, badge = counts && (isSimple() ? { today: asks(app.today).length } : { today: (app.today.questions || []).length + app.today.needs.length + drafts.length + (app.today.loose || []).length, runs: counts.building });
+  const { counts } = app.today || {}, { yours, open } = tally(app.today?.line), badge = counts && (isSimple() ? { today: asks(app.today).length } : { today: yours, tickets: open, runs: counts.building });
   const at = current.module?.tab || current.name;
   draw('nav', [mode, at, badge], () => (isSimple() ? SIMPLE : [...MENU, ...MORE]).map(([name, label]) => el('a', { href: '#/' + name, key: 'nav:' + name, className: 'to-' + name + (MORE.some(([one]) => one === name) ? ' wide' : ''), ariaCurrent: name === at || (name === 'project' && MORE.some(([one]) => one === at)) && !matchMedia('(min-width: 900px)').matches ? 'page' : null },
     ICONS[name] && icon(name), label, badge?.[name] ? el('span', { className: 'count' }, String(badge[name])) : '')));
@@ -422,9 +440,17 @@ export function redraw() {
 }
 const waiting = (title) => ({ body: [el('h1', null, title || 'Loading'), el('div', { className: 'card blank', ariaHidden: 'true' }, el('i'), el('i'), el('i')), el('p', { className: 'hide', role: 'status' }, 'Loading')] });
 
+// Answers can come in another order than they were asked for. `late(turn)` is true for one older than what is shown.
+const inTurn = () => { let asked = 0, shown = 0; return { ask: () => ++asked, late: (turn) => turn < shown || !(shown = turn) }; };
+const rowTurns = inTurn(), screenTurns = inTurn(), pollTurns = inTurn();
+
 let rowsMark = '';
 async function loadRows() {
-  const { data } = await read('/api/tickets' + (rowsMark ? '?have=' + rowsMark : ''));
+  const turn = rowTurns.ask(), have = rowsMark;
+  const { data } = await read('/api/tickets' + (have ? '?have=' + have : ''));
+  if (rowTurns.late(turn)) return;
+  // Only what changed since a list that is no longer the one here.
+  if (!data.all && have !== rowsMark) return loadRows();
   if (data.all) app.rows = new Map(data.rows.map((one) => [one.id, one]));
   else {
     for (const id of data.gone) app.rows.delete(id);
@@ -434,14 +460,14 @@ async function loadRows() {
 }
 /** The screen's own data. `Offline` leaves what is on it. */
 async function loadScreen() {
-  const mine = current;
+  const mine = current, turn = screenTurns.ask();
   try {
     if (mine.module.needsRows) await loadRows();
     const data = mine.module.load ? await mine.module.load(mine.params) : null;
-    if (mine !== current) return;
+    if (mine !== current || screenTurns.late(turn)) return;
     Object.assign(mine, { data, problem: null });
   } catch (error) {
-    if (mine !== current) return;
+    if (mine !== current || screenTurns.late(turn)) return;
     if (mine.data === null || !(error instanceof Offline)) mine.problem = error.message;
   }
   redraw();
@@ -480,9 +506,12 @@ let timer, mark, pause = 3000;
 async function poll() {
   clearTimeout(timer);
   if (document.hidden) return;
-  const started = Date.now();
+  const started = Date.now(), turn = pollTurns.ask(), have = app.today && mark;
   try {
-    const { same, data, mark: now } = await read('/api/today', { have: app.today && mark });
+    const { same, data, mark: now } = await read('/api/today', { have });
+    if (pollTurns.late(turn)) return;
+    // The same as something that is no longer what is here.
+    if (same && have !== mark) return poll();
     const first = !mark;
     app.online = true;
     if (!same) {
@@ -499,6 +528,7 @@ async function poll() {
     if (module && (module.live || (!same && (module.needsRows || module.load)) || (first && (module.needsRows || module.load)))) await loadScreen();
     emptyOutbox();
   } catch (error) {
+    if (pollTurns.late(turn)) return;
     if (error.status === 401) { keep.set('factory-today', null); return signIn(); }
     if (error instanceof Offline) app.online = false;
     else { $('notice').textContent = error.message; $('notice').hidden = false; }
@@ -548,7 +578,7 @@ function install() {
 /** The way in on a device where the full address was not opened, such as a home screen app with storage of its own. */
 function signIn() {
   if ($('dialog').open) return;
-  $('screen').replaceChildren(el('h1', null, 'Open the board'), text('This board needs its key.'), button('Enter the key', signIn, { className: 'primary' }));
+  $('screen').replaceChildren(el('h1', null, 'Open the board'), text('This board needs its key.'), el('p', null, button('Enter the key', signIn, { className: 'primary' })));
   drawn.screen = '';
   ask({
     title: 'Open the board', label: 'Open',

@@ -1,5 +1,5 @@
 /** Every ticket, grouped by where it stands, with a search, filters and a selection to build or move together. */
-import { Offline, agentName, app, ask, bar, button, can, canAct, card, chip, clear, count, dim, el, field, go, list, meter, navigate, redraw, remember, send, stand, toast } from './core.js';
+import { Offline, agentName, app, ask, bar, button, can, canAct, card, chip, clear, count, dim, el, field, go, icon, isWide, list, meter, navigate, redraw, remember, send, toast, typeTag } from './core.js';
 
 export const title = 'Tickets';
 export const tab = 'tickets';
@@ -9,17 +9,20 @@ export const needsRows = true;
 const SHOWN = 30;
 /** What the list can show, each with whether a ticket belongs to it. */
 const VIEWS = [
-  ['open', 'Open work', (row) => !closed(row) || row.loose],
-  ['yours', 'Waiting on you', (row) => row.group === 'needs' || row.loose || (row.draft && !closed(row))],
-  ['ready', 'Can start now', (row) => row.group === 'next' && !row.waitingOn.length && !row.noDesign],
+  ['open', 'All open', (row) => row.station],
+  ['waiting', 'Waiting', (row) => row.station === 'waiting'],
+  ['ready', 'Can start', (row) => row.station === 'start'],
+  ['building', 'Building', (row) => row.station === 'building'],
+  ['yours', 'Your turn', (row) => row.station === 'yours'],
   ['finished', 'Finished', (row) => closed(row)],
 ];
 const closed = (row) => row.group === 'finished' || row.group === 'against';
 const FILTERS = ['epic', 'priority', 'type', 'agent'];
 const state = () => remember('tickets', { q: '', epic: '', priority: '', type: '', agent: '', picking: false, picked: [], view: 'open', all: {}, report: null });
-const facts = (row) => [row.id, row.priority, row.live && row.of > 0 && row.met + ' of ' + row.of + ' criteria met',
+const facts = (row) => [row.live && row.of > 0 && row.met + ' of ' + row.of + ' criteria met',
   row.checking && 'check ' + row.checking.index + ' of ' + row.checking.of + ': ' + row.checking.step, row.frees > 0 && !closed(row) && count(row.frees, 'ticket') + ' behind it',
-  !row.live && !closed(row) && row.lastOutcome && 'last run: ' + row.lastOutcome.toLowerCase(), row.version && 'in ' + row.version].filter(Boolean).join(', ');
+  row.version && 'in ' + row.version].filter(Boolean).join(', ');
+const lastRun = (row) => (!row.live && !closed(row) && row.lastOutcome ? el('span', { className: 'last ' + (/limit/i.test(row.lastOutcome) ? 'warn' : /passed/i.test(row.lastOutcome) ? 'good' : 'bad') }, el('span', { className: 'hide' }, 'last run: '), row.lastOutcome.toLowerCase()) : el('span', { className: 'last' }));
 
 function pick(id, on) {
   const s = state();
@@ -30,17 +33,15 @@ function pick(id, on) {
 }
 
 const address = (row) => '#/ticket/' + encodeURIComponent(row.id);
-function line(row, selecting) {
-  const open = el('a', { className: 'open grow row', href: address(row), key: 'row:' + row.id }, el('span', { className: 'grow' }, el('strong', null, row.title), el('span', { className: 'dim small' }, facts(row))), chip(row));
+function line(row, selecting, title = el('strong', null, row.title), note = facts(row)) {
+  const open = el('a', { className: 'open grow ticket', href: address(row), key: 'row:' + row.id }, el('span', { className: 'id dim small' }, row.id),
+    el('span', { className: 'grow' }, title, el('span', { className: 'dim small' }, note)), typeTag(row), el('span', { className: 'priority small' }, row.priority), lastRun(row), chip(row));
   if (!selecting) return open;
   const possible = can(row, 'run') || can(row, 'move');
   return el('div', { className: 'bar' }, el('label', { className: 'switch' }, el('input', { type: 'checkbox', key: 'pick:' + row.id, aria: 'Select ' + row.id, disabled: !possible, checked: state().picked.includes(row.id), onchange: (event) => pick(row.id, event.target.checked) })), open);
 }
-/** A drawing and what is built from it, as one line with the state of each. */
-function pair(design, build) {
-  const half = (name, row) => el('a', { className: 'half', href: address(row), key: 'row:' + row.id, aria: name + ' ' + row.id + ': ' + stand(row)[0] }, el('span', { className: 'dim small' }, name + ' ' + row.id), chip(row));
-  return el('div', { className: 'row' }, el('strong', { className: 'grow' }, build.title), half('Design', design), half('Build', build));
-}
+/** A drawing and what is built from it: two rows under one title, each with its own state. */
+const pair = (design, build) => [line(design, false, el('strong', null, build.title), 'The design'), line(build, false, null, ['The build', facts(build)].filter(Boolean).join(', '))];
 
 function shownRows(today, rows) {
   const s = state(), query = s.q.trim().toLowerCase();
@@ -79,7 +80,8 @@ function byWork(found, rows) {
 }
 function shorter(key, nodes) {
   const s = state(), limit = s.all[key] ? nodes.length : SHOWN;
-  return [list(nodes.slice(0, limit)), nodes.length > limit && button('Show all ' + nodes.length, () => { s.all[key] = true; redraw(); }, { key: 'all:' + key })];
+  const heads = el('div', { className: 'ticket heads', ariaHidden: 'true' }, ['ID', 'Ticket', 'Type', 'Pri.', 'Last run', 'Where it stands'].map((one) => el('span', null, one)));
+  return [!s.picking && heads, list(nodes.slice(0, limit)), nodes.length > limit && button('Show all ' + nodes.length, () => { s.all[key] = true; redraw(); }, { key: 'all:' + key })];
 }
 
 function search(today, rows) {
@@ -94,11 +96,14 @@ function search(today, rows) {
   const menu = (name, label, all, options) => field({ key: 'filter:' + name, label, value: s[name], options: [['', all], ...options], onchange: (event) => { s[name] = event.target.value; redraw(); } });
   const epics = [...new Set([...rows.values()].map((row) => row.epic).concat(s.epic || []))].sort((a, b) => a.localeCompare(b));
   const more = FILTERS.filter((name) => s[name]).length;
+  const box = el('div', { className: 'search' }, icon('search'), el('input', { type: 'search', key: 'search', value: s.q, placeholder: 'Search tickets', aria: 'Search tickets', oninput: type, oncompositionend: type }));
+  const menus = [menu('epic', 'Epic', 'All epics', epics), menu('priority', 'Priority', 'All priorities', today.priorities),
+    menu('type', 'Type', 'All types', today.types), menu('agent', 'Agent', 'All agents', today.agents.map((one) => [one.id, one.name]))];
+  if (isWide()) return [el('div', { className: 'filters' }, box, menus)];
   return [
-    el('input', { type: 'search', key: 'search', value: s.q, placeholder: 'Search tickets', aria: 'Search tickets', oninput: type, oncompositionend: type }),
+    box,
     el('details', { key: 'more-filters', open: more > 0 }, el('summary', { key: 'more-filters-summary' }, more ? count(more, 'filter') + ' on' : 'Filter by epic, priority, type or agent'),
-      el('div', { className: 'pair' }, menu('epic', 'Epic', 'All epics', epics), menu('priority', 'Priority', 'All priorities', today.priorities),
-        menu('type', 'Type', 'All types', today.types), menu('agent', 'Agent', 'All agents', today.agents.map((one) => [one.id, one.name])))),
+      el('div', { className: 'pair' }, menus)),
   ];
 }
 function reset() {
@@ -144,18 +149,18 @@ export function render({ today, rows }) {
   const runnable = chosen.filter((row) => can(row, 'run'));
   const filtered = s.q || FILTERS.some((name) => s[name]);
   const body = [
-    el('h1', null, 'Tickets'),
-    el('div', { className: 'choice tabs', role: 'group', aria: 'Which tickets' }, VIEWS.map(([id, label]) => button([label, el('span', { className: 'small dim' }, String(views[id].length))], () => { s.view = id; redraw(); }, { key: 'view:' + id, ariaPressed: String(s.view === id) }))),
-    ...search(today, rows),
-    acting && bar(
+    el('div', { className: 'head' }, el('h1', null, 'Tickets'), acting && bar(
       button(s.picking ? 'Done selecting' : 'Select several', () => { s.picking = !s.picking; if (!s.picking) s.picked = []; redraw(); }, { key: 'select' }),
       go('Build the queue', 'build'),
-      s.epic && go('New ticket in ' + s.epic, 'new?epic=' + encodeURIComponent(s.epic))),
+      s.epic && go('New ticket in ' + s.epic, 'new?epic=' + encodeURIComponent(s.epic)))),
+    // Building is there only while something is.
+    el('div', { className: 'stations', role: 'group', aria: 'Which tickets' }, VIEWS.filter(([id]) => id !== 'building' || views[id].length || s.view === id).map(([id, label]) => button([label, el('span', { className: 'num' }, String(views[id].length))], () => { s.view = id; redraw(); }, { key: 'view:' + id, ariaPressed: String(s.view === id) }))),
+    ...search(today, rows),
     s.report && card(el('p', { className: 'warn' }, s.report.words), list(s.report.failed.map((one) => el('p', { className: 'small' }, one))), bar(button('Close this', () => { s.report = null; redraw(); }))),
     chosen.length > 0 && el('p', { className: 'small', role: 'status' }, chosen.length + ' selected. ' + (runnable.length === chosen.length ? '' : runnable.length ? 'Only ' + runnable.length + ' can be built now.' : 'None can be built now.')),
     // While several are picked, each has a line of its own.
     ...(s.view === 'finished' || selecting ? shorter(s.view, shown.map((row) => line(row, selecting))) : byWork(shown, rows)).filter((one) => shown.length && one),
-    !shown.length && card(el('p', null, filtered ? 'No ticket here matches.' : rows.size ? { yours: 'Nothing waits on you.', ready: 'Nothing can start now. What is open waits for something else.' }[s.view] || 'There is nothing here.' : 'There are no tickets yet.'),
+    !shown.length && card(el('p', null, filtered ? 'No ticket here matches.' : rows.size ? { yours: 'Nothing waits on you.', waiting: 'Nothing is waiting.', building: 'Nothing is being built.', ready: 'Nothing can start now. What is open waits for something else.' }[s.view] || 'There is nothing here.' : 'There are no tickets yet.'),
       rows.size ? filtered && bar(button('Clear the filters', reset)) : acting && bar(go('Write the first one', 'new', { className: 'button primary' }))),
     !acting && dim(today.readOnly ? 'This board is read-only.' : 'Changes need the board and its key.'),
   ];

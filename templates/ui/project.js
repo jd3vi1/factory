@@ -30,7 +30,7 @@ function release(today, commands) {
   const after = releases ? ' A new version is then released' + (pushes ? ' and pushed to the remote.' : ' on this computer. Nothing is pushed.') : '';
   const listed = (tickets) => el('ul', null, tickets.map((one) => el('li', null, one.id + ' ' + one.title)));
   const merge = () => ask({
-    title: releases ? 'Merge and release?' : 'Merge?', label: releases ? 'Merge and release' : 'Merge',
+    title: releases ? 'Merge and release?' : 'Merge?', final: true, label: releases ? 'Merge and release' : 'Merge',
     note: el('div', { className: 'stack' }, text((git.mode === 'pr' ? 'Their pull requests are merged into ' : 'These are merged into ') + git.main + (git.mode === 'pr' ? ' on your Git host.' : pushes && !releases ? ' and pushed to the remote.' : '.') + after), mergeSteps(git) && text(mergeSteps(git)), listed(open)),
     submit: () => start({ action: 'merge', ids: open.map(({ id }) => id), release: releases }),
   });
@@ -40,7 +40,7 @@ function release(today, commands) {
   });
   return card(el('h3', null, count(unreleased.length, 'finished ticket') + (unreleased.length === 1 ? ' is' : ' are') + ' not released yet'),
     el('div', null, list(unreleased.map((one) => openRow(one.title, one.id + ', ' + (one.merged ? 'on ' + git.main : 'on its branch'), 'ticket/' + one.id)))),
-    canAct() && bar(open.length ? button(releases ? 'Merge and release' : 'Merge', merge, { className: 'primary' }) : releases && button('Release', only, { className: 'primary' })),
+    canAct() && bar(open.length ? button(releases ? 'Merge and release' : 'Merge', merge, { className: 'yes' }) : releases && button('Release', only, { className: 'primary' })),
     unreleased.filter((one) => /^https?:\/\//.test(one.link || '')).map((one) => bar(el('a', { href: one.link, target: '_blank', rel: 'noopener', className: 'button' }, 'Pull request of ' + one.id))));
 }
 

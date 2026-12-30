@@ -4,16 +4,18 @@
  * where the ticket's work is (its worktree, else its branch, else this checkout) and only when the ticket lists them.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { extname, isAbsolute, join, posix, relative, sep } from 'node:path';
+import { existsSync } from 'node:fs';
+import { extname, isAbsolute, posix, relative, sep } from 'node:path';
 import type { Context } from '../context.ts';
-import { mainRef, readTicketBranches } from '../git/branches.ts';
+import { workBranches } from '../git/heads.ts';
+import { remembering } from '../git/remembering.ts';
 import { missingDesigns } from '../tickets/queue.ts';
 import { reviewItems } from '../tickets/review.ts';
-import type { Ticket } from '../tickets/schema.ts';
+import { changedViews, inside, isPicture, kindOf, namedDesigns, onDisk, SIZE_LIMIT, typeOf, type Kind, type Place } from '../tickets/viewable.ts';
 import { latestTickets, ticketWorktrees } from '../unattended/records.ts';
 
-export type Kind = 'image' | 'page' | 'video' | 'pdf' | 'text';
+export { hasDesigns, madeSomething, namedDesigns } from '../tickets/viewable.ts';
+export type { Kind };
 export type TicketFile = {
   group: 'review' | 'design' | 'made';
   path: string;
@@ -24,58 +26,7 @@ export type TicketFile = {
   problem?: string;
 };
 
-const TYPES: Record<string, [string, Kind?]> = {
-  '.png': ['image/png', 'image'], '.jpg': ['image/jpeg', 'image'], '.jpeg': ['image/jpeg', 'image'], '.gif': ['image/gif', 'image'],
-  '.webp': ['image/webp', 'image'], '.avif': ['image/avif', 'image'], '.svg': ['image/svg+xml', 'image'],
-  '.html': ['text/html; charset=utf-8', 'page'], '.htm': ['text/html; charset=utf-8', 'page'],
-  '.mp4': ['video/mp4', 'video'], '.webm': ['video/webm', 'video'], '.pdf': ['application/pdf', 'pdf'],
-  // What a page brings along.
-  '.css': ['text/css; charset=utf-8'], '.js': ['text/javascript; charset=utf-8'], '.mjs': ['text/javascript; charset=utf-8'],
-  '.json': ['application/json'], '.woff': ['font/woff'], '.woff2': ['font/woff2'], '.ttf': ['font/ttf'],
-};
-const typeOf = (path: string) => TYPES[extname(path).toLowerCase()];
-const kindOf = (path: string): Kind => typeOf(path)?.[1] ?? 'text';
-
-const SIZE_LIMIT = 50 * 1024 * 1024;
 const FOLDER_LIMIT = 60;
-
-/** A path inside the project, or undefined. Git's own files and env files are never shown. */
-function inside(path: string): string | undefined {
-  const clean = posix.normalize(path.replaceAll('\\', '/'));
-  if (clean.startsWith('/') || clean.includes('\0') || /^[a-z]:/i.test(clean)) return undefined;
-  return clean.split('/').some((part) => part === '..' || part === '.git' || part.startsWith('.env')) ? undefined : clean;
-}
-
-type Place = { read: (path: string) => Buffer | undefined; has: (path: string) => boolean; files: (folder: string) => string[] };
-
-function onDisk(root: string): Place {
-  const base = realpathSync(root);
-  const real = (path: string) => {
-    try {
-      // A link may lead out of the project.
-      const found = realpathSync(join(base, path));
-      return found === base || inside(relative(base, found).split(sep).join('/')) === undefined ? undefined : found;
-    } catch {
-      return undefined;
-    }
-  };
-  const file = (path: string) => {
-    const found = real(path);
-    const stat = found && statSync(found);
-    return stat && stat.isFile() && stat.size <= SIZE_LIMIT ? found : undefined;
-  };
-  return {
-    has: (path) => file(path) !== undefined,
-    read: (path) => {
-      const found = file(path);
-      return found ? readFileSync(found) : undefined;
-    },
-    files: (folder) => {
-      const found = real(folder);
-      return found && statSync(found).isDirectory() ? readdirSync(found).map((name) => posix.join(folder, name)) : [];
-    },
-  };
-}
 
 function onBranch(ctx: Context, branch: string): Place {
   const ref = `refs/heads/${branch}`;
@@ -93,45 +44,16 @@ function onBranch(ctx: Context, branch: string): Place {
   };
 }
 
-const VIEWABLE = Object.entries(TYPES).filter(([, [, kind]]) => kind).map(([extension]) => extension.slice(1)).join('|');
-/** `mockups/home.png`, or a folder written with a slash at its end. Not part of a web address. */
-const NAMED = new RegExp(`(?<![\\w:/.@-])(?:\\./)?([\\w@.-]+(?:/[\\w@.-]+)*(?:\\.(?:${VIEWABLE})\\b|/(?![\\w@-])))`, 'gi');
-
-/** Design files and folders the ticket's text names, whether or not they exist. */
-export function namedDesigns(ticket: Ticket): string[] {
-  const text = [ticket.what, ...ticket.criteria.map((criterion) => criterion.text)].join('\n');
-  return [...new Set([...text.matchAll(NAMED)].flatMap(([, path]) => inside(path!) ?? []))];
-}
-
-/** What the ticket's branches add or change that can be looked at. */
-function changedViews(ctx: Context, id: string): string[] {
-  const main = mainRef(ctx);
-  return [...new Set(readTicketBranches(ctx.git, Object.keys(ctx.providers), id, main).filter(({ ahead }) => ahead > 0)
-    .flatMap(({ name }) => ctx.git('diff', '--name-only', '-z', '--no-renames', '--diff-filter=AM', `${main}...refs/heads/${name}`, '--').split('\0'))
-    .filter((path) => typeOf(path)?.[1] && inside(path) === path))];
-}
-/** A page is often source code, so only what is nothing but a picture counts without being named. */
-const isPicture = (path: string) => ['image', 'video', 'pdf'].includes(kindOf(path));
-
-/** Whether the ticket's branches hold something to look at that this checkout may lack. */
-export function madeSomething(ctx: Context, ticket: Ticket): boolean {
-  const named = namedDesigns(ticket);
-  return changedViews(ctx, ticket.id).some((path) => isPicture(path) || named.includes(path) || named.includes(`${posix.dirname(path)}/`));
-}
-
-/** Whether this checkout has a design the ticket names: cheap enough to ask for every card. */
-export const hasDesigns = (ctx: Context, ticket: Ticket) =>
-  namedDesigns(ticket).some((path) => (path.endsWith('/') ? onDisk(ctx.root).files(path).some((file) => typeOf(file)?.[1]) : existsSync(join(ctx.root, path))));
-
 const urlOf = (id: string, path: string) => `/files/${[id, ...path.split('/')].map(encodeURIComponent).join('/')}`;
 
 type Found = { files: TicketFile[]; places: Place[] };
 
-function find(ctx: Context, id: string): Found | undefined {
+function find(plain: Context, id: string): Found | undefined {
+  const ctx = remembering(plain);
   const ticket = latestTickets(ctx).find((candidate) => candidate.id === id);
   if (!ticket) return undefined;
   const worktree = ticketWorktrees(ctx).get(id)?.dir;
-  const branches = readTicketBranches(ctx.git, Object.keys(ctx.providers), id, mainRef(ctx)).filter(({ ahead }) => ahead > 0);
+  const branches = workBranches(ctx, id);
   const places = [
     ...worktree && existsSync(worktree) ? [onDisk(worktree)] : [],
     ...branches.map(({ name }) => onBranch(ctx, name)),

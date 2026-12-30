@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Context } from '../context.ts';
 import { recordedLimits, resetTime } from '../runner/limits.ts';
-import { SHARED, type Agents, type AgentView } from '../ui/agents.ts';
+import { SHARED, type Agents, type AgentView } from '../usage/agents.ts';
 import { send, wanted, type Notice } from './send.ts';
 
 const EVERY_MS = 5 * 60_000;

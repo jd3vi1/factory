@@ -3,10 +3,9 @@
  * when the page does not. No shell is involved, and what a person typed goes where it cannot be read as an option.
  */
 import { z } from 'zod';
-import { notifyCommand } from '../cli/notify.ts';
 import type { Context } from '../context.ts';
 import { findExecutable } from '../init/system.ts';
-import { notifies } from '../notify/send.ts';
+import { notifies, sendTest } from '../notify/send.ts';
 import { formatSpec } from '../providers/index.ts';
 import { unavailable } from '../runner/preflight.ts';
 import { isClosed } from '../tickets/queue.ts';
@@ -134,8 +133,7 @@ export async function perform(host: Host, body: unknown): Promise<Answer> {
       return { message: `Added ${act.path} to ${act.id}'s review list.` };
     }
     case 'notify':
-      // The command's own code, with its terminal line kept off the server's output.
-      await notifyCommand({ ...ctx, log: () => {} });
+      await sendTest(ctx);
       return { message: 'Sent a test notice.' };
   }
 }

@@ -16,6 +16,7 @@ import { LaunchError } from './errors.ts';
 import { releaseGaps } from './gaps.ts';
 import { gateNames, gateRecord, gateSummary, gateTicket, quickCheckTicket } from './gate.ts';
 import type { GateResult } from '../gate/types.ts';
+import { hearInterrupts } from './interrupted.ts';
 import { limitHint } from './handoff.ts';
 import { afterLimit, holdForLimit } from './limits.ts';
 import { askOwner, confirmRerun } from './owner.ts';
@@ -64,6 +65,7 @@ async function checkBeforeApproval(
   if (!onlyApprovalLeft(ticket) || !hasWork(ctx, run) || releaseGaps(ctx, ticket, run.base, false).length) return undefined;
   const outcome = gateTicket(ctx, run, ticket, version);
   record(outcome);
+  await hearInterrupts();
   if (outcome.ok) {
     moveTicket(ctx, ticket, vocabulary(ctx.config).status.inProgress);
     writeBoard(ctx);
@@ -146,6 +148,7 @@ async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, re
   if (gaps?.length === 0) {
     ctx.log(painter(useColor()).dim(`\nNo open work on ${id}; skipping the agent and running the gate.`));
     const outcome = gateTicket(ctx, run, current, version);
+    await hearInterrupts();
     const sent = outcome.ok ? await reviewWork(ctx, run, gatePassed(ctx, run, outcome), rounds) : outcome.excerpt;
     if (sent === undefined) return;
     feedback = sent;
@@ -251,6 +254,7 @@ async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, re
     const quick = quickCheckTicket(ctx, run);
     if (quick && !quick.ok) {
       recordUsage(ctx, run, finished!, 'Quick check failed', attempt, gateRecord(quick));
+      await hearInterrupts();
       if (quickRetried >= quickBudget) throw new Error(`${id} failed the quick check (${gateSummary(quick)}). Rerun from ${run.branch} with ${ctx.commands.run} to retry.\n${quick.excerpt}`);
       feedback = quick.excerpt;
       session = attempt.sessionId;
@@ -259,9 +263,11 @@ async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, re
       continue;
     }
 
+    await hearInterrupts();
     const outcome = gateTicket(ctx, run, finished!, version);
     if (outcome.ok) {
       recordUsage(ctx, run, finished!, 'Check passed', attempt, gateRecord(outcome));
+      await hearInterrupts();
       const asked = await reviewWork(ctx, run, gatePassed(ctx, run, outcome), rounds);
       if (asked === undefined) return;
       // Review rounds have their own limit (review.maxRounds), so they leave --retries alone.

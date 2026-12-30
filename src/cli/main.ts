@@ -20,9 +20,13 @@ import { findCommand, friendlyArgError, parseOptionsOf, unknownCommand, type Cli
 import { printCompletion, showHelp } from './output.ts';
 import { runSetup, SETUP_COMMANDS } from './setup.ts';
 import { showSummary, verifyMainCommand } from './unattended.ts';
+import { agentsCommand } from './agents.ts';
+import { diffCommand } from './diff.ts';
+import { settingsCommand, type SettingsValues } from './settings.ts';
 import { showStatus } from './status.ts';
+import { stopCommand } from './stop.ts';
 import { uiCommand, type UiValues } from './ui.ts';
-import { liveCommand, type LiveValues } from './live.ts';
+import { answerRunning, liveCommand, type LiveValues } from './live.ts';
 import { notifyCommand } from './notify.ts';
 import { runCommand, type RunValues } from './run.ts';
 import { factoryCli } from './specs.ts';
@@ -76,7 +80,7 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
   const command = name === undefined ? undefined : findCommand(cli, name);
   if (name !== undefined && !command) throw new Error(unknownCommand(cli, name));
   // A bare `factory` takes the root options; a command takes its own.
-  const options: Record<string, { type: 'string' | 'boolean'; short?: string; default?: string | boolean }> =
+  const options: Record<string, { type: 'string' | 'boolean'; multiple?: true; short?: string; default?: string | boolean }> =
     parseOptionsOf({ ...cli, options: command ? [] : cli.options, commands: command ? [command] : [] });
   options.help = { type: 'boolean', short: 'h' };
   let parsed;
@@ -85,7 +89,7 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
   } catch (error) {
     throw new Error(friendlyArgError(command ? { ...cli, run: command.invoke ?? `${cli.run} ${command.name}` } : cli, error), { cause: error });
   }
-  const { values, positionals } = parsed as { values: Record<string, string | boolean | undefined>; positionals: string[] };
+  const { values, positionals } = parsed as { values: Record<string, string | boolean | string[] | undefined>; positionals: string[] };
   const args = positionals.slice(1);
   if (values.help) {
     showHelp(ctx, cli, command?.name);
@@ -104,6 +108,9 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
     return await releaseAndVerify(ctx);
   }
   if (command?.name === 'status') return showStatus(ctx, values.json === true);
+  if (command?.name === 'diff') return diffCommand(ctx, args, values.json === true);
+  if (command?.name === 'agents') return agentsCommand(ctx, values.json === true);
+  if (command?.name === 'settings') return settingsCommand(ctx, args, values as SettingsValues);
   if (command?.name === 'live') return liveCommand(ctx, values as LiveValues);
   if (command?.name === 'notify') return notifyCommand(ctx);
   if (command?.name === 'ui') return uiCommand(ctx, values as UiValues);
@@ -117,6 +124,9 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
     if (values.release !== true || releasesInRun(ctx.config)) return 0;
     return await releaseAndVerify(ctx);
   }
+  if (command?.name === 'stop') return await stopCommand(ctx, args);
+  // A run that asks while it works is told at once; any other question is on the ticket.
+  if (command?.name === 'answer' && await answerRunning(ctx, args[0]!, args.slice(1).join(' '))) return 0;
   if (command?.name === 'verify-main') return verifyMainCommand(ctx);
   if (command?.name === 'summary') return showSummary(ctx, values.json === true);
   if (command?.name === 'draft') {

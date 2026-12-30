@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Context } from '../context.ts';
 import { notifies, send, type Notice } from '../notify/send.ts';
+import { stopAsked } from '../runner/stop.ts';
 import { ticketFiles, ticketFilesOf } from '../tickets/store.ts';
 import type { Ticket } from '../tickets/schema.ts';
 import type { State } from './views.ts';
@@ -86,7 +87,7 @@ export class KeptRuns {
       if (job?.state === 'running' || job?.state === 'stopping') continue;
       const id = this.idNow(ctx, one);
       // Gone, begun, waiting for a person, or stopped by one: it is told where such tickets are told.
-      if (id === undefined || job?.state === 'finished' || job?.state === 'stopped' || begun(state, id, one.since)) {
+      if (id === undefined || job?.state === 'finished' || job?.state === 'stopped' || stopAsked(ctx, id, one.since) || begun(state, id, one.since)) {
         this.all = this.all.filter((other) => other !== one);
         continue;
       }

@@ -1,7 +1,7 @@
 /** The two questions a run asks a person. Without a terminal the answer is always "not now". */
 import { createInterface } from 'node:readline/promises';
 import type { Context } from '../context.ts';
-import { openFiles } from '../cli/open.ts';
+import { openFiles } from '../open.ts';
 import { painter, useColor } from '../style.ts';
 import { renderReview, requestChanges, reviewPaths } from '../tickets/review.ts';
 import type { Ticket } from '../tickets/schema.ts';

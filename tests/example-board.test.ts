@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openProject } from '../src/context.ts';
-import { uiState } from '../src/ui/state.ts';
+import { uiState } from '../src/state/state.ts';
 
 const script = resolve(import.meta.dirname, '../demo/board/run.mjs');
 const base = mkdtempSync(join(tmpdir(), 'factory-example-'));

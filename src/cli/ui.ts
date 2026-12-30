@@ -6,7 +6,7 @@ import { CLI_PATH } from '../runner/reload.ts';
 import { keyFile } from '../ui/key.ts';
 import { startUi } from '../ui/server.ts';
 import { Updates } from '../ui/update.ts';
-import { openFiles } from './open.ts';
+import { openFiles } from '../open.ts';
 
 export type UiValues = { port?: string; open?: boolean; 'read-only'?: boolean; 'allow-host'?: string; update?: string };
 

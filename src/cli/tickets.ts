@@ -1,10 +1,14 @@
 /** The ticket commands: list, next, show, new, note, move, recommend, usage, review, approve, changes, handoff. */
 import type { Context } from '../context.ts';
+import { remembering } from '../git/remembering.ts';
 import { splitSpec } from '../providers/index.ts';
 import { pendingReleases } from '../runner/select.ts';
 import { performHandoff, parseHandoff, recordHandoff } from '../runner/handoff.ts';
 import { painter, useColor } from '../style.ts';
+import { uiBoard } from '../state/state.ts';
+import { notRunning, permitted } from '../tickets/allowed.ts';
 import { writeBoard } from '../tickets/board.ts';
+import { checkDependencies, editTicket, type Edit } from '../tickets/edit.ts';
 import { designMissing, designTicket } from '../tickets/design.ts';
 import { renderTicketList } from '../tickets/list.ts';
 import { answerTicket, waitingMessage } from '../tickets/human.ts';
@@ -20,12 +24,13 @@ import { brief, formatRecommended, renderTicket, ticketDetails } from '../ticket
 import { renderUsageReport } from '../usage/report.ts';
 import { attemptRecords } from '../usage/records.ts';
 import { renderSuggestions, suggest } from '../usage/suggest.ts';
-import { openFiles } from './open.ts';
+import { openFiles } from '../open.ts';
 import { show } from './output.ts';
 
 export type TicketValues = {
   suggest?: boolean;
   missing?: boolean; folder?: string; only?: string; none?: boolean;
+  title?: string; type?: string; priority?: string; what?: string; criterion?: string[]; 'add-criterion'?: string[]; depends?: string; ready?: boolean;
   epic?: string; status?: string; field?: string; full?: boolean; brief?: boolean; json?: boolean; open?: boolean;
 };
 
@@ -49,6 +54,12 @@ function warnAbout(ctx: Context, ticket: Ticket): void {
   for (const warning of ticketWarnings(ticket)) ctx.log(painter(useColor()).warn(`Warning: ${ticket.id} has ${warning}.`));
 }
 
+/** What a person decides about a ticket is refused while a run writes it: the change would be lost. Agents use the others. */
+const DECISIONS = ['answer', 'changes', 'approve', 'split', 'recommend', 'accept'];
+
+/** `--depends 141,142` as ids. An empty text is none. */
+const idsIn = (ctx: Context, given: string) => given.split(/[\s,]+/).filter(Boolean).map((one) => readTicket(ctx, one).id);
+
 const keysIn = (only: string | undefined) => only?.split(',').map((key) => key.trim()).filter(Boolean);
 
 /** `command` is undefined for a bare `factory`, which lists. The caller has checked the arguments it needs. */
@@ -62,10 +73,12 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
   if (command === 'list' || command === 'all') {
     if (status !== undefined && !statuses.includes(status)) throw new Error(`--status must be one of ${statuses.join(', ')}.`);
     const tickets = loadTickets(ctx);
-    ctx.log(renderTicketList(ctx, withBranchRecords(ctx, tickets), { epic, status, columns: process.stdout.columns, styled: color }));
+    const reading = remembering(ctx);
+    ctx.log(renderTicketList(reading, withBranchRecords(reading, tickets), { epic, status, columns: process.stdout.columns, styled: color }));
     writeBoard(ctx, tickets);
     return;
   }
+  if (DECISIONS.includes(command) && args[0]) notRunning(uiBoard(ctx, []), readTicket(ctx, args[0]).id);
   if (command === 'usage' && json && !values.suggest) throw new Error('usage --json needs --suggest.');
   if (command === 'usage' && values.suggest) {
     const found = suggest(attemptRecords(loadTickets(ctx).filter((ticket) => matchesEpic(ticket, epic))));
@@ -76,8 +89,9 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
     ctx.log(renderUsageReport(ctx, loadTickets(ctx), { epic, columns: process.stdout.columns, styled: color }));
   } else if (command === 'next') {
     const tickets = loadTickets(ctx);
-    const current = withBranchRecords(ctx, tickets);
-    const t = nextTicket(ctx, current, epic, { held: pendingReleases(ctx, tickets) });
+    const reading = remembering(ctx);
+    const current = withBranchRecords(reading, tickets);
+    const t = nextTicket(reading, current, epic, { held: pendingReleases(reading, tickets) });
     if (json) printJson(ctx, t, field);
     else if (!t) console.log(p.dim(`Nothing in progress or ready${epic ? ` in an epic matching "${epic}"` : ''}.`));
     else show(ctx, full ? renderTicket(t) : brief(ctx, t));
@@ -154,10 +168,31 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
     if (!type || !types.includes(type)) throw new Error(`type must be one of ${types.join(', ')}`);
     if (!priority || !priorities.includes(priority)) throw new Error(`priority must be one of ${priorities.join(', ')}`);
     const title = words.join(' ');
-    const ticket = createTicket(ctx, type, priority, epic!, title);
+    const dependsOn = checkDependencies(loadTickets(ctx), idsIn(ctx, values.depends ?? ''));
+    const ticket = createTicket(ctx, type, priority, epic!, title, {
+      ...values.what !== undefined && { what: values.what },
+      ...values.criterion && { criteria: values.criterion.map((text) => ({ checked: false, text })) },
+      ...dependsOn.length && { dependsOn },
+      ...values.ready && { status: vocabulary(ctx.config).status.ready },
+    });
     writeBoard(ctx);
     console.log(p.ok(`Created ${p.bold(ticketPath(ctx, ticket))}`));
     warnAbout(ctx, ticket);
+  } else if (command === 'edit' && args.length >= 1) {
+    const t = readTicket(ctx, args[0]);
+    const { title, type, priority, what, criterion, depends, 'add-criterion': more } = values;
+    const edit: Edit = {
+      title, type, priority, epic, what,
+      ...(criterion || more) && { criteria: [...criterion ?? t.criteria.map(({ text }) => text), ...more ?? []] },
+      ...depends !== undefined && { dependsOn: idsIn(ctx, depends) },
+    };
+    if (Object.values(edit).every((value) => value === undefined)) throw new Error(`Say what to change, e.g. ${ctx.commands.tickets} edit ${t.id} --title "<text>". See ${ctx.commands.tickets} help edit.`);
+    const board = uiBoard(ctx, []);
+    permitted(ctx, board, t.id, 'edit');
+    const saved = editTicket(ctx, t, board.tickets, edit);
+    writeBoard(ctx);
+    console.log(p.ok(`Saved ${p.bold(t.id)}.`));
+    warnAbout(ctx, saved);
   } else if (command === 'design') {
     if (values.missing ? args.length || values.folder !== undefined : !args.length) throw new Error(`Name one ticket, or use --missing alone: ${ctx.commands.tickets} design <id> ["<what to change>"], or ${ctx.commands.tickets} design --missing`);
     const { made, joined } = values.missing ? designMissing(ctx, () => loadTickets(ctx))

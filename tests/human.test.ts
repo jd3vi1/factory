@@ -5,7 +5,7 @@ import { writeRecord } from '../src/tickets/records.ts';
 import { asksChoice } from '../src/tickets/review.ts';
 import type { TicketData } from '../src/tickets/schema.ts';
 import { readTicket } from '../src/tickets/store.ts';
-import { uiState } from '../src/ui/state.ts';
+import { uiState } from '../src/state/state.ts';
 import { tempRepo, type Repo, type RepoOptions, type Step } from './helpers/repo.ts';
 
 const repos: Repo[] = [];

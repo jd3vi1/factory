@@ -36,7 +36,7 @@ export function about(ticket, { open = true } = {}) {
 
 // Words for a run that could not be sent are shown until they are.
 export function held(ticket, waiting) {
-  return [tag(waiting.problem ? 'Not sent' : 'Waiting to send', waiting.problem ? 'bad' : 'info'), text(waiting.text), dim(waiting.problem || 'Kept on this device. It is sent when you are back online.'),
+  return [tag(waiting.problem ? 'Not sent' : 'Waiting to send', waiting.problem ? 'bad' : 'wait'), text(waiting.text), dim(waiting.problem || 'Kept on this device. It is sent when you are back online.'),
     bar(button('Change', () => askChanges(ticket, waiting.text)), button('Do not send', () => unsend(ticket.id)))];
 }
 /** Works without a connection: the words wait on this device. */
@@ -160,7 +160,7 @@ export function render({ data }) {
     // What a plan creates is chosen on the ticket.
     : ticket.mode === 'plan' && needs?.kind === 'approve' ? [go('Decide on the ticket', 'ticket/' + enc(id), { className: 'button primary' })]
     : [mayChange(ticket) && button('Ask for changes', () => askChanges(ticket), { key: 'changes' }),
-      can(ticket, 'approve') && button('Approve', approve(ticket, () => navigate('ticket/' + enc(id))), { className: 'primary', disabled: app.busy, key: 'approve' })];
+      can(ticket, 'approve') && button('Approve', approve(ticket, () => navigate('ticket/' + enc(id))), { className: 'yes', disabled: app.busy, key: 'approve' })];
   const shownFoot = foot.filter(Boolean);
   // On a phone the way on is always in reach.
   return { body, foot: shownFoot.length || wide() ? shownFoot : [go('Open the ticket', 'ticket/' + enc(id)), can(ticket, 'run') && go('Build', 'build?ids=' + enc(id), { className: 'button primary' })].filter(Boolean) };

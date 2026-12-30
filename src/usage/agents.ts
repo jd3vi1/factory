@@ -1,9 +1,9 @@
-/** Each agent's usage limits and whether it can take work, for the page. Asking starts the agents' CLIs, so answers are kept. */
+/** Each agent's usage limits and whether it can take work. Asking starts the agents' CLIs, so answers are kept. */
 import type { Context } from '../context.ts';
 import { isInstalled } from '../providers/index.ts';
 import type { Provider } from '../providers/types.ts';
 import { recordedLimits } from '../runner/limits.ts';
-import type { LimitSnapshot } from '../usage/usage.ts';
+import type { LimitSnapshot } from './usage.ts';
 
 export type AgentState = 'ready' | 'filling' | 'nearly out' | 'out' | 'unknown' | 'missing';
 export type AgentView = {

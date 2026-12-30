@@ -1,6 +1,6 @@
 /** One run: how far it is, what it says, and what to do when it has ended. */
 import { act, agentName, app, ask, back, bar, button, canAct, can, card, checkMeter, clock, dim, el, go, icon, link, list, navigate, openRow, part, read, redraw, remember, send, tag, text, track, waitText } from './core.js';
-import { liveButtons, questionBox, stopJob } from './today.js';
+import { liveButtons, questionBox, stopRun, stopJob } from './today.js';
 import { drafted, glance, jobTitle, readable, STATES, tail } from './glance.js';
 
 export const title = 'Run';
@@ -78,11 +78,11 @@ function ending(git) {
 /** How far one ticket's run is, from its status file. */
 function progress(run, today) {
   if (run.state === 'dead') return card(el('div', { className: 'bar' }, tag('Broke off', 'bad')), text('It ended without a word during: ' + run.phase + '. The work so far is kept.'));
-  if (run.waits) return card(el('div', { className: 'bar' }, tag('Waits for ' + run.waits.id, 'info')), text(waitText(run)));
+  if (run.waits) return card(el('div', { className: 'bar' }, tag('Waits for ' + run.waits.id, 'wait')), text(waitText(run)));
   const checks = run.gate || /gate|check/.test(run.phase);
   return [
     track(checks ? 3 : 2, run.question ? 'warn' : 'info', run.question ? 'Waits for your answer' : run.gate ? 'Running the checks' : checks ? run.phase : 'Building'),
-    run.question && card(el('div', { className: 'bar' }, tag('Question', 'warn')), ...questionBox(run)),
+    run.question && card(el('div', { className: 'bar' }, tag('Question', 'ask', 'ask')), ...questionBox(run)),
     card(dim(agentName(run.provider) + ' ' + run.model + ', ', el('span', { since: run.startedAt })),
       !run.gate && text(run.activity || run.phase), run.gate && checkMeter(run.gate), dim(ending(today.git)), liveButtons(run)),
   ];
@@ -136,7 +136,7 @@ export function render({ today, rows, data, params }) {
     const run = runs[0], queue = today.jobs.find((other) => going(other) && other.kind === 'run' && !other.ids.length);
     return [...head,
       run ? progress(run, today) : card(text(row ? 'Nothing is building ' + id + ' right now.' : 'There is no run or ticket called ' + id + '.'), bar(row && next(row), row && go('Open the ticket', 'ticket/' + id), go('See the runs', 'runs'))),
-      run && card(text(queue ? 'The queue is running, and may be building this.' : 'This run was started somewhere else, such as in a terminal, so its output is not here.'), bar(queue && go('Open the queue', 'run/' + queue.id), row && go('Open the ticket', 'ticket/' + id)))];
+      run && card(text(queue ? 'The queue is running, and may be building this.' : 'This run was started somewhere else, such as in a terminal, so its output is not here.'), bar(queue && go('Open the queue', 'run/' + queue.id), row && go('Open the ticket', 'ticket/' + id), canAct() && run.state === 'running' && !run.waits && button('Stop', () => stopRun(run), { className: 'danger', key: 'stop', disabled: app.busy })))];
   }
   const running = going(job);
   const body = [...head,

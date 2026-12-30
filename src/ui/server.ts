@@ -14,12 +14,13 @@ import { CONFIG_FILE } from '../config/defaults.ts';
 import { loadConfig } from '../config/load.ts';
 import { createContext, type Context } from '../context.ts';
 import { factoryVersion, newerOnDisk } from '../factory-version.ts';
+import { prepared } from '../git/prepared.ts';
 import { fill } from '../init/templates.ts';
 import { watchEvents } from '../notify/events.ts';
 import { watchLimits } from '../notify/limits.ts';
 import { notifies } from '../notify/send.ts';
 import { perform, start, Refused } from './actions.ts';
-import { Agents } from './agents.ts';
+import { Agents } from '../usage/agents.ts';
 import { appFile, iconPath } from './app.ts';
 import { packing, readAssets, type Assets } from './assets.ts';
 import * as commands from './commands.ts';
@@ -30,7 +31,8 @@ import * as live from './live.ts';
 import { Jobs, withoutRoot } from './jobs.ts';
 import { KeptRuns } from './kept.ts';
 import * as setup from './setup.ts';
-import { projectName, uiBoard, uiChanges, uiDiff, uiState } from './state.ts';
+import { changesOf, diffOf } from '../state/changes.ts';
+import { projectName, uiBoard, uiState } from '../state/state.ts';
 import type { Updates } from './update.ts';
 import { Lists, today, type State, row, whole } from './views.ts';
 
@@ -40,7 +42,7 @@ const BODY_LIMIT = 200_000;
 
 export type Ui = { url: string; port: number; key: string | undefined; jobs: Jobs; close: () => Promise<void> };
 /** `key` is undefined for a read-only board on this computer. `allowHost` is the name a proxy serves the board under. */
-type Site = { ctx: Context; port: number; key: string | undefined; readOnly: boolean; allowHost: string | undefined; jobs: Jobs; kept?: KeptRuns; agents: Agents; files: Files; assets: Assets; lists: Lists; seen?: { at: number; state: State }; configAt: number; restart?: () => void; updates?: Updates };
+type Site = { ctx: Context; port: number; key: string | undefined; readOnly: boolean; allowHost: string | undefined; jobs: Jobs; kept?: KeptRuns; agents: Agents; files: Files; assets: Assets; lists: Lists; seen?: { at: number; state: State }; looking?: Promise<State>; changes: number; configAt: number; restart?: () => void; updates?: Updates };
 
 const listen = (server: Server, port: number) => new Promise<void>((resolve, reject) => {
   server.once('error', reject);
@@ -64,9 +66,31 @@ const json = (response: ServerResponse, status: number, data: unknown) => send(r
 const SAME_LOOK_MS = 700;
 const IDLE_MS = 5_000;
 
+const fresh = ({ seen }: Site) => (seen && Date.now() - seen.at <= SAME_LOOK_MS ? seen.state : undefined);
+const stateOf = (site: Site, ctx: Context) => uiState(ctx, site.jobs.list(site.ctx), site.readOnly, site.updates?.view());
+
 function stateNow(site: Site): State {
-  if (!site.seen || Date.now() - site.seen.at > SAME_LOOK_MS) site.seen = { state: uiState(site.ctx, site.jobs.list(site.ctx), site.readOnly, site.updates?.view()), at: Date.now() };
-  return site.seen.state;
+  return fresh(site) ?? (site.seen = { at: Date.now(), state: stateOf(site, site.ctx) }).state;
+}
+
+/** Something changed: what was seen, or is being looked at, is not used again. */
+function forget(site: Site): void {
+  site.seen = site.looking = undefined;
+  site.changes++;
+}
+
+/** The same with Git asked ahead, so other requests are answered meanwhile. Those that come together share the look. */
+async function stateSoon(site: Site): Promise<State> {
+  return fresh(site) ?? (site.looking ??= (async () => {
+    const at = Date.now(), { changes } = site;
+    try {
+      const state = stateOf(site, await prepared(site.ctx));
+      if (changes === site.changes && !(site.seen && site.seen.at > at)) site.seen = { at, state };
+      return state;
+    } finally {
+      if (changes === site.changes) site.looking = undefined;
+    }
+  })());
 }
 
 /** Settings changed since the start, on the board or by hand, count from the next request. Broken ones are not taken. */
@@ -77,7 +101,7 @@ function refresh(site: Site): void {
     if (at === site.configAt) return;
     site.ctx = { ...createContext(site.ctx.root, loadConfig(site.ctx.root), site.ctx.env), log: site.ctx.log };
     site.configAt = at;
-    site.seen = undefined;
+    forget(site);
   } catch {
     // The doctor's part of the page says what is wrong with it.
   }
@@ -109,7 +133,7 @@ function page(site: Site, request: IncomingMessage, response: ServerResponse): v
   const packed = packing(request.headers['accept-encoding']) && 'gzip';
   send(response, 200, 'text/html; charset=utf-8', packed ? gzipSync(html) : html, {
     ...packed && { 'Content-Encoding': packed },
-    'Content-Security-Policy': `default-src 'none'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; media-src 'self'; frame-src 'self'; style-src ${own}; script-src ${own}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    'Content-Security-Policy': `default-src 'none'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; media-src 'self'; frame-src 'self'; font-src 'self'; style-src ${own}; script-src ${own}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   });
 }
 
@@ -203,7 +227,7 @@ async function act(site: Site, request: IncomingMessage, response: ServerRespons
     // For the page's plain changes nothing else runs from here to the answer, so what is checked is what is changed.
     json(response, 200, more ? await more.perform(host(site), body) : perform(ctx, jobs, uiBoard(ctx, jobs.list(ctx)), body, site.kept));
   } finally {
-    site.seen = undefined;
+    forget(site);
   }
 }
 
@@ -215,8 +239,8 @@ function asset({ assets }: Site, address: string, { headers }: IncomingMessage, 
   const [mark, name = ''] = address.split('/');
   const file = mark === assets.mark ? assets.files.get(name) : undefined;
   if (!file) return json(response, 404, { error: 'This page is older than the board. Reload it.' });
-  const packed = packing(headers['accept-encoding']);
-  send(response, 200, file.type, packed ? file[packed] : file.body, { 'Cache-Control': 'public, max-age=31536000, immutable', Vary: 'Accept-Encoding', ...packed && { 'Content-Encoding': packed } });
+  const coding = packing(headers['accept-encoding']), packed = coding && file[coding] ? coding : undefined;
+  send(response, 200, file.type, packed ? file[packed]! : file.body, { 'Cache-Control': 'public, max-age=31536000, immutable', Vary: 'Accept-Encoding', ...packed && { 'Content-Encoding': packed } });
 }
 
 const withPass = (found: ReturnType<Files['list']>, pass: string) =>
@@ -233,20 +257,20 @@ async function look(site: Site, path: string, query: URLSearchParams, request: I
   if (path === '/') page(site, request, response);
   else if (app) send(response, 200, app.type, app.body, app.policy ? { 'Content-Security-Policy': app.policy } : {});
   else if (path.startsWith('/ui/')) asset(site, path.slice('/ui/'.length), request, response);
-  else if (path === '/api/today') say({ ...today(stateNow(site)), kept: (site.kept?.view() ?? []).map((one) => ({ ...one, why: one.why && withoutRoot(ctx, one.why) })) });
+  else if (path === '/api/today') say({ ...today(await stateSoon(site)), kept: (site.kept?.view() ?? []).map((one) => ({ ...one, why: one.why && withoutRoot(ctx, one.why) })) });
   else if (path === '/api/tickets') {
-    const state = stateNow(site);
+    const state = await stateSoon(site);
     say(site.lists.answer(state.tickets.map((ticket) => row(state, ticket)), query.get('have')));
   } else if (path === '/api/ticket') {
-    const state = stateNow(site), ticket = state.tickets.find((one) => one.id === id);
+    const state = await stateSoon(site), ticket = state.tickets.find((one) => one.id === id);
     if (ticket) say(whole(state, ticket));
     else orMissing(undefined, `No such ticket. List them with ${ctx.commands.tickets} list.`);
-  } else if (path === '/api/state') say({ ...stateNow(site), app: { manifest: manifestPath(site), icon: iconPath(projectName(ctx)) } });
+  } else if (path === '/api/state') say({ ...await stateSoon(site), app: { manifest: manifestPath(site), icon: iconPath(projectName(ctx)) } });
   else if (more) say(await more.reads[path]!(host(site), query));
   else if (path === '/api/agents') json(response, 200, await agents.read(ctx, query.has('fresh')));
-  else if (path === '/api/changes') orMissing(uiChanges(ctx, id), `No such ticket. List them with ${ctx.commands.tickets} list.`);
+  else if (path === '/api/changes') orMissing(changesOf(ctx, id), `No such ticket. List them with ${ctx.commands.tickets} list.`);
   else if (path === '/api/files') orMissing(allowHost ? withPass(files.list(ctx, id), filePass(site, id)) : files.list(ctx, id), `No such ticket. List them with ${ctx.commands.tickets} list.`);
-  else if (path === '/api/diff') orMissing(uiDiff(ctx, id, query.get('branch') ?? '', query.get('path') ?? ''), 'That file is not among the changes any more.');
+  else if (path === '/api/diff') orMissing(diffOf(ctx, id, query.get('branch') ?? '', query.get('path') ?? ''), 'That file is not among the changes any more.');
   else if (path === '/api/output') {
     const text = jobs.output(ctx, Number(id));
     if (text === undefined) orMissing(undefined, 'That run is no longer listed.');
@@ -286,7 +310,7 @@ export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, re
   const key = allowHost ? keptKey(ctx, readOnly) : readOnly ? undefined : handed ?? randomBytes(24).toString('base64url');
   // The page is kept with the version it belongs to: an update on disk must not pair a new page with this older server.
   factoryVersion();
-  const site: Site = { ctx, port: 0, key, readOnly, allowHost, jobs: new Jobs(), agents: new Agents(), files: new Files(), assets: readAssets(), lists: new Lists(), configAt: statSync(join(ctx.root, CONFIG_FILE), { throwIfNoEntry: false })?.mtimeMs ?? 0, restart, updates };
+  const site: Site = { ctx, port: 0, key, readOnly, allowHost, jobs: new Jobs(), agents: new Agents(), files: new Files(), assets: readAssets(), lists: new Lists(), changes: 0, configAt: statSync(join(ctx.root, CONFIG_FILE), { throwIfNoEntry: false })?.mtimeMs ?? 0, restart, updates };
   const server = createServer((request, response) => void handle(site, request, response));
   try {
     await listen(server, port ?? preferred);
@@ -318,7 +342,7 @@ export async function startUi(ctx: Context, { port, preferred = DEFAULT_PORT, re
   // Usage that ran out is waited for: there is nobody to start it again later.
   if (!readOnly) site.kept = new KeptRuns({ ctx: latest,
     // Never what was read a moment ago: a run it does not list yet would be started twice.
-    state: () => { site.seen = undefined; return stateNow(site); }, pauses: keptPauses, output: (job) => jobs.output(site.ctx, job) ?? '', start: (id) => start(site.ctx, jobs, { ids: [id], parallel: 1, wait: true }).job });
+    state: () => { forget(site); return stateNow(site); }, pauses: keptPauses, output: (job) => jobs.output(site.ctx, job) ?? '', start: (id) => start(site.ctx, jobs, { ids: [id], parallel: 1, wait: true }).job });
   const watched = notifies(ctx) ? [watchLimits(latest, site.agents), watchEvents(latest)] : [];
   return {
     // After the #, so a browser keeps the key to itself: it is in no request line and no Referer.

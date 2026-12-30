@@ -1,6 +1,7 @@
 /** Pick the ticket this run works on, and refuse one that cannot move before any agent time is spent. */
 import type { Context } from '../context.ts';
-import { mainRef } from '../git/branches.ts';
+import { mainTip, workBranches } from '../git/heads.ts';
+import { remembering } from '../git/remembering.ts';
 import { waitingMessage } from '../tickets/human.ts';
 import { withBranchRecords } from '../tickets/records.ts';
 import { painter, useColor } from '../style.ts';
@@ -16,19 +17,16 @@ import type { Checkout } from './types.ts';
  * Tickets finished on a branch that main does not hold yet (git.mode `pr` or `local`): the queue must not run
  * them again. Maps each id to its branch.
  */
-export function pendingReleases(ctx: Context, tickets: Ticket[]): Map<string, string> {
-  const { git } = ctx;
+export function pendingReleases(plain: Context, tickets: Ticket[]): Map<string, string> {
+  const ctx = remembering(plain);
   const found = new Map<string, string>();
-  const heads = new Set(git('for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n'));
   for (const ticket of tickets) {
     if (isClosed(ctx, ticket)) continue;
-    for (const provider of Object.keys(ctx.providers)) {
-      const name = `${provider}/${ticket.id}`;
-      if (!heads.has(name) || git('rev-list', '--count', `${mainRef(ctx)}..refs/heads/${name}`) === '0') continue;
+    for (const { name, tip } of workBranches(ctx, ticket.id)) {
       try {
-        const copy = parseTicket(ctx, ticket.file, git('show', `refs/heads/${name}:${ctx.config.paths.tickets}/${ticket.file}`));
+        const copy = parseTicket(ctx, ticket.file, ctx.git('show', `${tip}:${ctx.config.paths.tickets}/${ticket.file}`));
         // In merge mode a finished branch is only held back when protected paths keep it from merging itself.
-        if (isClosed(ctx, copy) && (ctx.config.git.mode !== 'merge' || protectedHits(ctx, { base: ctx.git('rev-parse', mainRef(ctx)), file: ticket.file, head: `refs/heads/${name}` }).length)) {
+        if (isClosed(ctx, copy) && (ctx.config.git.mode !== 'merge' || protectedHits(ctx, { base: mainTip(ctx), file: ticket.file, head: tip }).length)) {
           found.set(ticket.id, name);
         }
       } catch {

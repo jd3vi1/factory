@@ -9,7 +9,8 @@ import { join, resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import type { Context } from '../context.ts';
 import { factoryPackage, factoryVersion, newerOnDisk } from '../factory-version.ts';
-import { splitWords } from './settings.ts';
+import type { UpdateView } from '../state/types.ts';
+import { splitWords } from '../settings/settings.ts';
 
 const LOOK_MS = 60 * 60_000;
 const ASK_MS = 30_000;
@@ -17,9 +18,7 @@ const ASK_MS = 30_000;
 const INSTALL_MS = 20 * 60_000;
 const KEEP_OUTPUT = 2000;
 
-export type UpdateView = { latest: string | null; state: 'waiting' | 'installing' | 'failed'; said: string | null;
-  /** While it installs: since when, and how long the last one took until the board was back. */
-  startedAt?: string; usualMs?: number };
+export type { UpdateView };
 
 const RELEASE = /^\d+\.\d+\.\d+$/;
 /** Whether `one` is a later release than `other`. Anything but three numbers is not a release. */

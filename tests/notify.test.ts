@@ -8,7 +8,7 @@ import { checkEvents } from '../src/notify/events.ts';
 import { checkLimits, limitChanges, type Seen } from '../src/notify/limits.ts';
 import { notifies, send, wanted } from '../src/notify/send.ts';
 import { writeStatus } from '../src/runner-status/status.ts';
-import { Agents, type AgentView } from '../src/ui/agents.ts';
+import { Agents, type AgentView } from '../src/usage/agents.ts';
 import { startUi } from '../src/ui/server.ts';
 import { tempRepo, type Repo } from './helpers/repo.ts';
 

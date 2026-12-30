@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { writeStatus } from '../src/runner-status/status.ts';
 import { startUi, type Ui } from '../src/ui/server.ts';
-import { uiState } from '../src/ui/state.ts';
+import { uiState } from '../src/state/state.ts';
 import { row, today, type Row } from '../src/ui/views.ts';
 import { tempRepo, type Repo } from './helpers/repo.ts';
 
@@ -36,7 +36,9 @@ describe('the first screen', () => {
     expect(view.counts).toEqual({ needs: 1, building: 1, next: 1, later: 1, finished: 2, against: 1 });
     expect(view.needs).toMatchObject([{ id: 'T-001', needs: { kind: 'answer', question: 'Which one?' } }]);
     expect(view.next.map(({ id }) => id)).toEqual(['T-002']);
-    expect(view.drafts).toEqual([{ id: 'T-005', title: 'Sample 5' }]);
+    expect(view.drafts).toEqual([{ id: 'T-005', title: 'Sample 5', type: 'feature', mode: 'build' }]);
+    // The line holds every open ticket once: the closed T-003, T-004 and T-006 are nowhere.
+    expect(view.line).toEqual({ waiting: 0, start: 1, building: 1, yours: { ask: 1, draft: 1 } });
     expect(view.recent.map(({ id }) => id)).toEqual(['T-003']);
     expect(view.runs).toMatchObject([{ ticket: 'T-007', title: 'Sample 7' }]);
     expect(view.epics).toEqual(['Checkout', 'Sample']);
@@ -56,6 +58,43 @@ describe('the first screen', () => {
     const state = uiState(repo.context());
     expect(state.tickets.map((ticket) => { const { id, step, group } = row(state, ticket); return [id, step, group]; })).toEqual([['T-001', 4, 'needs'], ['T-002', 2, 'next'], ['T-003', 5, 'finished']]);
     expect(today(state).unreleased).toEqual([{ id: 'T-001', title: 'Sample 1', merged: false, link: null }]);
+  });
+});
+
+describe('the factory line', () => {
+  it('puts each open ticket at one station, and no closed one anywhere', () => {
+    project();
+    repo.ticket(1, { status: 'needs-human', question: 'Which one?' });
+    repo.ticket(2);
+    repo.ticket(3, { dependsOn: ['T-002'] });
+    repo.ticket(4, { status: 'backlog' });
+    repo.ticket(5, { status: 'backlog', draft: true });
+    repo.ticket(6, { status: 'done' });
+    repo.ticket(7, { status: 'wontfix' });
+    // Approved, and the tickets it was to make never were.
+    repo.ticket(8, { status: 'done', proposes: [{ key: 'A', title: 'Sample part', what: 'A part.', criteria: ['It is there.'] }] });
+    repo.ticket(9, { status: 'in-progress' });
+    writeStatus(join(repo.dir, repo.context().config.paths.runs, 'T-009'), {
+      ticket: 'T-009', provider: 'stub', model: 'echo', pid: process.pid, startedAt: '2026-01-02T10:00:00.000Z', lastOutputAt: '2026-01-02T10:01:00.000Z', phase: 'agent', branch: 'stub/T-009', worktree: repo.dir,
+    });
+    const state = uiState(repo.context());
+    const stations = state.tickets.map((ticket) => [ticket.id, row(state, ticket).station]);
+    expect(stations).toEqual([['T-001', 'yours'], ['T-002', 'start'], ['T-003', 'waiting'], ['T-004', 'waiting'], ['T-005', 'yours'], ['T-006', null], ['T-007', null], ['T-008', 'yours'], ['T-009', 'building']]);
+    const { line } = today(state);
+    expect(line).toEqual({ waiting: 2, start: 1, building: 1, yours: { ask: 1, draft: 1, limit: 1 } });
+    // What the page adds up for the heading, the menu and the tabs.
+    const sum = Object.values(line.yours).reduce((all, n) => all + n, 0);
+    expect(sum + line.waiting + line.start + line.building).toBe(stations.filter(([, station]) => station).length);
+  });
+
+  it('counts a run that asks as the person\'s turn, not as building', () => {
+    project();
+    repo.ticket(1, { status: 'in-progress' });
+    const state = uiState(repo.context());
+    const run = { ticket: 'T-001', state: 'running', question: { id: 'q', text: 'Which?', askedAt: '2026-01-02T10:00:00.000Z', options: [] } };
+    const asking = { ...state, runs: [run], tickets: state.tickets.map((ticket) => ({ ...ticket, live: 'agent' })) } as unknown as typeof state;
+    expect(today(asking).line).toEqual({ waiting: 0, start: 0, building: 0, yours: { ask: 1 } });
+    expect(row(asking, asking.tickets[0]!).station).toBe('yours');
   });
 });
 

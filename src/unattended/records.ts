@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Context } from '../context.ts';
+import { remembering } from '../git/remembering.ts';
 import { withBranchRecords } from '../runner/select.ts';
 import { isClosed } from '../tickets/queue.ts';
 import type { Ticket } from '../tickets/schema.ts';
@@ -25,7 +26,8 @@ export function ticketWorktrees(ctx: Context): Map<string, Place> {
   return found;
 }
 
-export function latestTickets(ctx: Context): Ticket[] {
+export function latestTickets(plain: Context): Ticket[] {
+  const ctx = remembering(plain);
   const places = ticketWorktrees(ctx);
   return withBranchRecords(ctx, loadTickets(ctx)).map((ticket) => {
     const place = places.get(ticket.id);

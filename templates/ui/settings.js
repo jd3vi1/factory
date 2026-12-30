@@ -1,5 +1,5 @@
 /** The settings of factory.config.json that change often. One Save sends only what was changed. */
-import { act, ask, bar, button, canAct, card, clear, dim, el, field, part, read, redraw, reload, remember, send, text, toast } from './core.js';
+import { act, ask, bar, button, canAct, card, clear, dim, el, field, fields as rows, part, read, redraw, reload, remember, send, text, toast } from './core.js';
 
 export const title = 'Settings';
 export const tab = 'settings';
@@ -34,12 +34,12 @@ function control(spec, version) {
     if (line) line.textContent = summary();
   };
   const value = edits.has(key) ? edits.get(key) : initial(spec);
-  const props = { key: idOf(key), label: unit ? label + ' (' + unit + ')' : label, value, oninput: change, onchange: change, disabled: !canAct() };
+  const props = { key: idOf(key), label, value, oninput: change, onchange: change, disabled: !canAct() };
   const choices = options && type === 'list' ? ' Known: ' + options.map(([id]) => id).join(', ') + '.' : '';
   props.hint = (hint || '') + choices;
   if (type === 'switch') return field({ ...props, type: 'checkbox' });
   if (type === 'choice') return field({ ...props, options: options.some(([id]) => id === value) ? options : [...options, [value, value || 'Not set']] });
-  if (type === 'number') return field({ ...props, type: 'number', min: 0, step: 'any', inputMode: 'decimal' });
+  if (type === 'number') return field({ ...props, unit, type: 'number', min: 0, step: 'any', inputMode: 'decimal' });
   const long = type === 'commands' || type === 'list';
   return field({ ...props, type: long ? 'textarea' : 'text', ...long && { rows: Math.max(2, String(value).split('\n').length + 1) }, spellcheck: false, autocapitalize: 'off' });
 }
@@ -83,14 +83,8 @@ export function render({ data }) {
     const { fields } = data.groups.find((one) => one.title === name);
     const notices = name === 'Notices' && [dim(data.ntfy ? 'A notice address (ntfy) is set in the environment of this board.' : 'No notice address (ntfy) is set in the environment of this board.'),
       canAct() && (data.ntfy || fields.some(({ key, value }) => key === 'notify.run' && value)) && bar(button('Send a test notice', act({ action: 'notify' })))];
-    const made = new Map(fields.map((spec) => [spec.key, control(spec, data.version)]));
-    // Side by side, as they are read together.
-    if (made.has('agents.limits.warnAt')) {
-      made.set('agents.limits.warnAt', el('div', { className: 'pair' }, made.get('agents.limits.warnAt'), made.get('agents.limits.stopAt')));
-      made.delete('agents.limits.stopAt');
-    }
     const all = name === 'Agents' && canAct() && bar(button('Use OpenCode for everything', () => everything(data)));
-    return part(name === 'Notices' ? 'Notices on your phone' : name, card([...made.values()], notices, all));
+    return part(name === 'Notices' ? 'Notices on your phone' : name, rows(fields.map((spec) => control(spec, data.version)), notices, all));
   };
   const { note } = state();
   const fixed = el('details', { key: 'fixed' }, el('summary', null, 'Changed in the file only'),

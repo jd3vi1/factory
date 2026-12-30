@@ -9,7 +9,7 @@ import { prose } from './reading.js';
 
 const enc = encodeURIComponent;
 const mine = () => remember('simple', { thanks: null, choice: {}, changing: null, whole: {}, sent: null, finished: false });
-const primary = (label, press, key) => button(label, press, { className: 'primary', disabled: app.busy, key });
+const primary = (label, press, key, className = 'primary') => button(label, press, { className, disabled: app.busy, key });
 
 /** The whole ticket, asked for once for each state it is in. */
 function whole(id, mark) {
@@ -36,7 +36,7 @@ async function settle(item, decide, title, words, start = true) {
 }
 
 /** Yes, or what should be different. `say` is the action that takes words. */
-function decide(item, { yes, accept, thanks, other, question, say, sayThanks, builds = true }) {
+function decide(item, { yes, final, accept, thanks, other, question, say, sayThanks, builds = true }) {
   if (!canAct()) return dim('Nothing can be changed from here now.');
   const { id } = item, open = mine().changing === id, key = 'say:' + id;
   const change = () => {
@@ -45,7 +45,7 @@ function decide(item, { yes, accept, thanks, other, question, say, sayThanks, bu
     settle(item, () => say(value), 'Thank you, it will be changed', sayThanks, builds);
   };
   return [
-    el('div', { className: 'bar' }, primary(yes, () => settle(item, accept, ...thanks), 'yes:' + id),
+    el('div', { className: 'bar' }, primary(yes, () => settle(item, accept, ...thanks), 'yes:' + id, final ? 'yes' : undefined),
       !open && button(other, () => { mine().changing = id; redraw(); document.querySelector('[data-key="' + key + '"]')?.focus(); }, { key: 'other:' + id })),
     open && [field({ key, label: question, type: 'textarea', rows: 3 }), bar(primary('Send', change, 'send:' + id), button('Never mind', () => { mine().changing = null; redraw(); }, { key: 'not:' + id }))],
   ];
@@ -53,7 +53,7 @@ function decide(item, { yes, accept, thanks, other, question, say, sayThanks, bu
 
 const waiting = (id) => {
   const held = outbox().find((one) => one.id === id);
-  return held && [tag(held.problem ? 'Not sent' : 'Waiting to send', held.problem ? 'bad' : 'info'), text(held.text), dim(held.problem || 'Kept on this device. It is sent when you are back online.'), bar(button('Do not send', () => unsend(id)))];
+  return held && [tag(held.problem ? 'Not sent' : 'Waiting to send', held.problem ? 'bad' : 'wait'), text(held.text), dim(held.problem || 'Kept on this device. It is sent when you are back online.'), bar(button('Do not send', () => unsend(id)))];
 };
 
 /** Whether there is a page or a picture to open. */
@@ -90,7 +90,7 @@ const plan = (item, words, said) => [
 const about = (ticket) => (!ticket ? dim('Getting it.') : [ticket.plain?.about ? text(ticket.plain.about) : prose(ticket.what || ticket.title),
   !ticket.plain?.about && ticket.criteria.length > 0 && [el('strong', null, 'It is done when'), el('ul', null, ticket.criteria.map((one) => el('li', null, one.text)))]]);
 
-const approving = (item) => decide(item, { yes: 'Yes, it looks good', accept: () => send({ action: 'approve', id: item.id }, { quiet: true }), thanks: ['Good, you said yes', afterYes(app.today)],
+const approving = (item) => decide(item, { yes: 'Yes, it looks good', final: true, accept: () => send({ action: 'approve', id: item.id }, { quiet: true }), thanks: ['Good, you said yes', afterYes(app.today)],
   other: 'Something should change', question: 'What should change?', say: (value) => sendWords('changes', item.id, value, { start: true, quiet: true, keep: true }), sayThanks: 'You will be asked to look again when it is done.' });
 
 const answer = (item) => (value) => settle(item, () => sendWords('answer', item.id, value, { start: true, quiet: true, keep: true }), 'Thank you, that helps', 'The work goes on with your answer. You will be asked when there is something to see.');

@@ -1,5 +1,5 @@
 /** What will be built, who builds it and how, before anything starts. */
-import { agentName, app, ask, back, bar, button, canAct, card, choices, clear, count, dim, el, field, go, list, navigate, part, read, redraw, remember, send, text, toast, valueOf } from './core.js';
+import { agentName, app, ask, back, bar, button, canAct, card, choices, clear, count, dim, el, field, fields, go, list, navigate, part, read, redraw, remember, send, text, toast, valueOf } from './core.js';
 
 export const title = 'Build';
 export const tab = 'tickets';
@@ -56,12 +56,11 @@ const agentOf = (id) => app.today.agents.find((one) => one.id === id) || { model
 function who(ticket, hand) {
   const now = agentNow(ticket), agent = chosenAgent(ticket, hand), rec = ticket.recommended;
   const usual = (value, fallback) => (agent === rec?.agent && value ? 'As the ticket says (' + value + ')' : fallback);
-  return part('Who builds it',
+  return part('Who builds it', fields(
     field({ key: 'agent', label: 'Agent', value: agent, options: [now, ...others(ticket)].map((id) => [id, agentName(id) + (usageOf(id) ? ' (' + usageText(id).split(',')[0] + ')' : '')]),
       onchange: (event) => { memory().agent = event.target.value; clear('model', 'effort'); redraw(); } }),
-    el('div', { className: 'pair' },
-      field({ key: 'model', label: 'Model', options: [['', usual(rec?.model, 'Its usual model')], ...agentOf(agent).models.map((one) => [one, one])] }),
-      agentOf(agent).efforts.length > 0 && field({ key: 'effort', label: 'Effort', options: [['', usual(rec?.effort, 'Its usual effort')], ...agentOf(agent).efforts.map((one) => [one, one])] })),
+    field({ key: 'model', label: 'Model', options: [['', usual(rec?.model, 'Its usual model')], ...agentOf(agent).models.map((one) => [one, one])] }),
+    agentOf(agent).efforts.length > 0 && field({ key: 'effort', label: 'Effort', options: [['', usual(rec?.effort, 'Its usual effort')], ...agentOf(agent).efforts.map((one) => [one, one])] })),
     isLow(agent) ? el('p', { className: 'bad' }, agentName(agent) + ' is at ' + usageText(agent) + '. The run will not start, or stop before it finishes.')
       : agent !== now && ticket.owner ? text(agentName(agent) + ' takes over from ' + agentName(now) + ' and goes on with the work done so far.')
       : ticket.owner ? dim(agentName(now) + ' has work on the branch. Choosing another agent hands that work over.')
@@ -119,14 +118,14 @@ function body(ids, ticket, runnable) {
   };
 }
 
-/** One after the other, or several at once. */
+/** One after the other, or several at once: a choice of two, or with more tickets a field among the others. */
 function atOnce(total, chosen) {
   const value = String(memory().parallel ?? (chosen ? 1 : 2));
   const pick = (next) => { memory().parallel = next; redraw(); };
-  if (total < 2) return null;
-  if (total === 2) return choices({ key: 'parallel-two', label: 'How', value, onchange: pick, options: [['1', 'One after the other', 'Uses the least memory'], ['2', 'Both at once', 'Faster, uses more of your limits']] });
-  return part('How', field({ key: 'parallel', label: 'At the same time', value: String(Math.min(Number(value), total)), onchange: (event) => pick(event.target.value),
-    options: Array.from({ length: Math.min(8, total) }, (_, at) => [String(at + 1), at ? String(at + 1) : '1, one after the other']), hint: 'More is faster, but uses more memory and usage at once.' }));
+  if (total < 2) return {};
+  if (total === 2) return { choice: choices({ key: 'parallel-two', label: 'How', value, onchange: pick, options: [['1', 'One after the other', 'Uses the least memory'], ['2', 'Both at once', 'Faster, uses more of your limits']] }) };
+  return { row: field({ key: 'parallel', label: 'At the same time', value: String(Math.min(Number(value), total)), onchange: (event) => pick(event.target.value),
+    options: Array.from({ length: Math.min(8, total) }, (_, at) => [String(at + 1), at ? String(at + 1) : '1, one after the other']), hint: 'More is faster, but uses more memory and usage at once.' }) };
 }
 
 export function render({ today, rows, data, params }) {
@@ -144,8 +143,8 @@ export function render({ today, rows, data, params }) {
     one ? back(one, 'ticket/' + one) : back('Tickets', 'tickets'),
     el('h1', null, ids.length ? 'Build ' + count(ids.length, 'ticket') : 'Build the queue'),
     today.problem && el('div', { className: 'banner warn' }, text(today.problem)),
-    !ids.length && names.length > 1 && field({ key: 'epic', label: 'Epic', value: mine.epic, options: [['', 'Every epic'], ...names.map((name) => [name, name])],
-      onchange: (event) => { mine.epic = event.target.value; redraw(); }, hint: 'An epic also takes in those whose name contains it.' }),
+    !ids.length && names.length > 1 && fields(field({ key: 'epic', label: 'Epic', value: mine.epic, options: [['', 'Every epic'], ...names.map((name) => [name, name])],
+      onchange: (event) => { mine.epic = event.target.value; redraw(); }, hint: 'An epic also takes in those whose name contains it.' })),
     !ids.length && dim('In progress first, then ready, then the backlog. Drafts and tickets waiting for you are left alone.'),
     ready.length > 0 && list(ready.map((row) => entry(row, row.attempts ? 'goes on with its work' : ''))),
     waiting.length > 0 && part('Waits for others', list(waiting.map((row) => entry(row, 'waits for ' + row.waitingOn.join(', ')))), dim('These are built only when what they wait for is finished.')),
@@ -153,16 +152,16 @@ export function render({ today, rows, data, params }) {
     !ids.length && !ready.length && card(text('Nothing is ready to build.'), bar(go('Write a ticket', 'new'), go('See the tickets', 'tickets'))),
   ];
   if (!ready.length) return content;
-  const low = agents.filter(isLow);
+  const low = agents.filter(isLow), together = atOnce(ready.length, ids.length);
   content.push(
     single && who(single, params.hand),
-    atOnce(ready.length, ids.length),
-    field({ key: 'budget', label: 'Stop at this cost', type: 'number', min: 0.01, step: 'any', inputMode: 'decimal', placeholder: 'No limit', hint: 'In ' + unit + '. A ticket the rest is not likely to cover is not started.' }),
+    together.choice,
+    part(together.choice ? '' : 'How', fields(together.row, field({ key: 'budget', label: 'Stop at this cost', unit, type: 'number', min: 0.01, step: 'any', inputMode: 'decimal', placeholder: 'No limit', hint: 'A ticket the rest is not likely to cover is not started.' }),
     el('details', { data: { key: 'more' } }, el('summary', { key: 'more-title' }, 'More'), el('div', { className: 'stack' },
       field({ key: 'wait', label: 'Wait for usage limits', type: 'checkbox', hint: 'When an agent runs out, wait for the reset and go on.' }),
       field({ key: 'retries', label: 'Tries after a failed check', options: [['', 'Once, as usual'], ['0', 'None'], ['2', 'Twice'], ['3', 'Three times']] }),
       // An unattended run cannot hand work over.
-      !(single?.owner && chosenAgent(single, params.hand) !== single.owner) && field({ key: 'unattended', label: 'Unattended', type: 'checkbox', hint: 'Good for overnight. It asks nothing, goes one ticket at a time, and writes a summary.' }))),
+      !(single?.owner && chosenAgent(single, params.hand) !== single.owner) && field({ key: 'unattended', label: 'Unattended', type: 'checkbox', hint: 'Good for overnight. It asks nothing, goes one ticket at a time, and writes a summary.' }))))),
     card(
       !single && low.map((id) => el('p', { className: 'bad' }, agentName(id) + ' is at ' + usageText(id) + '. Its tickets may not start, or stop before they finish.')),
       agents.filter((id) => !isLow(id) && fullest(id)).map((id) => text(agentName(id) + ' has ' + Math.max(0, 100 - Math.round(fullest(id).usedPercent)) + '% of its usage left.')),

@@ -17,6 +17,7 @@ import { approvalStands } from './approval.ts';
 import { amendTicket, catchUpWithMain, reopenOnBranch, sendBack } from './behind.ts';
 import { dropBeforeConflict } from './conflict.ts';
 import { NeedsHuman } from './human.ts';
+import { hearInterrupts } from './interrupted.ts';
 import { releaseTag } from './branch.ts';
 import { assertRefs } from './build.ts';
 import { releaseGaps } from './gaps.ts';
@@ -72,6 +73,7 @@ export async function commitClosedTicket(ctx: Context, run: TicketRun): Promise<
   if (gaps.length) throw new Error(`${finished.id}: ${gaps.join('; ')}.`);
   if (!dirty) throw new Error(`${finished.id} has no changes to commit.`);
   const outcome = gateTicket(ctx, run, finished, finished.version);
+  await hearInterrupts();
   if (!outcome.ok) throw new Error(`${finished.id} failed the gate (${gateSummary(outcome)}).\n${outcome.excerpt}`);
   const asked = await reviewWork(ctx, run, gateLine(ctx, run), { sent: 0 });
   if (asked !== undefined) throw new Error(`${finished.id}: the reviewer asked for changes. Rerun with ${ctx.commands.run} ${finished.id} to give them to the agent.\n${asked}`);
@@ -110,6 +112,8 @@ export async function publishTicket(ctx: Context, run: TicketRun, { inWorktree }
         commitEditsBeforeMerge(ctx);
         if (ctx.git('rev-parse', mainRef(ctx)) !== run.base.sha && catchUpWithMain(ctx, run)) return 'conflict' as const;
       }
+      // The branch may just have been checked again on a newer main.
+      await hearInterrupts();
       if (ctx.config.review.enabled && !approvalStands(ctx, run)) return true;
       await release(ctx, run, inWorktree);
       return false;

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { restartArgs } from '../src/cli/ui.ts';
 import { startUi, type Ui } from '../src/ui/server.ts';
-import { joinWords, splitWords } from '../src/ui/settings.ts';
+import { joinWords, splitWords } from '../src/settings/settings.ts';
 import { perform } from '../src/ui/setup.ts';
 import type { Host } from '../src/ui/host.ts';
 import { CLI, tempRepo, type Repo } from './helpers/repo.ts';

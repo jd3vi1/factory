@@ -7,8 +7,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Context } from '../context.ts';
-import { mainRef } from '../git/branches.ts';
+import { readAtOnce, workBranches } from '../git/heads.ts';
 import { PARK_SUBJECT, worktreeOf } from '../git/rebase.ts';
+import { remembering } from '../git/remembering.ts';
 import { isClosed } from './queue.ts';
 import { vocabulary, type Ticket, type TicketData } from './schema.ts';
 import { parseTicket, updateTicket } from './store.ts';
@@ -16,14 +17,11 @@ import { parseTicket, updateTicket } from './store.ts';
 /** The ticket's branch that holds commits main lacks, and the ticket as its files now read there. */
 function branchRecord(ctx: Context, ticket: Ticket): { name: string; copy: Ticket; dir: string | undefined } | undefined {
   const { git } = ctx;
-  const heads = new Set(git('for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n'));
   const path = `${ctx.config.paths.tickets}/${ticket.file}`;
-  for (const provider of Object.keys(ctx.providers)) {
-    const name = `${provider}/${ticket.id}`;
-    if (!heads.has(name) || git('rev-list', '--count', `${mainRef(ctx)}..refs/heads/${name}`) === '0') continue;
+  for (const { name, tip } of workBranches(ctx, ticket.id)) {
     try {
       const dir = worktreeOf(git, name);
-      const text = dir && existsSync(join(dir, path)) ? readFileSync(join(dir, path), 'utf8') : git('show', `refs/heads/${name}:${path}`);
+      const text = dir && existsSync(join(dir, path)) ? readFileSync(join(dir, path), 'utf8') : git('show', `${tip}:${path}`);
       return { name, dir, copy: parseTicket(ctx, ticket.file, text) };
     } catch {
       // Renamed or unreadable on the branch: main's copy stands.
@@ -40,7 +38,16 @@ const statusFromBranch = (ctx: Context, copy: Ticket) => {
   return copy.status === status.needsHuman || copy.answer !== undefined || (copy.plan?.approved && copy.status === status.ready);
 };
 
-export function withBranchRecords(ctx: Context, tickets: Ticket[]): Ticket[] {
+/** One look at the records of these tickets, with their files on branches read together. */
+function reading(plain: Context, tickets: Ticket[]): Context {
+  const ctx = remembering(plain);
+  readAtOnce(ctx, tickets.filter((ticket) => !isClosed(ctx, ticket)).flatMap((ticket) =>
+    workBranches(ctx, ticket.id).map(({ tip }) => `${tip}:${ctx.config.paths.tickets}/${ticket.file}`)));
+  return ctx;
+}
+
+export function withBranchRecords(plain: Context, tickets: Ticket[]): Ticket[] {
+  const ctx = reading(plain, tickets);
   return tickets.map((ticket) => {
     if (isClosed(ctx, ticket)) return ticket;
     const copy = branchRecord(ctx, ticket)?.copy;
@@ -54,9 +61,10 @@ export function withBranchRecords(ctx: Context, tickets: Ticket[]): Ticket[] {
 }
 
 /** Only the waiting status, for the board: it is a file on main and everything else stays main's. */
-export function withHumanStatus(ctx: Context, tickets: Ticket[]): Ticket[] {
-  const { status } = vocabulary(ctx.config);
+export function withHumanStatus(plain: Context, tickets: Ticket[]): Ticket[] {
+  const { status } = vocabulary(plain.config);
   try {
+    const ctx = reading(plain, tickets);
     return tickets.map((ticket) => {
       if (isClosed(ctx, ticket)) return ticket;
       return branchRecord(ctx, ticket)?.copy.status === status.needsHuman ? { ...ticket, status: status.needsHuman } : ticket;

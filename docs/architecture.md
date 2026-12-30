@@ -5,13 +5,17 @@
 | Folder | Holds |
 |---|---|
 | `src/config/` | `schema.ts` (zod), `load.ts` (`findRoot(cwd)`, `loadConfig(root)`), `defaults.ts`. Nothing reads config at import time |
+| `src/live/` | a run watched as it works; `view.ts` is what of it may be shown |
 | `src/context.ts` | `Context`: `{ root, config, git, gitRaw, commands, log, providers, env }`, made once by the CLI and passed down |
-| `src/git/` | branches and main sync, parking and rebasing, the batch worktree, `withSnapshotWorktree` for read-only agents |
+| `src/git/` | branches and main sync, parking and rebasing, the batch worktree, `withSnapshotWorktree` for read-only agents; `heads.ts` (which branches there are and hold work, and many files at commits read with one process), `remembering.ts` (what Git answered, for one look or for as long as it cannot change), `prepared.ts` (the same asked ahead of a look, off the event loop) |
 | `src/times.ts` | Times for people: local in the terminal, converted by the browser on the board |
-| `src/runner-status/` | `status.json` and the `factory status` view |
-| `src/ui/` | `factory ui`: `server.ts` (local; changes need the printed key, and behind a proxy everything does), `state.ts` (all the page can show, read only), `views.ts` (that in pieces: Today, the rows of the list, one ticket), `actions.ts` (what it may change on a ticket, through the commands' own code), `commands.ts` (what it starts or sends beyond that), `setup.ts` and `settings.ts` (settings, doctor, restart), `usage.ts` (cost), `jobs.ts` (commands it started), `kept.ts` (runs asked for in the simple view, tried again until an agent is at work), `update.ts` (a newer factory), `assets.ts` (the page's files, read at the start and packed), `agents.ts` (usage limits, kept for five minutes), `files.ts` (review files and designs: which may be served, and from where), `key.ts` (the key kept for a proxied board); the page is `templates/ui/`: `core.js` is what every screen shares, and each other script is a screen, loaded when it is opened |
+| `src/runner-status/` | `status.json` and the `factory status` view; `all.ts` (the runs of every worktree) |
+| `src/state/` | `state.ts` (all the board and the notices can show, read only), with `types.ts` and `words.ts`; `changes.ts` (what a ticket's branches change) |
+| `src/settings/` | The settings a person changes often: their names, values and checks, and saving them |
+| `src/refused.ts`, `src/open.ts` | `Refused`: what cannot be done as things stand, said the same way in both; opening a file with its app |
+| `src/ui/` | `factory ui`: `server.ts` (local; changes need the printed key, and behind a proxy everything does), `views.ts` (the state in pieces: Today, the rows of the list, one ticket), `actions.ts` (what it may change on a ticket, through the commands' own code), `commands.ts` (what it starts or sends beyond that), `setup.ts` (settings, doctor, restart), `usage.ts` (cost), `jobs.ts` (commands it started), `kept.ts` (runs asked for in the simple view, tried again until an agent is at work), `update.ts` (a newer factory), `assets.ts` (the page's files, read at the start; scripts and styles are sent packed and without their whole-line comments, the font as it is), `files.ts` (review files and designs: their addresses and serving them), `key.ts` (the key kept for a proxied board); the page is `templates/ui/`: `core.js` is what every screen shares, and each other script is a screen, loaded when it is opened; `app.css` is what Today needs, `more.css` the rest, and `archivo.woff2` the font |
 | `src/notify/` | `send.ts` (ntfy and `notify.run`), `limits.ts` (what changed in the agents' limits, watched by `factory ui`; what was told is kept in `factory-notified.json` in Git's folder), `events.ts` (the same for tickets: questions, reviews, failed checks and stopped runs, in `factory-notified-events.json`) |
-| `src/tickets/` | store, schema, queue selection, board, views |
+| `src/tickets/` | store, schema, queue selection, board, views; `allowed.ts` (what may be done with a ticket as it stands), `edit.ts` (changing what it says), `viewable.ts` (which files can be looked at) |
 | `src/runner/` | the stages `checkout`, `select`, `branch`, `prepare`, `build` (with `attempt`, `gate`, `design` and `gaps`), `publish`, and `run.ts` which only calls them; `batch`, `handoff`, `reload` |
 | `src/gate/` | steps, `progress.ts` (how far they are) and `reporters/` |
 | `src/release/` | `versionSources.ts`, `log.ts`, `modes.ts` (merge, pr, local), `after-merge.ts` (`factory release`), `merge-finished.ts` (`factory merge`), `pulls.ts` (where a finished branch is reviewed, kept in `factory-pulls.json` in Git's folder) |
@@ -22,6 +26,7 @@
 | `src/tickets/proposals.ts`, `src/tickets/links.ts` | The tickets a plan proposes and their creation when it is approved; what kind of work a ticket is, what it is linked to and which piece of work it belongs to |
 | `src/runner/human.ts`, `src/tickets/human.ts`, `records.ts` | `needs-human`: asking, setting the branch aside, answering, and reading tickets as their branches have them |
 | `src/runner/conflict.ts` | `git.conflictRounds`: giving a branch's conflicts with main back to the agent, and the check for markers left behind |
+| `src/runner/stop.ts` | Stopping a ticket's run, whoever started it: one interrupt to the process its lock names |
 | `src/runner/waits.ts` | Which ticket of another run works on the same file, and the record that shows the wait |
 | `src/runner/protected.ts` | Paths and JSON keys a run may not release by itself, read from main; `allows` |
 | `src/runner/removed-tests.ts` | Names the test files a run deleted, without holding the release |
@@ -30,8 +35,14 @@
 | `src/draft/` | `factory draft`: the prompt and the answer's shape; the agent works in a throwaway copy of the checkout |
 | `src/import/` | `factory import github`: the `gh` read, and the pure mapping from an issue to a draft |
 | `src/budget/`, `src/unattended/`, `src/verify-main/` | cost estimates and the session ledger; the unattended run and its summary; `afterRelease` checks |
-| `src/usage/`, `src/verify/`, `src/cli/` | usage maths and views; focused checks and port probe; command specs, help, completion |
+| `src/usage/`, `src/verify/`, `src/cli/` | usage maths and views, and `agents.ts` (usage limits, kept for five minutes); focused checks and port probe; command specs, help, completion |
 | `tests/helpers/` | `tempRepo()` (Git repo plus bare remote) and the stub provider |
+
+The CLI and the board are two faces of one core: rules, state and caching live in core folders, never in `src/ui/` or `src/cli/`, which parse input and present output. `tests/one-core.test.ts` fails when the board gets an action that no command has.
+
+## What is asked of Git
+
+A Git process costs about 10 ms, so a look asks each thing once and reads branches together (`for-each-ref`, `cat-file --batch`), and the board asks ahead without holding up its server. Across looks only answers pinned to commit ids are kept: `show <id>:<path>`, `diff --name-only <id>...<id>` and `merge-base <id> <id>`, up to 32 MB, per project. They cannot change, so there is nothing to invalidate. Branch lists, worktrees, ticket files, run status and settings are read anew. Only functions that just read use what is remembered: one that commits, moves a branch or writes a record asks Git again. A `git replace` made while the board runs would change such an answer and is seen after a restart.
 
 ## What a run prints
 

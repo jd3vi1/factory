@@ -10,6 +10,8 @@ factory ui --allow-host board.example.com  # behind an HTTPS proxy, see below
 
 The port is 4747, or a free one when that is taken. With `--port`, a taken port is an error.
 
+A change made outside factory, such as a commit, an edited ticket file or a deleted branch, shows on the next look.
+
 ## Simple and Detailed
 
 The switch at the top chooses a view, and each device remembers its own. **Detailed** is the whole board, described below, and what a device starts with. **Simple** is for someone who does not program:
@@ -28,8 +30,10 @@ Agents write in everyday words with the setting [`plainWords`](settings.md#every
 
 The project's name (`project.name` in `factory.config.json`, or else its folder's) and the version of factory are at the top. On a phone the menu is at the bottom; on a wide screen it is at the side, with **Cost**, **Settings** and **All actions** as well, which a phone has under **Project**.
 
-- **Today:** every decision that waits for you, in one list, whatever frees the most work first. Each line says what kind it is (approve a plan or a design, review a build, answer a question, merge, or a run that stopped) and what follows from it, such as the tickets it creates or lets start. A question a run is waiting on (see [live view](#live-view-and-questions)) stands above the list with its choices. An approved plan whose tickets were never made is named at the top until you create them or say that none are needed. Beside the list, or below it on a phone: what is being built, what is up next, what waits for a release and what was finished since yesterday.
-- **Tickets:** open work, what waits on you, what can start now, or what is finished, with a search and filters. Open tickets that belong together, because they came from one plan or build on each other, are listed as one piece of work, and a design stands on one line with what is built from it. **Select several** builds or moves them together.
+Every open ticket is in one of four places: **Waiting** (for another ticket, a design or later), **Can start**, **Building** and **Your turn**. Today draws them as blocks on a line, coloured by what each needs, and the four numbers add up to the open tickets. The heading and the number on **Today** are the Your turn count. A status is always said in words and mostly has an icon; its colour only helps. The board follows the device's light or dark setting.
+
+- **Today:** every decision that waits for you, in one list, whatever frees the most work first, with the first one large. Each line says what kind it is (approve a plan or a design, review a build, answer a question, merge, or a run that stopped) and what follows from it, such as the tickets it creates or lets start. A question a run is waiting on (see [live view](#live-view-and-questions)) stands above the list with its choices. An approved plan whose tickets were never made is named beside the list (above it on a phone) until you create them or say that none are needed. Beside the list, or below it on a phone: what is being built, what is up next, what waits for a release and what was finished since yesterday.
+- **Tickets:** all open work, what is waiting, what can start now, what is being built (shown when something is), your turn, or what is finished, with a search and filters. Open tickets that belong together, because they came from one plan or build on each other, are listed as one piece of work, and a design stands together with what is built from it, under one title. **Select several** builds or moves them together.
 - **A ticket:** how far it is, and beside it what is asked of you. What comes first depends on the kind of ticket: a [plan](#plans-that-become-tickets) shows the tickets it creates, a design its pictures, and a build the files to review. Below are what was asked for and the criteria, with what shows that each holds when the agent recorded it. **Linked tickets** names the plan it came from, its design, what it waits for and what waits for it, with where each stands. **More** holds the rest: edit it, have an agent revise a draft, choose the agent, add a note or a file to review, move it.
 - **Its files:** everything to look at in one place, a file at a time: the files recorded for review (`factory review <id> add`), its designs, the pictures, videos and PDFs its branch adds or changes, then each file the branch changes, with its diff against main. Only committed changes are listed. Each group of files folds, as do the ticket's text and criteria beside them, and a Markdown file is laid out for reading. Approving or asking for changes is at the bottom.
 - **New:** describe it in a line or two and have an agent write it up, write it yourself, or import GitHub issues (with `gh`).
@@ -49,7 +53,7 @@ A run that goes through the project's OpenCode server (`agents.opencode.live`) c
 
 The web address signs you in, so the board asks for it when you press, and keeps it nowhere. A read-only board does not offer it. From another device (`--allow-host`), set `agents.opencode.url` to the address your private network or proxy gives that server; without it, the board says so instead of opening an address only its own computer can reach. The app has to be connected to that server once first: with the address set, `factory live` prints a link for it.
 
-When such a run asks a question, **Today** shows it first under what needs you, with its choices and a box for your own words; the run's and the ticket's screens show it too. The run goes on with your answer. When nobody answers within `agents.opencode.questionMinutes`, it stops, and the question waits on the ticket like any other. When it was settled elsewhere meanwhile, nothing is sent and the board says so.
+When such a run asks a question, **Today** shows it first under what needs you, with its choices and a box for your own words; the run's and the ticket's screens show it too. The run goes on with your answer. When nobody answers within `agents.opencode.questionMinutes`, it stops, and the question waits on the ticket like any other. When it was settled elsewhere meanwhile, nothing is sent and the board says so. In a terminal, `factory status` shows the question with its choices, and `factory answer <id> "<text>"` takes the name of a choice or your own words.
 
 `factory live` says whether that server is up and where. A live run starts it, and it stays up when the board or a run ends; `factory live --stop` stops it. It listens on this computer only. To reach it from a phone, serve its port on your private network, never on the public internet: whoever is signed in there can run commands as you.
 
@@ -76,7 +80,7 @@ Files are read from the ticket's worktree or branch when it has one, else from t
 | Answer, approve a plan, accept a draft | `factory answer`, `accept`. A plain yes to a question that asks for your approval approves the work |
 | Approve, ask for changes | `factory approve`, `changes`. Approving a plan also creates the tickets it proposes, or those you leave ticked (`--only`) |
 | Create the tickets of a finished plan | `factory split` |
-| New ticket, edit | `factory new`, and editing the ticket's file |
+| New ticket, edit | `factory new`, `edit` |
 | Have an agent write or revise a ticket | `factory draft`, with `--edit <id>` to revise |
 | Make a design ticket, or one for every missing design | `factory design <id>`, `factory design --missing` |
 | Import issues | `factory import github <number>` |
@@ -89,9 +93,11 @@ Files are read from the ticket's worktree or branch when it has one, else from t
 | Release what is merged | `factory release` |
 | Run the checks, one check, or those on main | `factory gate`, `verify`, `verify-main` |
 | Repair the setup | `factory doctor --fix` |
-| Answer a run that is waiting | the live view |
+| Answer a run that is waiting | `factory answer <id>`, or the live view |
+| Stop a run | `factory stop <id>` |
+| See the agents' usage limits, and what a branch changes | `factory agents`, `diff <id>` |
 | Send a test notice | `factory notify` |
-| Change a setting | editing `factory.config.json` |
+| Change a setting | `factory settings <key> <value>`, or editing `factory.config.json` |
 | Restart the board | Ctrl-C, then `factory ui` again |
 | Update factory | with `--update`, see [Updating from the board](#updating-from-the-board) |
 
@@ -129,11 +135,11 @@ To have factory do this by itself, list the agents that may take over in `agents
 
 It offers only what fits the ticket now. A ticket that is being run cannot be changed, and one with work on a branch keeps its criteria and agent. An edit is refused when the file changed after you opened it. A finished ticket also links to its pull request on your Git host. When factory did not open it itself, the link leads to the host's page for the branch instead.
 
-A run works in a worktree, so your checkout is not switched; ticket edits on main are committed first, as with any parallel run. **With `git.mode` set to `merge`, a run started here merges into main by itself**, and the page says so before it starts. Stop does what Ctrl-C does: the work is kept. A run goes on when you close the page or stop `factory ui`, but only the `factory ui` that started it can stop it from the page. Output is kept in `ui/` in the runs folder.
+A run works in a worktree, so your checkout is not switched; ticket edits on main are committed first, as with any parallel run. **With `git.mode` set to `merge`, a run started here merges into main by itself**, and the page says so before it starts. Stop does what Ctrl-C does: the work is kept. A run goes on when you close the page or stop `factory ui`. The page can stop a run that was started somewhere else too, such as in a terminal, but shows the output only of those it started. Output is kept in `ui/` in the runs folder.
 
 ## From your phone
 
-The board is made for a phone on a slow network: the first visit loads about 25 KB, and later ones only what changed. The rest loads when you open it. To reach a board on a server, put an HTTPS proxy in front of it and name the proxy's host:
+The board is made for a phone on a slow network: the first visit loads about 23 KB of page, scripts and styles, and its font (39 KB) once; later ones load only what changed. The rest loads when you open it. The page is usable before the font arrives, and without it. To reach a board on a server, put an HTTPS proxy in front of it and name the proxy's host:
 
 ```sh
 factory ui --allow-host board.example.com

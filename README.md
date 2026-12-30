@@ -131,7 +131,8 @@ factory merge T-001           # merge a finished ticket
 | `factory list` | Show every ticket and rewrite the board. A bare `factory` does the same |
 | `factory next [--brief]` | The ticket to work on now |
 | `factory show <id> [--brief]` | One ticket |
-| `factory new` | Create a ticket |
+| `factory new` | Create a ticket, with what it is about, its criteria and what it waits for if you give them |
+| `factory edit <id>` | Change what a ticket says |
 | `factory draft` | An agent proposes a ticket from one line, in a throwaway copy of your checkout; `--edit <id>` revises it. Nothing runs a draft |
 | `factory design` | Have an agent draw a design a ticket needs, for you to approve |
 | `factory import github` | Copy open GitHub issues into drafts, using `gh` ([details](docs/import.md)) |
@@ -146,6 +147,8 @@ factory merge T-001           # merge a finished ticket
 |---|---|
 | `factory run` | Run the queue, or the tickets you name. `--parallel <n>` runs several at once, `--budget <amount>` stops before a ticket it cannot cover, `--unattended` asks nothing and writes a summary, `--wait` waits out an agent's usage limit |
 | `factory status` | What each run is doing |
+| `factory stop <id>` | Stop a ticket's run, wherever it was started, and keep its work |
+| `factory agents` | How much of each agent's usage is left |
 | `factory handoff` | Pass a ticket branch to another agent |
 | `factory summary` | What the last unattended run did |
 | `factory usage [--suggest]` | Runs, time, tokens and cost, and what they suggest changing |
@@ -155,6 +158,7 @@ factory merge T-001           # merge a finished ticket
 | Command | Does |
 |---|---|
 | `factory review` | What the owner must check |
+| `factory diff <id> [path]` | What a ticket's branch changes |
 | `factory answer <id> "<text>"` | Answer the question a ticket waits on |
 | `factory approve` | Tick the owner-approval criteria, and create the tickets a plan proposes |
 | `factory split` | Create the tickets of a plan that was finished without them |
@@ -184,6 +188,7 @@ factory merge T-001           # merge a finished ticket
 | Command | Does |
 |---|---|
 | `factory init` | Set up a repository |
+| `factory settings [key] [value]` | See the settings, or change one ([details](docs/settings.md)) |
 | `factory upgrade` | Refresh the managed guide blocks |
 | `factory doctor` | Check the setup |
 
@@ -214,3 +219,5 @@ factory merge T-001           # merge a finished ticket
 ## License
 
 [MIT](LICENSE)
+
+The board's font, `templates/ui/archivo.woff2`, is [Archivo](https://github.com/Omnibus-Type/Archivo) under the SIL Open Font License 1.1: see [its licence](templates/ui/archivo-LICENSE.txt).

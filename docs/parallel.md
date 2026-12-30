@@ -49,6 +49,7 @@ The branch as it was before is kept until the ticket is merged: `git for-each-re
 - **Usage limit:** no more tickets start on that agent until the reset; tickets on other agents still do. With `--wait`, a running ticket waits the limit out. With `agents.limits.handoff`, the ticket goes to the next agent in that list instead, with its work, and so do the tickets after it that were meant for the agent that is out.
 - **Budget:** all tickets share the one `--budget`. A ticket it cannot cover is stopped before its agent runs.
 - **Ctrl-C:** every child stops and keeps its work. The exit status is 130.
+- **`factory stop <id>`:** stops one ticket from any terminal, and the others go on. A ticket that still waits for another has nothing to stop yet. During the checks it stops before anything is merged; a run that had finished by then is said to have finished.
 - **Resuming:** run the ticket again with `--parallel`. `factory doctor` lists worktrees left this way.
 
 The summary at the end says where each ticket is. One that asked a question is shown as `needs you`, and what depends on it waits: answer it (`factory answer <id> "<text>"`) and run the command again. The exit status is 0 only when every ticket was finished (or had nothing to do), 2 when the only thing missing is a person's answer or an agent's usage, 3 when the budget stopped a ticket, and 1 otherwise.

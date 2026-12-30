@@ -10,12 +10,11 @@ import type { Context } from '../context.ts';
 import { NTFY_TOKEN_ENV, NTFY_URL_ENV } from '../notify/send.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
 import { CLI_PATH } from '../runner/reload.ts';
+import type { JobKind, JobView } from '../state/types.ts';
+import { withoutRoot } from '../state/words.ts';
 import { TIMES_ENV } from '../times.ts';
 
-/** `run`, or the name of the command. */
-export type JobKind = 'run' | 'draft' | 'import' | 'merge' | 'release' | 'gate' | 'verify' | 'verify-main';
 type Job = { id: number; kind: JobKind; ids: string[]; epic?: string; command: string; startedAt: string; log: string; child: ChildProcess; stopping: boolean; again?: NodeJS.Timeout; exitCode?: number | null; error?: string };
-export type JobView = { id: number; kind: JobKind; ids: string[]; epic?: string; command: string; startedAt: string; state: 'running' | 'stopping' | 'finished' | 'needs you' | 'budget reached' | 'stopped' | 'failed'; last: string | null };
 export type RunRequest = { ids: string[]; parallel: number; budget?: number;
   /** For the queue: only epics whose name contains this, as `--epic` matches them. */
   epic?: string;
@@ -27,7 +26,8 @@ export type RunRequest = { ids: string[]; parallel: number; budget?: number;
 
 const KEEP_FINISHED = 20;
 
-export const withoutRoot = (ctx: Context, text: string) => text.replaceAll(`${ctx.root}/`, '').replaceAll(ctx.root, '.');
+export { withoutRoot };
+export type { JobKind, JobView };
 
 function state({ exitCode, stopping, error }: Job): JobView['state'] {
   if (error) return 'failed';

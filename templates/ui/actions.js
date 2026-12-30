@@ -2,7 +2,7 @@
 import { app, ask, bar, button, canAct, el, field, icon, navigate, read, remember, send, tag } from './core.js';
 
 export const title = 'All actions';
-export const tab = 'project';
+export const tab = 'actions';
 
 const shown = new WeakSet();
 export async function load(params) {
@@ -71,7 +71,7 @@ function groups(today, has) {
 
 function row({ name, about, route, command, label, body, fields, missing }) {
   const words = el('span', { className: 'grow' }, el('strong', null, name), el('span', { className: 'dim small' }, about), command && el('span', { className: 'dim small' }, el('code', null, command)),
-    missing && el('span', { className: 'small' }, tag('Not set up', 'warn'), ' ' + missing));
+    missing && el('span', { className: 'line unset' }, tag('Not set up', 'wait'), el('span', { className: 'line small' }, missing)));
   const node = route && !missing ? el('a', { className: 'open', href: '#/' + route, key: 'go:' + name }, words, icon('next'))
     : el('div', { className: 'stack' }, el('div', { className: 'open' }, words), !route && !missing && canAct() && bar(button(label, () => start({ label, note: about, body, fields }), { key: 'do:' + name, disabled: app.busy, aria: label + ': ' + name })));
   return el('li', { data: { find: (name + ' ' + about + ' ' + (command || '')).toLowerCase() } }, node);

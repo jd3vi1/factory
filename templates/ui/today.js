@@ -1,5 +1,5 @@
 /** The first screen: what needs you, what happens now, and what was finished. */
-import { agentName, app, ask, bar, button, canAct, card, checked, checkMeter, chip, clear, count, dim, el, field, go, link, list, openRow, part, send, stand, tag, text, toast, valueOf } from './core.js';
+import { agentName, app, ask, bar, button, canAct, card, checked, checkMeter, chip, clear, count, dim, el, field, go, icon, isWide, link, list, openRow, part, send, stand, tag, tally, text, toast, typeTag, valueOf } from './core.js';
 
 export const title = 'Today';
 
@@ -9,6 +9,15 @@ export const stopJob = (job) => ask({
   note: job.kind === 'run' ? 'The work so far is kept. You can build again later, with this agent or another.' : 'What it has done so far stays. Nothing is undone.',
   submit: () => send({ action: 'stop', job: job.id }),
 });
+
+/** The same for one ticket's run, whoever started it. */
+export const stopRun = (run) => ask({
+  title: 'Stop ' + run.ticket + '?', label: 'Stop', danger: true,
+  note: 'The work so far is kept. Tickets built beside it go on, but a run that builds the queue in one checkout ends with this ticket.',
+  submit: () => send({ action: 'stop-run', id: run.ticket }),
+});
+const stopButton = (run, job) => canAct() && !run.waits && (!job || job.state === 'running')
+  && button('Stop', () => (job ? stopJob(job) : stopRun(run)), { className: 'danger', key: 'stop:' + run.ticket, disabled: app.busy });
 
 /**
  * Opens a run where it can be watched and typed to. The address holds a sign-in, so it is asked for at the press and
@@ -53,17 +62,17 @@ export function questionBox(run) {
     dim('The run waits a while for this. After that it stops, and you answer on the ticket.')];
 }
 
-const asking = (run) => card(el('div', { className: 'bar' }, tag('Answer a question', 'warn', 'ask'), dim(run.ticket + ', asked ', el('span', { since: run.question.askedAt }), ' ago')),
+const asking = (run) => card(el('div', { className: 'bar' }, tag('Answer a question', 'ask', 'ask'), dim(run.ticket + ', asked ', el('span', { since: run.question.askedAt }), ' ago')),
   el('h3', null, link(run.title || run.ticket, 'ticket/' + run.ticket)), ...questionBox(run));
 
 /** What a run does now, also used on the runs screen. */
 export function runCard(run, job) {
   const dead = run.state === 'dead', checks = run.gate || (!run.waits && /gate|check/.test(run.phase));
   const asks = Boolean(run.question);
-  return card(el('div', { className: 'bar' }, dead ? tag('Broke off', 'bad', 'warn') : asks ? tag('Asks you', 'warn', 'ask') : chip({ live: true, waitsFor: run.waits?.id, checking: checks, mode: run.mode || 'build' }), dim(run.ticket + ', ' + agentName(run.provider) + ', ', el('span', { since: run.startedAt }))),
+  return card(el('div', { className: 'bar' }, dead ? tag('Broke off', 'error', 'stop') : asks ? tag('Asks you', 'ask', 'ask') : chip({ live: true, waitsFor: run.waits?.id, checking: checks, mode: run.mode || 'build' }), dim(run.ticket + ', ' + agentName(run.provider) + ', ', el('span', { since: run.startedAt }))),
     el('h3', null, link(run.title || run.ticket, 'ticket/' + run.ticket)),
     dead ? text('It ended without a word during: ' + run.phase + '. The work so far is kept.') : [run.of > 0 && el('p', null, el('strong', null, run.met + ' of ' + run.of), ' criteria met'), asks ? text('Waits for your answer') : run.gate ? checkMeter(run.gate) : text(run.activity || run.phase, 'clamp small')],
-    bar(!dead && go('Watch', 'run/' + (job ? job.id : run.ticket)), !dead && job?.state === 'running' && canAct() && button('Stop', () => stopJob(job), { className: 'danger', disabled: app.busy }),
+    bar(!dead && go('Watch', 'run/' + (job ? job.id : run.ticket)), !dead && stopButton(run, job),
       dead && canAct() && go('Go on', 'build?ids=' + run.ticket, { className: 'button primary' })),
     liveButtons(run));
 }
@@ -85,32 +94,57 @@ function outcome({ needs, stopped, mode, next, unmade, planText }) {
   return stopped.kind === 'answered' ? (stopped.approved ? 'You approved it. One last run ' : 'You have dealt with it. One more run ') + (lets ? 'finishes it and ' + lets + '.' : 'finishes it.') : stopped.why || 'The last run ended: ' + stopped.outcome.toLowerCase() + '.';
 }
 const PRESS = { answer: 'Answer', approve: 'Review', merge: 'Review and merge' };
-const decision = (route, mark, title, about, says, press) => el('a', { className: 'open decision', href: '#/' + route + '?from=today', key: 'decide:' + route },
-  el('span', { className: 'grow' }, el('span', { className: 'bar' }, mark, el('span', { className: 'dim small' }, about)), el('strong', null, title), el('span', { className: 'line clamp dim' }, says)), el('span', { className: 'button' }, press));
+/** One decision, the whole of it a link. The first is large. */
+function decision(route, row, mark, title, [id, about], says, press, first) {
+  const halt = !row.needs && { limit: 'limit', stopped: 'error' }[row.stopped?.kind], type = typeTag(row);
+  return el('a', { className: 'open decision' + (first ? ' hero' : ''), href: '#/' + route + '?from=today', key: 'decide:' + route },
+    el('span', { className: 'who' }, mark, el('span', { className: 'kind' }, type, el('span', { className: 'dim small' }, id)), about && el('span', { className: 'dim small' }, about)),
+    el('span', { className: 'grow' }, el('strong', { className: 'name' }, title), el('span', { className: 'line clamp ' + (halt ? 'ink s-' + halt : 'dim') }, says)),
+    el('span', { className: first ? 'button ' + (row.needs?.kind === 'merge' ? 'yes' : 'primary') : 'press' + (row.needs?.kind === 'merge' ? ' good' : '') }, press, icon('next')));
+}
 
-const looseEnd = ({ id, title, count: n }) => el('div', { className: 'banner warn stack' }, el('h2', null, n ? 'An approved plan has ' + count(n, 'ticket') + ' that ' + (n === 1 ? 'was' : 'were') + ' never made' : 'An approved plan has no tickets'),
-  el('p', null, link(title, 'ticket/' + id, { className: 'title' }), ' (' + id + ') was approved, but nothing on the board builds it.'), bar(go(n ? 'See the ' + count(n, 'ticket') : 'Settle it', 'ticket/' + id + '?from=today')));
+const looseEnd = ({ id, title, count: n }) => el('section', null, el('div', null, tag('Tickets not made', 'limit', 'clock')),
+  el('p', null, 'You approved ', link(title, 'ticket/' + id, { className: 'title' }), ' (' + id + '), but ' + (n ? 'its ' + count(n, 'ticket') + ' ' + (n === 1 ? 'was' : 'were') : 'the tickets it was to list were') + ' never made.'),
+  bar(go(n ? 'See the ' + count(n, 'ticket') : 'Settle it', 'ticket/' + id + '?from=today')));
+
+/** Blocks a station shows at most; the number under them is always exact. */
+const BLOCKS = 28;
+const COLOURS = ['approve', 'ask', 'draft', 'merge', 'limit', 'error', 'start'];
+/** The open tickets as blocks on a line, by where each one is. */
+function factoryLine(line) {
+  const stations = [['Waiting', 'for another ticket, a design or later', [['wait', line.waiting]]], ['Can start', 'nothing in the way', [['start', line.start]]],
+    ['Building', line.building ? 'an agent at work' : 'no agent at work', [['work', line.building]]], ['Your turn', 'coloured by what each needs', COLOURS.map((one) => [one, line.yours[one] || 0])]];
+  return el('ol', { className: 'belt', aria: 'Where the open tickets stand' }, stations.map(([name, about, kinds]) => {
+    const n = kinds.reduce((sum, [, some]) => sum + some, 0), share = Math.min(1, BLOCKS / n);
+    return el('li', null, el('span', { className: 'blocks', ariaHidden: 'true' }, kinds.flatMap(([kind, some]) => Array.from({ length: Math.ceil(some * share) }, () => el('span', { className: 's-' + kind })))),
+      el('span', { className: 'station' }, el('strong', { className: 'num' }, String(n)), ' ', el('strong', null, name), el('span', { className: 'dim small' }, about)));
+  }));
+}
 
 export function render({ today }) {
-  const { counts, needs, drafts, next, runs, recent, unreleased, questions = [], loose = [] } = today;
+  const { counts, needs, drafts, next, runs, recent, unreleased, questions = [], loose = [], line } = today;
   const going = runs.filter((run) => !run.question && !(run.state === 'dead' && needs.some(({ id }) => id === run.ticket)));
-  const asked = questions.length + needs.length + drafts.length;
+  const { yours: asked, open } = tally(line);
+  const decisions = [
+    ...needs.map((one) => ['ticket/' + one.id, one, chip(one), one.title, [one.id + ', ' + one.priority, one.at && ['Waiting ', el('span', { since: one.at })]], outcome(one), one.needs && one.planText ? 'Read the plan' : PRESS[one.needs?.kind] || (one.stopped?.approved ? 'Finish it' : 'Go on')]),
+    ...drafts.map((one) => ['ticket/' + one.id, one, tag('Draft to read', 'draft', 'draft'), one.title, [one.id], one.imported ? 'Imported, so anyone may have written it. Read all of it before you accept it.' : 'Accepting it lets it be built.', 'Read'])];
   return [
     el('div', null, el('h1', null, (NUMBERS[asked] || asked + ' decisions are') + ' waiting on you'), asked > 1 && el('p', { className: 'dim' }, 'Whatever frees the most work comes first.')),
     today.problem && el('div', { className: 'banner warn' }, text(today.problem)),
-    ...loose.map(looseEnd),
+    open > 0 && factoryLine(line),
+    !isWide() && loose.map(looseEnd),
     el('div', { className: 'sides' },
       el('div', null,
         ...questions.map((run) => ({ ...run, title: run.title || run.ticket })).map(asking),
-        needs.length + drafts.length > 0 && el('div', { className: 'decisions' }, list([
-          ...needs.map((one) => decision('ticket/' + one.id, chip(one), one.title, [one.id + ', ' + one.priority, one.at && [', waiting ', el('span', { since: one.at })]], outcome(one), one.needs && one.planText ? 'Read the plan' : PRESS[one.needs?.kind] || (one.stopped?.approved ? 'Finish it' : 'Go on'))),
-          ...drafts.map((one) => decision('ticket/' + one.id, tag('Draft to read', 'info', 'plan'), one.title, one.id, one.imported ? 'Imported, so anyone may have written it. Read all of it before you accept it.' : 'Accepting it lets it be built.', 'Read'))])),
+        decisions.length > 0 && decision(...decisions[0], true),
+        decisions.length > 1 && el('div', { className: 'decisions' }, list(decisions.slice(1).map((one) => decision(...one)))),
         !asked && !loose.length && card(text(counts.next || counts.building || counts.later ? 'You are up to date. What finishes or asks something shows up here.' : 'There are no open tickets.'),
           canAct() && bar(counts.next ? go('Build the queue', 'build', { className: 'button primary' }) : !counts.building && !counts.later && go('Write the first one', 'new', { className: 'button primary' })))),
       el('div', null,
+        isWide() && loose.map(looseEnd),
         part('Building now', going.map((run) => runCard(run, jobOf(run)))),
-        part('Up next', next.length > 0 && list(next.map((one) => openRow(one.title, [one.id, ', ', stand(one)[0]], 'ticket/' + one.id))),
-          next.length > 0 && bar(canAct() && asked > 0 && go('Build the queue', 'build'), counts.next > next.length && link('All ' + counts.next, 'tickets'))),
+        part('Up next', next.length > 0 && list(next.map((one) => { const [words, kind] = stand(one); return openRow(one.title, [one.id, ', ', el('span', { className: 'ink s-' + kind }, words)], 'ticket/' + one.id); })),
+          next.length > 0 && bar(canAct() && asked > 0 && go('Build the queue', 'build'), counts.next > next.length && link('All ' + counts.next, 'tickets', { className: 'all' }))),
         part('Ready to release', unreleased.length > 0 && list([openRow(count(unreleased.length, 'finished ticket') + ' not released yet', unreleased.slice(0, 2).map((one) => one.title).join(', '), 'project')])),
         part('Since yesterday', recent.length > 0 && list(recent.map((one) => checked(true, link(one.title, 'ticket/' + one.id), dim(one.version ? 'Released in ' + one.version : 'Finished'))))),
         today.unattended && dim(today.unattended))),

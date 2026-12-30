@@ -4,7 +4,7 @@ import { draftSchema, parseDraft } from '../src/draft/shape.ts';
 import { buildPrompt } from '../src/runner/prompt.ts';
 import { answerTicket } from '../src/tickets/human.ts';
 import { readTicket } from '../src/tickets/store.ts';
-import { uiState } from '../src/ui/state.ts';
+import { uiState } from '../src/state/state.ts';
 import { today } from '../src/ui/views.ts';
 // @ts-expect-error The page's modules are plain JavaScript.
 import { afterYes, asks, headline, markOf, standing, technical, unsettled, updateLeft, updateNews } from '../templates/ui/asks.js';

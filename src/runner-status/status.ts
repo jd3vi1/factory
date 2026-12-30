@@ -41,6 +41,8 @@ export type ViewOptions = {
   alive?: (pid: number) => boolean;
   /** How this project starts a run (`commands.run`). Default `factory run`. */
   runCommand?: string;
+  /** The same for the other commands (`commands.tickets`). Default `factory`. */
+  ticketsCommand?: string;
 };
 
 const FILE = 'status.json';
@@ -116,12 +118,22 @@ function duration(total: number): string {
   return minutes < 60 ? `${minutes}m ${String(total % 60).padStart(2, '0')}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
+/** What a run asks, its choices, and how to answer. */
+function asked(ticket: string, { text, options }: LiveQuestion, tickets = 'factory'): string[] {
+  return [
+    `  asks: ${text.trim().split('\n').join('\n        ')}`,
+    ...(Array.isArray(options) ? options : []).map(({ label, description }) => `    - ${label}${description ? `: ${description}` : ''}`),
+    `  answer: ${tickets} answer ${ticket} "<text>"`,
+  ];
+}
+
 export function renderStatus(statuses: readonly RunStatus[], options: ViewOptions = {}): string {
   if (!statuses.length) return 'No runs recorded.';
   return statusData(statuses, options).map((run) => [
     `${run.ticket}  ${run.state === 'running' ? `alive · ${run.phase}` : run.state === 'dead' ? `dead · ${run.phase}` : run.phase === WAITING ? WAITING : run.state} · ${run.provider} ${run.model}`,
     `  elapsed ${duration(run.elapsedSeconds)} · quiet for ${duration(run.quietSeconds)} · branch ${run.branch}`,
     ...(run.state === 'running' && run.gate ? [`  now: ${describeStep(run.gate, options.now)}`] : []),
+    ...(run.state === 'running' && run.question ? asked(run.ticket, run.question, options.ticketsCommand) : []),
     ...(run.state === 'running' && run.activity ? [`  now: ${run.activity}`] : []),
     ...(run.resume ? [`  resume: ${run.resume}`] : []),
   ].join('\n')).join('\n\n');

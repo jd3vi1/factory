@@ -118,6 +118,12 @@ function inCheckout(ctx: Context, path: string): string | undefined {
   }
 }
 
+/** What a branch is asked about to judge its paths: what it changed since it left `base`, and where it left. */
+export const branchArgs = (base: string, head: string) => ({
+  changed: ['diff', '--name-only', '--no-renames', '-z', `${base}...${head}`],
+  left: ['merge-base', base, head],
+});
+
 /**
  * The protected paths that differ between `base` and `head` (a ref; the checkout, uncommitted and untracked
  * files included, when left out), less what the ticket allows. A guarded key is named as `path#key`.
@@ -127,13 +133,13 @@ export function protectedHits(ctx: Context, { base, file, head }: { base: string
   if (!guarded.length) return [];
   const allowed = (mainTicket(ctx, base, file)?.allows ?? []).map(parseEntry);
   const changed = head
-    ? lines(ctx.gitRaw('diff', '--name-only', '--no-renames', '-z', `${base}...${head}`))
+    ? lines(ctx.gitRaw(...branchArgs(base, head).changed))
     : [...lines(ctx.gitRaw('diff', '--name-only', '--no-renames', '-z', base)), ...lines(ctx.gitRaw('ls-files', '--others', '--exclude-standard', '-z'))];
   const log = logSettings(ctx.config);
   const own = new Set([log?.path, log?.archivePath]);
   const { source } = ctx.config.version;
   // Keys are compared with where the branch left main: what main changed since is not the run's doing.
-  const from = head && changed.length ? ctx.git('merge-base', base, head) : base;
+  const from = head && changed.length ? ctx.git(...branchArgs(base, head).left) : base;
   const after = (path: string) => (head ? showAt(ctx, head, path) : inCheckout(ctx, path));
   return [...new Set(changed)].flatMap((path) => {
     if (own.has(path) || isTicketEdit(ctx, path)) return [];

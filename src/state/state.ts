@@ -1,14 +1,14 @@
-/** What the board page shows, and what it may offer. Reads only: nothing here may write, the board file included. */
+/** What the board shows, and what it may offer. Reads only: nothing here may write, the board file included. */
 import { basename } from 'node:path';
-import { allRuns } from '../cli/status.ts';
 import type { Context } from '../context.ts';
 import { factoryVersion, newerOnDisk } from '../factory-version.ts';
-import { mainRef, readTicketBranches } from '../git/branches.ts';
+import { remembering } from '../git/remembering.ts';
 import { mergesPull, pullLink } from '../release/pulls.ts';
 import { unavailable } from '../runner/preflight.ts';
 import { endedOnLimit } from '../runner/limits.ts';
 import { INTERRUPTED, RUNNING } from '../runner/record.ts';
 import { pendingReleases } from '../runner/select.ts';
+import { allRuns } from '../runner-status/all.ts';
 import { statusData } from '../runner-status/status.ts';
 import { asksApproval, reviewItems, waitingOnOwner } from '../tickets/review.ts';
 import { madeDesigns } from '../tickets/design.ts';
@@ -21,26 +21,12 @@ import { latestSummary } from '../unattended/summary.ts';
 import { latestTickets } from '../unattended/records.ts';
 import { isInstalled } from '../providers/index.ts';
 import { ticketWarnings } from '../tickets/quality.ts';
-import { hasDesigns, madeSomething } from './files.ts';
-import { allowed, fingerprint, ownerOf, type Board } from './actions.ts';
-import { withoutRoot, type JobView } from './jobs.ts';
-import { liveSide } from './live.ts';
+import { allowed, fingerprint, ownerOf, type Board } from '../tickets/allowed.ts';
+import { hasDesigns, madeSomething } from '../tickets/viewable.ts';
+import { liveSide } from '../live/view.ts';
+import type { JobView, UpdateView } from './types.ts';
+import { withoutRoot } from './words.ts';
 import { builderRuns, formatCosts, formatSeconds, formatTokens, summarizeAgentUsage, type AgentAttempt } from '../usage/usage.ts';
-import type { UpdateView } from './update.ts';
-
-/** Reading a ticket's branch asks Git the same things again for every ticket; within one request the answers hold. */
-function remembering(ctx: Context): Context {
-  const seen = new Map<string, string>();
-  return {
-    ...ctx,
-    git: (...args) => {
-      const key = args.join('\0');
-      let output = seen.get(key);
-      if (output === undefined) seen.set(key, output = ctx.git(...args));
-      return output;
-    },
-  };
-}
 
 function spend(attempts: readonly AgentAttempt[]) {
   const { costs, costed, tokens, reported, seconds, runs } = summarizeAgentUsage(attempts);
@@ -226,34 +212,4 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
     totals: spend(tickets.flatMap((ticket) => ticket.agentUsage ?? [])),
     unattended: headline(ctx),
   };
-}
-
-/** What each of the ticket's branches changes against main, commits only. Undefined for an unknown id. */
-export function uiChanges(ctx: Context, id: string) {
-  // Only an id of a ticket on the board reaches Git.
-  const ticket = loadTickets(ctx).find((candidate) => candidate.id === id);
-  if (!ticket) return undefined;
-  const main = mainRef(ctx);
-  const branches = readTicketBranches(ctx.git, Object.keys(ctx.providers), ticket.id, main).filter(({ ahead }) => ahead > 0);
-  return {
-    branches: branches.map(({ name }) => ({
-      name,
-      files: ctx.gitRaw('diff', '--numstat', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', `${main}...refs/heads/${name}`, '--')
-        .split('\0').filter(Boolean).map((record) => {
-          const [added, deleted, ...path] = record.split('\t');
-          // Git prints "-" for a binary file.
-          return { path: path.join('\t'), added: added === '-' ? null : Number(added), deleted: deleted === '-' ? null : Number(deleted) };
-        }),
-    })),
-  };
-}
-
-const DIFF_LIMIT = 200_000;
-
-/** One changed file's diff. Undefined unless `uiChanges` lists that branch and path. */
-export function uiDiff(ctx: Context, id: string, branch: string, path: string): { diff: string; cut: boolean } | undefined {
-  const listed = uiChanges(ctx, id)?.branches.find(({ name }) => name === branch)?.files.some((file) => file.path === path);
-  if (!listed) return undefined;
-  const diff = ctx.gitRaw('diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', `${mainRef(ctx)}...refs/heads/${branch}`, '--', `:(top,literal)${path}`);
-  return { diff: diff.slice(0, DIFF_LIMIT), cut: diff.length > DIFF_LIMIT };
 }

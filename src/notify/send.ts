@@ -72,3 +72,11 @@ export async function send(ctx: Context, notice: Notice): Promise<{ sent: boolea
     errors: results.flatMap((result) => (result.status === 'rejected' ? [(result.reason as Error).message] : [])),
   };
 }
+
+/** A test notice, sent the way real ones go. */
+export async function sendTest(ctx: Context): Promise<boolean> {
+  if (!notifies(ctx)) throw new Error(`Notices are off. Set ${NTFY_URL_ENV} to the address of your ntfy topic, or "notify": { "run": ["<command>"] } in factory.config.json, then run ${ctx.commands.tickets} notify again.`);
+  const { sent, errors } = await send(ctx, { event: 'test', title: 'Factory notices work', message: 'You will hear when an agent runs out of usage and when it can work again.' });
+  if (errors.length) throw new Error(errors.join('\n'));
+  return Boolean(sent);
+}

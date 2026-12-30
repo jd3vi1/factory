@@ -1,6 +1,7 @@
 /** What `factory` accepts. Help, completion and option parsing are all built from this. */
 import { basename, join } from 'node:path';
 import type { Context } from '../context.ts';
+import { GROUPS } from '../settings/settings.ts';
 import { vocabulary } from '../tickets/schema.ts';
 import { HELP_OPTION, type Cli, type Command, type Option } from './help.ts';
 
@@ -60,6 +61,11 @@ export function factoryCli(ctx: Context): Cli {
   const id = { name: 'id', desc: `Ticket id, e.g. ${prefix}141.`, values: 'ticket' } as const;
   const status: Option = { name: 'status', arg: 'status', desc: 'Only tickets with this status.', values: statuses };
   const models = Object.entries(ctx.providers).flatMap(([agent, p]) => Object.keys(p.models).map((model) => `${agent}/${model}`));
+  const content: Option[] = [
+    { name: 'what', arg: 'text', desc: 'What it is about and why.' },
+    { name: 'criterion', arg: 'text', many: true, desc: 'Something that is true when it is done. Give it once for each; together they are the whole list.' },
+    { name: 'depends', arg: 'ids', desc: 'The tickets it waits for, e.g. 141,142. "" for none.' },
+  ];
   const commands: Command[] = [
     {
       name: 'list', aliases: ['all'], summary: `Every ticket, grouped by status. Also rewrites ${ctx.config.paths.board}.`,
@@ -89,6 +95,11 @@ export function factoryCli(ctx: Context): Cli {
       positionals: [id, { name: 'add', desc: '`add`, then a path and what to check.', values: ['add'], optional: true }, { name: 'path', values: 'file', optional: true }, { name: 'what', rest: true, optional: true }],
       options: [{ name: 'open', desc: 'Open the files with the OS default app.' }],
       examples: [`${t} review ${prefix}141 --open`, `${t} review ${prefix}141 add docs/x.md "Check the tone"`],
+    },
+    {
+      name: 'diff', summary: 'What a ticket’s branch changes: its files, or one file’s changes.',
+      positionals: [id, { name: 'path', desc: 'One of those files, from the project’s root.', optional: true }], options: [json],
+      examples: [`${t} diff ${prefix}141`, `${t} diff ${prefix}141 src/search.ts`],
     },
     {
       name: 'answer', summary: 'Answer the question a ticket waits on; the next run reads it. A plain yes to a question that asks for your approval approves the work; one that asks which option needs its name.',
@@ -125,8 +136,19 @@ export function factoryCli(ctx: Context): Cli {
         { name: 'type', values: types }, { name: 'priority', values: priorities },
         { name: 'epic', desc: 'The epic name; quote it if it has spaces.' }, { name: 'title', rest: true },
       ],
-      notes: ['Then fill in the ticket’s JSON and recommend an agent for it.'],
-      examples: [`${t} new feature P2 "Search" "Title here"`],
+      options: [...content, { name: 'ready', desc: 'A run may take it at once. Otherwise it goes to the backlog.' }],
+      notes: ['Then recommend an agent for it. What it leaves out, such as startHere and verify, is filled in the ticket’s JSON.'],
+      examples: [`${t} new feature P2 "Search" "Title here"`, `${t} new bug P1 "Search" "Title here" --what "Why" --criterion "It finds accents" --ready`],
+    },
+    {
+      name: 'edit', summary: 'Change what a ticket says. Not while a run works on it, or once its work has begun.', positionals: [id],
+      options: [
+        { name: 'title', arg: 'text', desc: 'Its title.' }, { name: 'type', arg: 'type', desc: 'Its type.', values: types },
+        { name: 'priority', arg: 'priority', desc: 'Its priority.', values: priorities }, { name: 'epic', arg: 'text', desc: 'The epic it belongs to.' },
+        ...content, { name: 'add-criterion', arg: 'text', many: true, desc: 'One more criterion, after those there are.' },
+      ],
+      notes: ['What you leave out stays as it is. A criterion keeps its tick while its words stay the same.'],
+      examples: [`${t} edit ${prefix}141 --title "A shorter title" --priority P1`, `${t} edit ${prefix}141 --add-criterion "It works offline"`, `${t} edit ${prefix}141 --depends 139,140`],
     },
     {
       name: 'draft', summary: 'An agent reads the repository and proposes a ticket. Nothing runs it until you accept it.',
@@ -183,6 +205,18 @@ export function factoryCli(ctx: Context): Cli {
     { name: 'summary', summary: 'What the last unattended run did.', options: [json] },
     { name: 'verify-main', summary: 'Run the afterRelease checks on main, in a worktree of their own, filing a ticket for a new failure.' },
     { name: 'status', summary: 'What each run is doing, in this checkout and its worktrees.', options: [json] },
+    {
+      name: 'stop', summary: 'Stop the run of a ticket, wherever it was started. It does what Ctrl-C does there: the work so far is kept.', positionals: [{ ...id, rest: true }],
+      notes: ['Other tickets of a --parallel run go on. A run that works through the queue in one checkout ends with the ticket it is on.'],
+      examples: [`${t} stop ${prefix}141`],
+    },
+    { name: 'agents', summary: 'How much of each agent’s usage is left, and whether it can take work.', options: [json] },
+    {
+      name: 'settings', summary: 'Read and change the settings, as the board does. A change is checked, then committed by itself.',
+      positionals: [{ name: 'key', desc: 'For example git.mode. Without it, all of them.', values: GROUPS.flatMap(({ fields }) => fields.map(({ key }) => key)), optional: true }, { name: 'value', desc: 'The new value. Several for a list or for commands, each quoted.', rest: true, optional: true }],
+      options: [{ name: 'default', desc: 'Put this setting back to its default.' }, json],
+      examples: [`${t} settings`, `${t} settings agents.default codex`, `${t} settings gate "lint: npm run lint" "test: npm test"`, `${t} settings budget.perRun --default`],
+    },
     {
       name: 'ui', summary: 'The board in the browser: answer, edit and run tickets. Served on this computer only, until Ctrl-C.',
       options: [{ name: 'port', arg: 'n', desc: 'Port on 127.0.0.1. Default 4747, or a free one when that is taken.' }, { name: 'open', desc: 'Open it with the OS default app.' }, { name: 'read-only', desc: 'Show the board without letting the page change anything.' }, { name: 'allow-host', arg: 'name', desc: 'Also answer to this name, for an HTTPS proxy in front of it. Everything then needs the key, which is kept between starts.' }, { name: 'update', arg: 'command', desc: 'Ask npm every hour for a newer factory and offer it on the page, which installs it with this command and restarts. {version} stands for the version.' }],

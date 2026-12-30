@@ -1,9 +1,12 @@
 /** What the simple view asks for is tried again until an agent is at work, and never after that. */
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { startUi, type Ui } from '../src/ui/server.ts';
-import { uiState } from '../src/ui/state.ts';
-import type { KeptView } from '../src/ui/kept.ts';
+import { uiState } from '../src/state/state.ts';
+import { KeptRuns, type KeptView } from '../src/ui/kept.ts';
+import { locksDir } from '../src/lock/runner.ts';
+import { readTicket } from '../src/tickets/store.ts';
 import { tempRepo, type Repo } from './helpers/repo.ts';
 
 const SLOW = { timeout: 45_000, interval: 100 };
@@ -61,6 +64,34 @@ describe('work asked for in the simple view', () => {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     expect(card().attempts).toBe(1);
     expect(ui!.jobs.list(repo.context())).toHaveLength(1);
+  });
+
+  it('is not started again when a person had it stopped before an agent began', async () => {
+    repo = tempRepo({ remote: false, files: FILES });
+    repo.ticket(1);
+    ui = await startUi(repo.context(), { port: 0 });
+    const ctx = repo.context(), ticket = readTicket(ctx, 'T-001');
+    /** A run that fails at once; `stopped` as `factory stop` leaves it. */
+    const starts = async (stopped: boolean) => {
+      let count = 0;
+      const runs = new KeptRuns({ ctx: () => ctx, output: () => 'Not finished', pauses: [20],
+        start: () => {
+          if (stopped) {
+            mkdirSync(locksDir(ctx), { recursive: true });
+            writeFileSync(join(locksDir(ctx), 'ticket-T-001.stopped'), new Date().toISOString());
+          }
+          return ++count;
+        },
+        state: () => uiState(ctx, [{ id: count, kind: 'run', ids: ['T-001'], command: '', startedAt: '', state: 'failed', last: null }]) });
+      runs.add(ticket);
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      runs.close();
+      return count;
+    };
+    expect(await starts(false)).toBeGreaterThan(1);
+    // An earlier stop says nothing about a run asked for since.
+    expect(await starts(true)).toBe(1);
+    expect(await starts(false)).toBeGreaterThan(1);
   });
 
   it('can be let go of, and a run from the detailed view is not tried again', async () => {
