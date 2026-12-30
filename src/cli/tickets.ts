@@ -11,7 +11,7 @@ import { writeBoard } from '../tickets/board.ts';
 import { checkDependencies, editTicket, type Edit } from '../tickets/edit.ts';
 import { designMissing, designTicket } from '../tickets/design.ts';
 import { renderTicketList } from '../tickets/list.ts';
-import { answerTicket, waitingMessage } from '../tickets/human.ts';
+import { answerTicket, needsPerson } from '../tickets/human.ts';
 import { withBranchRecords, writeRecord } from '../tickets/records.ts';
 import { isClosed, matchesEpic, nextTicket, waitsOn } from '../tickets/queue.ts';
 import { createdWords, splitPlan } from '../tickets/proposals.ts';
@@ -81,22 +81,25 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
   if (DECISIONS.includes(command) && args[0]) notRunning(uiBoard(ctx, []), readTicket(ctx, args[0]).id);
   if (command === 'usage' && json && !values.suggest) throw new Error('usage --json needs --suggest.');
   if (command === 'usage' && values.suggest) {
-    const found = suggest(attemptRecords(loadTickets(ctx).filter((ticket) => matchesEpic(ticket, epic))));
+    const found = suggest(attemptRecords(withBranchRecords(ctx, loadTickets(ctx)).filter((ticket) => matchesEpic(ticket, epic))));
     ctx.log(json ? JSON.stringify(found, null, 2) : renderSuggestions(found));
     return;
   }
   if (command === 'usage') {
-    ctx.log(renderUsageReport(ctx, loadTickets(ctx), { epic, columns: process.stdout.columns, styled: color }));
+    ctx.log(renderUsageReport(ctx, withBranchRecords(ctx, loadTickets(ctx)), { epic, columns: process.stdout.columns, styled: color }));
   } else if (command === 'next') {
     const tickets = loadTickets(ctx);
     const reading = remembering(ctx);
     const current = withBranchRecords(reading, tickets);
-    const t = nextTicket(reading, current, epic, { held: pendingReleases(reading, tickets) });
+    const held = pendingReleases(reading, tickets);
+    const t = nextTicket(reading, current, epic, { held });
     if (json) printJson(ctx, t, field);
     else if (!t) console.log(p.dim(`Nothing in progress or ready${epic ? ` in an epic matching "${epic}"` : ''}.`));
     else show(ctx, full ? renderTicket(t) : brief(ctx, t));
-    const waiting = current.filter((other) => other.status === vocabulary(ctx.config).status.needsHuman && matchesEpic(other, epic));
-    if (!json) for (const other of waiting) console.log(p.warn(`\n${waitingMessage(ctx, other)}`));
+    if (!json) for (const other of current.filter((one) => matchesEpic(one, epic))) {
+      const branch = held.get(other.id), message = branch || !isClosed(ctx, other) ? needsPerson(ctx, other, branch) : undefined;
+      if (message) console.log(p.warn(`\n${message}`));
+    }
   } else if (command === 'note' && args.length >= 2) {
     const t = readTicket(ctx, args[0]);
     addNote(ctx, t, args.slice(1).join(' '));

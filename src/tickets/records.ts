@@ -7,14 +7,17 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Context } from '../context.ts';
-import { readAtOnce, workBranches } from '../git/heads.ts';
+import { readAtOnce, ticketWorktrees, tipsOf, workBranches } from '../git/heads.ts';
 import { PARK_SUBJECT, worktreeOf } from '../git/rebase.ts';
 import { remembering } from '../git/remembering.ts';
 import { isClosed } from './queue.ts';
 import { vocabulary, type Ticket, type TicketData } from './schema.ts';
 import { parseTicket, updateTicket } from './store.ts';
 
-/** The ticket's branch that holds commits main lacks, and the ticket as its files now read there. */
+/**
+ * The ticket's branch that holds work main lacks, and the ticket as its files now read there. A run that stops without a
+ * question commits nothing: its worktree then holds a changed record on a branch that is still where main was.
+ */
 function branchRecord(ctx: Context, ticket: Ticket): { name: string; copy: Ticket; dir: string | undefined } | undefined {
   const { git } = ctx;
   const path = `${ctx.config.paths.tickets}/${ticket.file}`;
@@ -27,7 +30,16 @@ function branchRecord(ctx: Context, ticket: Ticket): { name: string; copy: Ticke
       // Renamed or unreadable on the branch: main's copy stands.
     }
   }
-  return undefined;
+  try {
+    const place = ticketWorktrees(ctx).get(ticket.id);
+    if (!place || place.dir === ctx.root) return undefined;
+    const text = readFileSync(join(place.dir, path), 'utf8');
+    // Unchanged there, it may only be older than main's.
+    if (text.trim() === git('show', `${tipsOf(ctx).get(place.branch)}:${path}`).trim()) return undefined;
+    return { name: place.branch, dir: place.dir, copy: parseTicket(ctx, ticket.file, text) };
+  } catch {
+    return undefined;
+  }
 }
 
 /** A status a run or a person gave the ticket on its branch, which main's copy does not have. */

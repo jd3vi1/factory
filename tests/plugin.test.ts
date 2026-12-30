@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { findCommand } from '../src/cli/help.ts';
+import { factoryCli } from '../src/cli/specs.ts';
+import { tempRepo } from './helpers/repo.ts';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const plugin = join(repo, 'plugin');
@@ -40,7 +43,7 @@ describe('manifests', () => {
 
   it('gives every skill valid front matter named after its folder', () => {
     const folders = readdirSync(join(plugin, 'skills')).sort();
-    expect(folders).toEqual(['factory', 'next', 'ticket']);
+    expect(folders).toEqual(['factory', 'next', 'run', 'ticket']);
     for (const folder of folders) {
       const match = /^---\n([\s\S]*?)\n---\n([\s\S]+)$/.exec(read('plugin', 'skills', folder, 'SKILL.md'));
       expect(match, folder).not.toBeNull();
@@ -54,7 +57,22 @@ describe('manifests', () => {
       expect(fields.description!.length).toBeLessThan(1536);
       if (folder !== 'factory') expect(fields['disable-model-invocation']).toBe('true');
     }
-    expect(read('plugin', 'skills', 'ticket', 'SKILL.md')).toContain('$ARGUMENTS');
+    for (const folder of ['run', 'ticket']) expect(read('plugin', 'skills', folder, 'SKILL.md')).toContain('$ARGUMENTS');
+  });
+
+  it('names only commands and options that exist, and keeps the run skill short', () => {
+    const project = tempRepo({ remote: false });
+    const cli = factoryCli(project.context());
+    project.done();
+    for (const folder of readdirSync(join(plugin, 'skills'))) {
+      for (const [, name, rest] of read('plugin', 'skills', folder, 'SKILL.md').matchAll(/`factory ([a-z-]+)([^`]*)`/g)) {
+        const spec = findCommand(cli, name!);
+        expect(spec, `${folder}: factory ${name}`).toBeDefined();
+        for (const [, option] of rest!.matchAll(/--([a-z-]+)/g)) expect(spec!.options?.map((one) => one.name), `${folder}: factory ${name}`).toContain(option);
+      }
+    }
+    // It is there to save the user a window, not to cost them one: about 500 tokens.
+    expect(read('plugin', 'skills', 'run', 'SKILL.md').length).toBeLessThan(2000);
   });
 });
 

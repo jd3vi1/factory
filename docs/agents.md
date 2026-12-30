@@ -14,7 +14,7 @@ From inside the project:
 
 Details and undo steps: [install.md](install.md). In a Node project the command may be `npx factory`, `pnpm factory` or a script such as `npm run tickets --`. Use what `commands.tickets` says. Do not run `npx factory` before the package is installed: that downloads an unrelated package.
 
-Claude Code users can also add the plugin (a skill, `/ticket`, `/next` and the next ticket at session start):
+Claude Code users can also add the plugin (a skill, `/factory:ticket`, `/factory:next`, `/factory:run` and the next ticket at session start):
 
 ```
 /plugin marketplace add jd3vi1/factory

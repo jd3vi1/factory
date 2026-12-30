@@ -2,7 +2,7 @@
 import type { Context } from '../context.ts';
 import { createProposed } from './proposals.ts';
 import { withBranchRecords, writeRecord } from './records.ts';
-import { approval, approvesWith, asksApproval, missesChoice, sayWhich } from './review.ts';
+import { approval, approvesWith, asksApproval, missesChoice, sayWhich, waitingOnOwner } from './review.ts';
 import { vocabulary, type Ticket, type TicketData } from './schema.ts';
 import { today } from './store.ts';
 
@@ -37,6 +37,15 @@ export function answerTicket(ctx: Context, ticket: Ticket, answer: string): Tick
     };
   });
   return made;
+}
+
+/** What a ticket waits on a person for, and the command for it, as the board has it. `branch` holds finished work. */
+export function needsPerson(ctx: Context, ticket: Ticket, branch?: string): string | undefined {
+  const { tickets } = ctx.commands, asks = ticket.status === vocabulary(ctx.config).status.needsHuman;
+  if (branch) return `${ticket.id} is finished on ${branch}.\n  Look at it: ${tickets} review ${ticket.id}\n  Merge it: ${tickets} merge ${ticket.id}`;
+  if (asks) return ticket.answer ? undefined : waitingMessage(ctx, ticket);
+  if (ticket.draft || !waitingOnOwner(ctx, ticket)) return undefined;
+  return `${ticket.id} needs your approval: ${ticket.title}\n  Look at it: ${tickets} review ${ticket.id}\n  Approve it: ${tickets} approve ${ticket.id}`;
 }
 
 export const waitingMessage = (ctx: Context, ticket: Ticket) =>

@@ -47,6 +47,37 @@ describe.concurrent('a question from the agent', () => {
     expect((await r.cli(['run', one, '--worktree'])).out).toContain('needs you');
   });
 
+  it('next also names an approval nobody asked about, and work that waits to be merged', async () => {
+    const r = make({ config: { git: { mode: 'local' } } });
+    r.ticket(1, { status: 'in-progress', criteria: [{ checked: true, text: 'Drawn.' }, { checked: false, text: 'The owner approves the drawing.' }] });
+    const two = r.ticket(2);
+    r.plan({ [two]: [{ write: { 'two.txt': 'two' } }] });
+    expect((await r.cli(['run', two])).status).toBe(0);
+    const said = r.tickets('next');
+    expect(said).toContain('T-001 needs your approval: ');
+    expect(said).toContain('approve T-001');
+    expect(said).toContain('T-002 is finished on stub/T-002.');
+    expect(said).toContain('merge T-002');
+  });
+
+  it('a run in a worktree that stops for an approval is seen, approved and finished from main', async () => {
+    const r = make({ remote: false, config: { git: { mode: 'local' } } });
+    const id = r.ticket(1, { criteria: [{ checked: true, text: 'Drawn.' }, { checked: false, text: 'The owner approves the drawing.' }] });
+    r.plan({ [id]: [{ write: { 'drawn.txt': 'x' }, status: 'approve' }, { write: { 'more.txt': 'y' } }] });
+    await r.cli(['run', id, '--parallel', '1']);
+    // Nothing is committed on its branch: the record is only in the worktree.
+    expect(r.git('rev-parse', 'stub/T-001')).toBe(r.git('rev-parse', 'main'));
+    expect(r.tickets('next')).toContain('T-001 needs your approval: ');
+    expect(r.tickets('usage')).toContain('1 run on 1 ticket');
+    r.tickets('approve', id);
+    // Written where the work is. In main's copy it would be a conflict for the next run.
+    expect(r.git('status', '--porcelain', '--', `docs/tickets/T-001-sample.json`)).toBe('');
+    expect(r.tickets('next')).not.toContain('T-001 needs');
+    const again = await r.cli(['run', id, '--parallel', '1']);
+    expect(again.status, again.out).toBe(0);
+    expect(r.git('show', 'stub/T-001:drawn.txt')).toBe('x');
+  });
+
   it('uses the answer later, on the branch that asked', async () => {
     const r = make();
     const one = r.ticket(1);
@@ -204,7 +235,10 @@ describe.concurrent('an approval asked for as a question', () => {
 
   it.each(['answer', 'changes'])('is not given by other words (%s): the agent gets them, and then it is asked for again', async (command) => {
     const { r, id, card } = await asked({}, { status: 'blocked', write: { 'drawn.txt': 'bigger' } });
+    // The terminal names what the board does, whether or not a question was asked.
+    expect(r.tickets('next')).toMatch(/T-001 needs (your approval|you): /);
     r.tickets(command, id, 'Looks good, but make it bigger');
+    expect(r.tickets('next')).not.toMatch(/T-001 needs/);
     expect(card().can).toContain('run');
     const run = await r.cli(['run', id]);
     expect(run.out).toContain('needs your approval');

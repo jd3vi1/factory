@@ -6,7 +6,7 @@
     {
       "name": "factory",
       "source": "./plugin",
-      "description": "Work from a repo's ticket board: a skill, /ticket, /next and the next ticket at session start"
+      "description": "Work from a repo's ticket board: a skill, /factory:ticket, /factory:next, /factory:run and the next ticket at session start"
     }
   ]
 }

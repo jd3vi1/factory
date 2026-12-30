@@ -41,6 +41,21 @@ export function workBranches(ctx: Context, id: string): WorkBranch[] {
   return own.filter(({ name }) => unmerged.has(`refs/heads/${name}`));
 }
 
+export type Place = { branch: string; dir: string };
+
+/** The worktree each ticket branch is checked out in. */
+export function ticketWorktrees(ctx: Context): Map<string, Place> {
+  const found = new Map<string, Place>();
+  for (const block of ctx.git('worktree', 'list', '--porcelain').split(/\n\n+/)) {
+    const lines = block.split('\n');
+    const dir = lines.find((line) => line.startsWith('worktree '))?.slice(9);
+    const branch = lines.find((line) => line.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
+    const [provider, id, more] = branch?.split('/') ?? [];
+    if (dir && branch && id && more === undefined && Object.hasOwn(ctx.providers, provider!)) found.set(id, { branch, dir });
+  }
+  return found;
+}
+
 export const BATCH = ['cat-file', '--batch'];
 export const batchInput = (specs: readonly string[]) => specs.map((spec) => `${spec}\n`).join('');
 /** The `<commit>:<path>` specs whose files are not kept yet. */
