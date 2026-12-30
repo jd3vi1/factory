@@ -12,11 +12,11 @@ You write tickets. Factory gives them one at a time to Claude Code, Codex, Antig
 - **It lives in your repository.** Tickets are JSON files next to your code. There is no account and no database.
 - **Your checks decide.** Work that fails them goes back to the agent once, then waits for you.
 - **You stay in charge.** Nothing reaches your main branch unless you merge it, or tell factory to.
-- **It works from your phone.** The board does everything the commands do.
+- **Terminal or browser.** The commands and the board can do the same things, and the board works from your phone.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/images/board-dark.png">
-  <img src=".github/images/board.png" alt="The board in a browser: a question to answer and work to review on the left, a ticket being built on the right" width="100%">
+  <img src=".github/images/board.png" alt="The board in a browser: how many tickets wait, can start, are being built or need you, then a plan to approve, with the ticket being built beside it" width="100%">
 </picture>
 
 ## Quick start
@@ -57,7 +57,10 @@ To run several tickets at once, each in its own worktree ([details](docs/paralle
 factory run --parallel 3
 ```
 
-## On your phone
+## The board
+
+**Today** puts what needs you first, whatever frees the most work on top. Each kind of decision has its own colour. **Simple** shows only what to decide and what is being built, in plain words; **Detailed** has everything. It stays quick with hundreds of tickets.
+
 
 <table>
   <tr>
@@ -66,13 +69,13 @@ factory run --parallel 3
     <th>Watch a run</th>
   </tr>
   <tr>
-    <td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/images/phone-today-dark.png"><img src=".github/images/phone-today.png" alt="Today on a phone: a question with a box to answer in, then work to review" width="240"></picture></td>
+    <td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/images/phone-today-dark.png"><img src=".github/images/phone-today.png" alt="Today on a phone: twelve decisions wait, and the one that frees the most work comes first" width="240"></picture></td>
     <td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/images/phone-review-dark.png"><img src=".github/images/phone-review.png" alt="Reviewing a page on a phone, with Approve and Ask for changes" width="240"></picture></td>
     <td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/images/phone-run-dark.png"><img src=".github/images/phone-run.png" alt="A run on a phone: what the agent is doing, with Hand over and Stop" width="240"></picture></td>
   </tr>
 </table>
 
-[Set it up on your phone](docs/ui.md#from-your-phone), or try the board first with an invented shop: `npm run example` in a clone of this repository.
+It works the same on a phone: [set it up](docs/ui.md#from-your-phone). Or try the board first with an invented shop: `npm run example` in a clone of this repository.
 
 ## What happens to finished work
 
@@ -116,6 +119,8 @@ factory draft "Dark theme"    # have an agent write a ticket
 factory run                   # run the queue
 factory review T-001          # what you must check
 factory answer T-001 "Yes"    # answer a question
+factory status                # what each run is doing, and what it asks
+factory stop T-001            # stop a run, and keep its work
 factory merge T-001           # merge a finished ticket
 ```
 
@@ -146,7 +151,7 @@ factory merge T-001           # merge a finished ticket
 | Command | Does |
 |---|---|
 | `factory run` | Run the queue, or the tickets you name. `--parallel <n>` runs several at once, `--budget <amount>` stops before a ticket it cannot cover, `--unattended` asks nothing and writes a summary, `--wait` waits out an agent's usage limit |
-| `factory status` | What each run is doing |
+| `factory status` | What each run is doing, and what it asks |
 | `factory stop <id>` | Stop a ticket's run, wherever it was started, and keep its work |
 | `factory agents` | How much of each agent's usage is left |
 | `factory handoff` | Pass a ticket branch to another agent |
