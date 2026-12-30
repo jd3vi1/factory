@@ -92,6 +92,7 @@ Files are read from the ticket's worktree or branch when it has one, else from t
 | Merge finished tickets, and release them | `factory merge <id> --release` |
 | Release what is merged | `factory release` |
 | Run the checks, one check, or those on main | `factory gate`, `verify`, `verify-main` |
+| Bring in what is new on the remote | `factory sync` |
 | Repair the setup | `factory doctor --fix` |
 | Answer a run that is waiting | `factory answer <id>`, or the live view |
 | Stop a run | `factory stop <id>` |
@@ -102,6 +103,15 @@ Files are read from the ticket's worktree or branch when it has one, else from t
 | Update factory | with `--update`, see [Updating from the board](#updating-from-the-board) |
 
 What cannot be undone, costs money or changes main is asked first, with what will happen.
+
+## Syncing
+
+The board shows the tickets in its own checkout. When they changed elsewhere, such as on another computer or by a merge on your Git host, **Sync** under Release and health, or `factory sync`, brings main up to date with the remote. It pushes nothing.
+
+- Ticket edits that are not committed yet are committed first, as `factory run` does.
+- When both sides have commits, the remote's are merged in. Tickets changed on both sides are put together field by field where that is clear.
+- Any other uncommitted change to a file Git tracks, a conflict or an unfinished Git operation stops it with what to do, and nothing is overwritten.
+- Runs in worktrees of their own, which is how the board starts them, go on. A run in the same checkout has to end first.
 
 ## Merging and releasing
 

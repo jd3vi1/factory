@@ -60,6 +60,11 @@ function checks(commands) {
   return rows.length ? list(rows) : dim('No checks are set. Add them under Settings.');
 }
 
+function sync({ remote }) {
+  return card(text('Tickets changed on another computer show here once they are brought in from ' + remote + '. Nothing is pushed.'),
+    canAct() && bar(button('Sync with ' + remote, job({ action: 'sync' }), { disabled: app.busy })));
+}
+
 function health() {
   const known = state(), { doctor } = known;
   const again = button(known.busy.doctor ? 'Checking' : 'Check again', () => { known.doctorAt = 0; fetchSlow('doctor', '/api/doctor'); redraw(); }, { disabled: Boolean(known.busy.doctor) });
@@ -104,7 +109,7 @@ export function render({ today, data }) {
   return [
     el('h1', null, 'Release and health'),
     el('div', { className: 'sides' },
-      el('div', null, part('Ready to release', release(today, data)), part('Checks', checks(data))),
+      el('div', null, part('Ready to release', release(today, data)), part('Checks', checks(data)), data.remote && part('Sync', sync(data))),
       el('div', null, part('Setup', health()), part('Agents', agents()), part('This board', board(today, data)),
         part('Everything else', list([
           openRow('Cost', today.totals.cost ? today.totals.cost + ' so far' : 'What runs cost, and what to change', 'cost'),

@@ -12,6 +12,7 @@ import { verifyMain } from '../verify-main/verify.ts';
 import { ensureIgnored } from '../runner/ignore.ts';
 import { LIMITED_MARK, PARALLEL_ENV, STOPPED_MARK } from '../runner/parallel.ts';
 import { LimitError } from '../runner/limits.ts';
+import { syncBoard } from '../runner/sync.ts';
 import { painter, useColor } from '../style.ts';
 import { readTicket } from '../tickets/store.ts';
 import { probePorts } from '../verify/ports.ts';
@@ -106,6 +107,10 @@ async function route(ctx: Context, cli: Cli, argv: string[]): Promise<number> {
   if (command?.name === 'release') {
     // What was just released is checked the way a run's releases are.
     return await releaseAndVerify(ctx);
+  }
+  if (command?.name === 'sync') {
+    ctx.log(painter(useColor()).ok(await syncBoard(ctx)));
+    return 0;
   }
   if (command?.name === 'status') return showStatus(ctx, values.json === true);
   if (command?.name === 'diff') return diffCommand(ctx, args, values.json === true);

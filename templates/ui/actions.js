@@ -56,6 +56,8 @@ function groups(today, has) {
         [{ key: 'args', label: 'Arguments, if any', hint: 'Separate them with spaces.' }])),
       run('Test what is on ' + main, has.afterRelease.length ? 'Runs ' + has.afterRelease.join(', ') + '. A new failure becomes a ticket.' : 'The slow checks. A new failure becomes a ticket.', t + ' verify-main', 'Test ' + main,
         () => ({ action: 'verify-main' }), !has.afterRelease.length && 'Add "afterRelease" checks to the settings file.'),
+      run('Sync with ' + (has.remote || 'the remote'), 'Brings in what is new there, such as tickets changed on another computer. Nothing is pushed.', t + ' sync', 'Sync',
+        () => ({ action: 'sync' }), !has.remote && 'This project has no Git remote. Add one with git remote add.'),
       go('Check and repair the setup', 'Opens the health of the project, with a repair button.', 'project', t + ' doctor --fix'),
       go('See cost and suggestions', 'What the runs took, and what would save.', 'cost', t + ' usage --suggest'),
       go('Change a setting', 'Opens the settings.', 'settings', 'factory.config.json'),

@@ -54,7 +54,7 @@ export function jobTitle({ kind, ids, epic }) {
   if (kind === 'run') return ids.length ? 'Building ' + some : 'Building the queue' + (epic ? ', ' + epic : '');
   if (kind === 'draft') return ids.length ? 'Rewriting ' + some : 'Drafting a ticket';
   if (kind === 'merge') return 'Merging ' + (ids.length ? some : 'finished work');
-  return { import: 'Importing issues', release: 'Making a release', gate: 'Checking this folder', verify: 'Checking a release', 'verify-main': 'Checks on main' }[kind] ?? kind;
+  return { import: 'Importing issues', release: 'Making a release', gate: 'Checking this folder', verify: 'Checking a release', 'verify-main': 'Checks on main', sync: 'Bringing in what is new' }[kind] ?? kind;
 }
 
 export const STATES = {

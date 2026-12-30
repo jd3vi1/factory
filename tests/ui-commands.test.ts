@@ -132,6 +132,7 @@ describe('ui merge, release and checks', () => {
       [{ action: 'verify', kind: 'unit', args: [] }, 'verify.commands'],
       [{ action: 'verify-main' }, '"afterRelease" is empty'],
       [{ action: 'notify' }, 'FACTORY_NTFY_URL'],
+      [{ action: 'sync' }, 'no Git remote called origin'],
     ] as const) expect((await post(body)).error).toContain(words);
     expect(jobs()).toEqual([]);
     expect((await read<object>('/api/commands')).data).toMatchObject({ gate: [], verify: [], afterRelease: [], releases: false, notifies: false, issues: true });
@@ -141,7 +142,7 @@ describe('ui merge, release and checks', () => {
     project({ afterRelease: [{ name: 'slow', run: ['node', 'check.mjs'] }], verify: { commands: { unit: { run: ['node', 'check.mjs'] } } }, notify: { run: ['node', '-e', 'require("fs").writeFileSync(".factory/told", process.env.FACTORY_EVENT)'] } });
     repo.write('.factory/.keep', '');
     await serve();
-    expect((await read<object>('/api/commands')).data).toEqual({ gate: ['check'], verify: ['unit'], afterRelease: ['slow'], releases: true, notifies: true, designs: false, issues: true });
+    expect((await read<object>('/api/commands')).data).toEqual({ gate: ['check'], verify: ['unit'], afterRelease: ['slow'], releases: true, remote: null, notifies: true, designs: false, issues: true });
     const said = await post({ action: 'verify-main' });
     expect(command(said)).toBe('factory verify-main');
     await ended(said, 'finished');

@@ -170,6 +170,7 @@ factory merge T-001           # merge a finished ticket
 | `factory changes` | Ask for changes; the next run passes them on |
 | `factory merge <id> [--release]` | Merge a finished ticket: its pull request, or its branch here ([details](docs/ui.md#merging-and-releasing)) |
 | `factory release` | Release finished tickets that have reached main |
+| `factory sync` | Bring in what is new on the remote, such as tickets changed on another computer ([details](docs/ui.md#syncing)) |
 
 ### Checks
 

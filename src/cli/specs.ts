@@ -202,6 +202,10 @@ export function factoryCli(ctx: Context): Cli {
       options: [{ name: 'release', desc: 'With release.when "after-merge": release them afterwards.' }],
     },
     { name: 'release', summary: 'With release.when "after-merge": release the finished tickets that have reached main.' },
+    {
+      name: 'sync', summary: `Bring in what is new on ${ctx.config.git.remote}, so the board shows tickets changed elsewhere. Pushes nothing.`,
+      notes: ['Ticket edits not committed yet are committed first. Any other uncommitted change to a file Git tracks stops it, and so does a run in the same checkout.'],
+    },
     { name: 'summary', summary: 'What the last unattended run did.', options: [json] },
     { name: 'verify-main', summary: 'Run the afterRelease checks on main, in a worktree of their own, filing a ticket for a new failure.' },
     { name: 'status', summary: 'What each run is doing, in this checkout and its worktrees.', options: [json] },

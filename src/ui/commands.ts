@@ -7,7 +7,9 @@ import type { Context } from '../context.ts';
 import { findExecutable } from '../init/system.ts';
 import { notifies, sendTest } from '../notify/send.ts';
 import { formatSpec } from '../providers/index.ts';
+import { hasRemote } from '../git/branches.ts';
 import { unavailable } from '../runner/preflight.ts';
+import { needRemote } from '../runner/sync.ts';
 import { isClosed } from '../tickets/queue.ts';
 import { addReview } from '../tickets/review.ts';
 import { vocabulary } from '../tickets/schema.ts';
@@ -31,6 +33,7 @@ export const actions = {
   // Words that start with `-` are meant for the project's own check: everything after `verify <kind>` is its.
   verify: z.strictObject({ action: z.literal('verify'), kind: line, args: z.array(line).max(50) }),
   'verify-main': z.strictObject({ action: z.literal('verify-main') }),
+  sync: z.strictObject({ action: z.literal('sync') }),
   'review-add': z.strictObject({ action: z.literal('review-add'), id, path: line, what: line }),
   notify: z.strictObject({ action: z.literal('notify') }),
 };
@@ -124,6 +127,10 @@ export async function perform(host: Host, body: unknown): Promise<Answer> {
       if (!ctx.config.afterRelease.length) throw new Refused('"afterRelease" is empty in factory.config.json, so there is nothing to check.');
       alone(host, 'verify-main');
       return started(host, `Checking ${ctx.config.git.main}.`, 'verify-main', ['verify-main']);
+    case 'sync':
+      needRemote(ctx);
+      alone(host, 'sync', 'merge', 'release');
+      return started(host, `Bringing in what is new on ${ctx.config.git.remote}.`, 'sync', ['sync']);
     case 'review-add': {
       const ticket = host.state().tickets.find((one) => one.id === act.id);
       if (!ticket) throw new Refused(`There is no ticket ${act.id}.`, 404);
@@ -171,6 +178,7 @@ export const reads: Record<string, Read> = {
     verify: Object.keys(ctx.config.verify.commands),
     afterRelease: ctx.config.afterRelease.map(({ name }) => name),
     releases: ctx.config.release.when === 'after-merge',
+    remote: hasRemote(ctx) ? ctx.config.git.remote : null,
     notifies: notifies(ctx),
     designs: ctx.config.designs !== undefined,
     issues: findExecutable('gh', ctx.root, ctx.env) !== undefined,
