@@ -422,6 +422,11 @@
           },
           "run": {
             "$ref": "#/$defs/__schema13"
+          },
+          "maxSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
           }
         },
         "required": [

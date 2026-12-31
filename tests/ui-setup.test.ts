@@ -75,7 +75,9 @@ describe('settings', () => {
       [{ gate: 'a: node\na: node' }, 400, 'used twice'],
       [{ gate: 'a: node "open' }, 400, 'quote'],
       [{ gate: 'a [colour=red]: node' }, 400, 'is not one of'],
-      [{ quickCheck: 'a [report=plain]: node' }, 400, 'only the checks before a release'],
+      [{ quickCheck: 'a [report=plain]: node' }, 400, 'is not one of maxSeconds'],
+      [{ quickCheck: 'a [maxSeconds=soon]: node' }, 400, 'quickCheck'],
+      [{ afterRelease: 'a [maxSeconds=5]: node' }, 400, 'take no keys'],
       // One bad change holds back the good one beside it.
       [{ 'agents.limits.stopAt': 90, 'agents.maxMinutes': 0.5 }, 400, 'agents.maxMinutes'],
     ];

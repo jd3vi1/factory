@@ -66,7 +66,8 @@ describe('init', () => {
     const root = project({ 'package.json': { scripts: { typecheck: 'tsc', lint: 'eslint .', test: 'vitest run' } } });
     init(root, options());
     const config = readJson(root, 'factory.config.json');
-    expect(config.quickCheck.map((step: { name: string }) => step.name)).toEqual(['typecheck', 'lint']);
+    expect(config.quickCheck.map((step: { name: string }) => step.name)).toEqual(['typecheck', 'lint', 'changed-tests']);
+    expect(config.quickCheck.at(-1)).toMatchObject({ maxSeconds: 60 });
     expect(config.gate.map((step: { name: string }) => step.name)).toEqual(['typecheck', 'lint', 'test']);
     init(root, options());
     expect(readJson(root, 'factory.config.json')).toEqual(config);

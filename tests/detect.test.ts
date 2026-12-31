@@ -19,7 +19,8 @@ describe('detect', () => {
       typecheck: 'pnpm exec tsc --noEmit', lint: 'pnpm run lint', build: 'pnpm run build', test: 'pnpm run test --run',
     });
     expect(found.gate.at(-1)).toMatchObject({ report: 'vitest-json', rerunTimeouts: true });
-    expect(found.quickCheck.map((step) => step.name)).toEqual(['typecheck', 'lint']);
+    expect(found.quickCheck.map((step) => step.name)).toEqual(['typecheck', 'lint', 'changed-tests']);
+    expect(found.quickCheck.at(-1)).toEqual({ name: 'changed-tests', run: ['pnpm', 'exec', 'vitest', 'related', '--run', '--passWithNoTests', '{changed}'], maxSeconds: 60 });
     expect(found).toMatchObject({
       packageManager: 'pnpm', install: ['pnpm', 'install'], testRunner: 'vitest', report: 'vitest-json', versionSource: 'package.json',
       ports: { reserved: [5300], probe: { playwright: 4300 } },
@@ -75,7 +76,7 @@ describe('detect', () => {
   it('runs both gates in a repository with two stacks, without clashing names', () => {
     const found = detect(project({ ...viteApp, ...goProject }));
     expect(found.gate.map((step) => step.name)).toEqual(['typecheck', 'lint', 'build', 'test', 'lint-go', 'test-go']);
-    expect(found.quickCheck.map((step) => step.name)).toEqual(['typecheck', 'lint', 'lint-go']);
+    expect(found.quickCheck.map((step) => step.name)).toEqual(['typecheck', 'lint', 'lint-go', 'changed-tests']);
     expect(found.warnings.join()).toContain('node and go');
   });
 

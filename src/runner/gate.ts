@@ -1,5 +1,6 @@
 /** Close the ticket, run the gate, and reopen the ticket if it fails. */
-import { rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Context } from '../context.ts';
 import { describeFailures } from '../gate/reporters/describe.ts';
 import { quickLog, runGate } from '../gate/run.ts';
@@ -9,7 +10,7 @@ import { painter, useColor } from '../style.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { vocabulary, type Ticket } from '../tickets/schema.ts';
 import { moveTicket } from '../tickets/store.ts';
-import { checkDesign, designFolder } from './design.ts';
+import { checkDesign, designFolder, workPaths } from './design.ts';
 import { setPhase } from './status.ts';
 import { treeFingerprint } from './tree.ts';
 import type { TicketRun } from './types.ts';
@@ -62,6 +63,21 @@ function unchecked(ctx: Context, run: TicketRun) {
   });
 }
 
+/** Stands for the changed files in a quick check's command. */
+export const CHANGED = '{changed}';
+
+/**
+ * The quick checks with `{changed}` filled in: what the ticket changed and is still there, committed or not. The runner's
+ * own edits are left out, because test tools rerun everything for a new version in package.json. No such file: no step.
+ */
+function quickSteps(ctx: Context, run: TicketRun) {
+  const { quickCheck } = ctx.config;
+  if (!quickCheck.some(({ run: words }) => words.includes(CHANGED))) return quickCheck;
+  const files = workPaths(ctx, run).filter((path) => existsSync(join(ctx.root, path)));
+  return quickCheck.filter(({ run: words }) => files.length || !words.includes(CHANGED))
+    .map((step) => ({ ...step, run: step.run.flatMap((word) => (word === CHANGED ? files : [word])) as [string, ...string[]] }));
+}
+
 /** The shorter checks between the agent's "ready" and the gate, so a cheap mistake costs little. */
 export function quickCheckTicket(ctx: Context, run: TicketRun): GateResult | undefined {
   run.quickPassed = undefined;
@@ -70,10 +86,10 @@ export function quickCheckTicket(ctx: Context, run: TicketRun): GateResult | und
   const log = quickLog(run.files.logDir);
   // Taken before the steps run, so a step that rewrites files leaves the gate to check them all again.
   const tree = treeFingerprint(ctx);
-  const result = runGate(ctx, log, ctx.config.quickCheck, 'quick check', undefined, (gate) => setPhase(run, 'quick check', { gate }));
+  const result = runGate(ctx, log, quickSteps(ctx, run), 'quick check', undefined, (gate) => setPhase(run, 'quick check', { gate }));
   if (result.ok) {
     rmSync(log, { force: true });
-    if (tree) run.quickPassed = { tree, commands: new Set(ctx.config.quickCheck.map(({ run: command }) => JSON.stringify(command))) };
+    if (tree) run.quickPassed = { tree, commands: new Set(ctx.config.quickCheck.filter(({ name }) => !result.stopped?.includes(name)).map(({ run: command }) => JSON.stringify(command))) };
   } else {
     ctx.log(painter(useColor()).fail(`Quick check failed at ${result.step} in ${result.seconds}s.`));
     writeFileSync(run.files.failure, result.excerpt);

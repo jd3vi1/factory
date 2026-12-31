@@ -112,7 +112,7 @@ export function nextPatch(version: string): string;
 | `version.source` | `"none"` | Or a path: `package.json`, `pyproject.toml`, `Cargo.toml`, `VERSION` |
 | `git.mode` | `"local"` | `merge` merges, tags and pushes; `pr` pushes the branch and opens a pull request; `local` commits and stops. `init` picks `pr` when a GitHub remote and `gh` exist |
 | `git.push` | `true` | In merge mode, push when the remote exists |
-| `quickCheck` | `[]` | Cheap commands run right after the agent, before the gate |
+| `quickCheck` | `[]` | Cheap commands run right after the agent, before the gate. `{changed}` stands for the changed files; `maxSeconds` stops a slow step |
 | `ports` | absent | `reserved`, `probe` (any names), `perRun { base, size }` |
 | `designs` | absent | `{ folder, command, check, agent }`: skip tickets whose design is missing, and have it drawn ([designs.md](designs.md)) |
 | `agents.models` | absent | Model aliases by agent, added to the built-in ones or replacing them |

@@ -8,5 +8,5 @@ export type StepTime = { name: string; seconds: number };
 type Timing = { seconds: number; steps: StepTime[]; sleptSeconds?: number; load: number };
 
 export type GateResult = Timing & (
-  | { ok: true; flaky: TestFailure[] }
+  | { ok: true; flaky: TestFailure[]; /** Steps cut off at their `maxSeconds`: neither passed nor failed. */ stopped?: string[] }
   | { ok: false; step: string; command: string; failures: TestFailure[]; excerpt: string });

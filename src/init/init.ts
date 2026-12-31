@@ -176,7 +176,7 @@ function buildConfig(dir: string, detected: Detected, options: InitOptions, comm
     ...(detected.versionSource !== 'none' ? { release: { when: 'after-merge' } } : {}),
     ...(detected.install ? { install: detected.install } : {}),
     gate: detected.gate,
-    ...(detected.quickCheck.length ? { quickCheck: detected.quickCheck.map(({ name, run }) => ({ name, run })) } : {}),
+    ...(detected.quickCheck.length ? { quickCheck: detected.quickCheck.map(({ name, run, maxSeconds }) => ({ name, run, ...maxSeconds && { maxSeconds } })) } : {}),
     ...(Object.keys(detected.verify).length ? { verify: { commands: detected.verify } } : {}),
     ...(Object.keys(ports).length ? { ports } : {}),
     // Claude Code first when several are installed, OpenCode last.

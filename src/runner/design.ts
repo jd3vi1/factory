@@ -8,7 +8,7 @@ import type { Context } from '../context.ts';
 import { runGate } from '../gate/run.ts';
 import type { GateResult } from '../gate/types.ts';
 import type { GateProgress } from '../gate/progress.ts';
-import { changedPaths, isTicketEdit } from '../git/branches.ts';
+import { isTicketEdit } from '../git/branches.ts';
 import { lockFilesFor } from '../release/lockFiles.ts';
 import { logSettings } from '../release/log.ts';
 import { forDesign } from '../tickets/design.ts';
@@ -28,8 +28,15 @@ export const designFolder = (ctx: Context, run: TicketRun): string | undefined =
 export function workPaths(ctx: Context, run: TicketRun): string[] {
   const log = logSettings(ctx.config);
   const own = new Set([ctx.config.version.source, ...lockFilesFor(ctx.config.version.source), log?.path, log?.archivePath]);
-  const committed = ctx.git('diff', '--name-only', run.base.sha, 'HEAD').split('\n').filter(Boolean);
-  const uncommitted = changedPaths(ctx.gitRaw('status', '--porcelain', '--untracked-files=all'));
+  // With -z, Git writes names with spaces or accents as they are, without quotes.
+  const committed = ctx.gitRaw('diff', '--name-only', '-z', run.base.sha, 'HEAD').split('\0').filter(Boolean);
+  const uncommitted: string[] = [];
+  const entries = ctx.gitRaw('status', '--porcelain', '-z', '--untracked-files=all').split('\0').filter(Boolean);
+  for (let i = 0; i < entries.length; i++) {
+    uncommitted.push(entries[i]!.slice(3));
+    // A rename or copy is followed by where it came from.
+    if (/^[RC]|^.[RC]/.test(entries[i]!)) i++;
+  }
   return [...new Set([...committed, ...uncommitted])].filter((path) => !own.has(path) && !isTicketEdit(ctx, path));
 }
 

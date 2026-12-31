@@ -16,12 +16,20 @@ import { reporterFor } from './reporters/index.ts';
 import { describeStep, progressOf, type GateProgress } from './progress.ts';
 import type { GateResult, StepTime, TestFailure } from './types.ts';
 
-function execute(ctx: Context, fd: number, title: string, command: string, args: string[]): boolean {
+/** With `maxSeconds`, the command gets a process group of its own, so that what it started is stopped with it. */
+function execute(ctx: Context, fd: number, title: string, command: string, args: string[], maxSeconds?: number): boolean | 'stopped' {
   writeSync(fd, `\n$ ${command} ${args.join(' ')}\n`);
   const { dim } = painter(useColor());
   ctx.log(`${dim(stamp(new Date(), ctx.env))}  ${dim('›')} ${title}`);
   const started = Date.now();
-  const result = spawnSync(command, args, { cwd: ctx.root, env: ctx.env, stdio: ['ignore', fd, fd] });
+  const result = spawnSync(command, args, { cwd: ctx.root, env: ctx.env, stdio: ['ignore', fd, fd],
+    ...maxSeconds !== undefined && { timeout: maxSeconds * 1000, killSignal: 'SIGKILL' as const, detached: process.platform !== 'win32' } });
+  if (maxSeconds !== undefined && (result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
+    try { process.kill(-result.pid, 'SIGKILL'); } catch { /* Nothing of it is left. */ }
+    writeSync(fd, `\nStopped after ${maxSeconds}s.\n`);
+    ctx.log(dim(`${stamp(new Date(), ctx.env)}    stopped after ${duration(maxSeconds)}, its limit; left to the gate`));
+    return 'stopped';
+  }
   if (result.error) throw new Error(`Step "${title}" could not start ${command}: ${result.error.message}. Fix it in factory.config.json.`);
   const took = (Date.now() - started) / 1000;
   if (took >= 5) ctx.log(`${dim(stamp(new Date(), ctx.env))}    ${result.status === 0 ? 'passed' : 'failed'} after ${duration(took)}`);
@@ -30,7 +38,7 @@ function execute(ctx: Context, fd: number, title: string, command: string, args:
 
 /** Run `steps` in the project root, writing every step's output to `log`. */
 export function runGate(
-  ctx: Context, log: string, steps: readonly GateStep[] = ctx.config.gate, label = 'gate', startMeter: () => SleepMeter = startSleepMeter,
+  ctx: Context, log: string, steps: readonly (GateStep & { maxSeconds?: number })[] = ctx.config.gate, label = 'gate', startMeter: () => SleepMeter = startSleepMeter,
   /** Told before each step. */
   onStep?: (progress: GateProgress) => void,
 ): GateResult {
@@ -50,6 +58,7 @@ export function runGate(
   try {
     ctx.log(`${painter(useColor()).bold(`Running the ${label}`)} ${painter(useColor()).dim(`(log: ${log})`)}`);
     const flaky: TestFailure[] = [];
+    const stopped: string[] = [];
     const progress = progressOf(ctx, steps);
     for (const [index, step] of steps.entries()) {
       const at = progress(index);
@@ -66,7 +75,9 @@ export function runGate(
       const prepared = prepare();
       const stepStarted = clock();
       const timed = () => timings.push({ name, seconds: since(stepStarted) });
-      if (execute(ctx, fd, describeStep(at), command, [...args, ...prepared.args])) { timed(); continue; }
+      const passed = execute(ctx, fd, describeStep(at), command, [...args, ...prepared.args], step.maxSeconds);
+      if (passed === 'stopped') stopped.push(name);
+      if (passed) { timed(); continue; }
 
       let failures = read(prepared.reportPath);
       if (rerunTimeouts && reporter.rerunArgs && onlyTimeouts(reporter, failures)) {
@@ -87,7 +98,7 @@ export function runGate(
         excerpt: `${run.join(' ')} failed. Log: ${log}\n${failures.length ? describeFailures(failures) : logTail(log)}`,
       };
     }
-    return { ok: true, ...timing(), flaky };
+    return { ok: true, ...timing(), flaky, ...stopped.length && { stopped } };
   } finally {
     meter.stop();
     closeSync(fd);

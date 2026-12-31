@@ -16,7 +16,7 @@
 | `install` | none | Installs dependencies in a new batch worktree |
 | `commands.tickets`, `run`, `verify` | `factory`, `factory run`, `factory verify` | What messages and prompts tell people to type |
 | `gate` | `[]` | Steps `{ name, run, report?, reportFile?, rerunTimeouts? }`. A run needs at least one |
-| `quickCheck` | `[]` | Steps `{ name, run }` run before the gate, and named in the prompt for the agent to run. A gate step with the same `run` is skipped when the quick check passed it and no file has changed since it started. `init` suggests the detected typecheck and lint |
+| `quickCheck` | `[]` | Steps `{ name, run }` run before the gate, and named in the prompt for the agent to run. A gate step with the same `run` is skipped when the quick check passed it and no file has changed since it started. `init` suggests the detected typecheck and lint, and with Vitest the [tests your changes can affect](#tests-for-the-changed-files) |
 | `plainWords` | `false` | Agents also write what a ticket is for, what to look at and what the choices are in everyday words. See [Everyday words](#everyday-words) |
 | `quickCheckRetries` | `1` | Agent reruns after a failed quick check, apart from `--retries` |
 | `verify.commands`, `logPrefix`, `summaryPattern` | none | The focused checks behind `factory verify <kind>` |
@@ -98,6 +98,20 @@ A ticket that must change one lists it in `allows`, in either form: `package.jso
 A run that deletes test files (`*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`, `*_test.go`, or anything under `tests/`, `test/` or `__tests__/`; a move to another test path is not a deletion) releases as it otherwise would, and names them in the message, the ticket note and the pull request.
 
 A run that adds, removes or rewords a ticket's criteria is sent back to the agent until they read as they do on main.
+
+## Tests for the changed files
+
+In a `quickCheck` step, the word `{changed}` stands for the files the ticket changed and that still exist, committed or not. `maxSeconds` stops a step that takes too long. With Vitest:
+
+```json
+{ "name": "changed-tests", "run": ["npx", "vitest", "related", "--run", "--passWithNoTests", "{changed}"], "maxSeconds": 60 }
+```
+
+A broken test then goes back to the agent within a minute, without waiting for the whole gate. The gate still runs every test before a release. With Jest, use `npx jest --findRelatedTests --passWithNoTests {changed}`.
+
+- The runner's own edits (the version, its lock file, the log and the ticket) are not in `{changed}`. That is why this is better than `vitest --changed`, which runs every test when `package.json` has a new version.
+- A change to a file that much of the project uses can affect most tests. At `maxSeconds` the step is stopped, counts as neither passed nor failed, and the gate goes on.
+- With nothing to name, the step is left out. The agent is not told to run it, because it already runs focused checks.
 
 ## Waiting for a person
 

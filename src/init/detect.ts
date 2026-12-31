@@ -19,7 +19,7 @@ export type Detected = {
   /** Never empty: with nothing to run it is `git diff --check`, and `warnings` says so. */
   gate: GateStep[];
   /** The typecheck and lint steps of the gate. */
-  quickCheck: GateStep[];
+  quickCheck: (GateStep & { maxSeconds?: number })[];
   /** Focused checks: the agent adds the files to these commands. */
   verify: Record<string, { run: string[] }>;
   testRunner?: 'vitest' | 'jest' | 'pytest' | 'cargo' | 'go' | 'other';
@@ -45,6 +45,8 @@ type StackFacts = {
   steps: GateStep[];
   verify: Record<string, { run: string[] }>;
   testRunner?: Detected['testRunner'];
+  /** Runs the tests that `{changed}` files can affect. */
+  changedTests?: string[];
   versionSource?: string;
 };
 
@@ -96,7 +98,11 @@ export function detect(root: string, options: DetectOptions = {}): Detected {
     packageManager: primary?.[1].packageManager,
     install: primary?.[1].install,
     gate,
-    quickCheck: gate.filter((step) => /^(typecheck|lint)(-|$)/.test(step.name)),
+    quickCheck: [
+      ...gate.filter((step) => /^(typecheck|lint)(-|$)/.test(step.name)),
+      // The tests the changed files can affect, unless there are too many to be quick.
+      ...found.flatMap(([, facts]) => (facts.changedTests ? [{ name: 'changed-tests', run: facts.changedTests, maxSeconds: 60 }] : [])),
+    ],
     verify,
     testRunner: found.map(([, facts]) => facts.testRunner).find(Boolean),
     report: testStep?.report ?? 'plain',
@@ -195,6 +201,7 @@ function nodeFacts(dir: string, pkg: Json): StackFacts {
     steps,
     verify,
     testRunner,
+    changedTests: testRunner === 'vitest' ? exec('vitest', 'related', '--run', '--passWithNoTests', '{changed}') : undefined,
     versionSource: typeof pkg.version === 'string' ? 'package.json' : undefined,
   };
 }

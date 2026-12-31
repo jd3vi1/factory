@@ -21,7 +21,7 @@ type Type = 'switch' | 'number' | 'text' | 'choice' | 'list' | 'commands';
  */
 type Field = {
   key: string; label: string; hint?: string; type: Type; unit?: string; options?: [string, string][]; ask?: string;
-  words?: boolean; named?: { byName?: boolean; brackets?: boolean }; fallback?: unknown;
+  words?: boolean; named?: { byName?: boolean; brackets?: string[] }; fallback?: unknown;
   /** `ask` only when the field is changed to this. */
   askWhen?: string;
 };
@@ -77,8 +77,8 @@ export const GROUPS: { title: string; fields: Field[] }[] = [
     { key: 'review.maxRounds', label: 'Times a review sends work back', type: 'number', unit: '0 to 3' },
   ] },
   { title: 'Checks', fields: [
-    { key: 'gate', label: 'Checks before a release', type: 'commands', named: { brackets: true }, ask: RUNS, hint: 'One per line as "name: command words". A run needs at least one. Other keys go after the name: "test [report=junit reportFile=out.xml rerunTimeouts]: npm test".' },
-    { key: 'quickCheck', label: 'Quick checks', type: 'commands', named: {}, ask: RUNS, hint: 'Run before the checks above. One per line as "name: command words".' },
+    { key: 'gate', label: 'Checks before a release', type: 'commands', named: { brackets: ['report', 'reportFile', 'rerunTimeouts'] }, ask: RUNS, hint: 'One per line as "name: command words". A run needs at least one. Other keys go after the name: "test [report=junit reportFile=out.xml rerunTimeouts]: npm test".' },
+    { key: 'quickCheck', label: 'Quick checks', type: 'commands', named: { brackets: ['maxSeconds'] }, ask: RUNS, hint: 'Run before the checks above. One per line as "name: command words"; {changed} is the files the ticket changed. With a time limit: "tests [maxSeconds=60]: npx vitest related --run --passWithNoTests {changed}".' },
     { key: 'afterRelease', label: 'Checks after a release', type: 'commands', named: {}, ask: RUNS, hint: 'Slow checks on main. One per line as "name: command words".' },
     { key: 'merge.before', label: 'Steps before a merge', type: 'commands', named: {}, ask: RUNS, hint: 'On the branch; what they change is merged with it. One per line as "name: command words".' },
     { key: 'merge.after', label: 'Steps after a merge', type: 'commands', named: {}, ask: RUNS, hint: 'On the merged main. One per line as "name: command words".' },
@@ -134,8 +134,6 @@ export function splitWords(line: string): string[] {
 export const joinWords = (words: readonly string[]) => words.map((word) => (/^[^\s"']+$/.test(word) ? word
   : word.includes("'") ? `"${word.replace(/["\\]/g, '\\$&')}"` : `'${word}'`)).join(' ');
 
-const BRACKETS = ['report', 'reportFile', 'rerunTimeouts'];
-
 /** The steps of a field as they stand in the file. */
 function steps(field: Field, value: unknown): Step[] {
   if (value === undefined) return [];
@@ -146,7 +144,7 @@ function shown(field: Field, value: unknown): unknown {
   if (field.words) return value === undefined || value === null ? '' : joinWords(value as string[]);
   if (!field.named) return value ?? null;
   return steps(field, value).map((step) => {
-    const extra = field.named!.brackets ? BRACKETS.flatMap((key) => (step[key] === undefined || step[key] === false ? [] : [step[key] === true ? key : `${key}=${step[key] as string}`])) : [];
+    const extra = (field.named!.brackets ?? []).flatMap((key) => (step[key] === undefined || step[key] === false ? [] : [step[key] === true ? key : `${key}=${step[key] as string}`]));
     return `${step.name}${extra.length ? ` [${extra.join(' ')}]` : ''}: ${joinWords(step.run)}`;
   }).join('\n');
 }
@@ -171,18 +169,20 @@ function written(field: Field, text: string, before: unknown): unknown {
     }
     if (!run.length) throw bad('there is no command after the name.');
     const step: Step = { ...old.find((one) => one.name === name), name, run };
-    if (field.named!.brackets) {
-      for (const key of BRACKETS) delete step[key];
+    const { brackets } = field.named!;
+    if (brackets) {
+      for (const key of brackets) delete step[key];
       for (const word of extra?.split(/[\s,]+/).filter(Boolean) ?? []) {
         const [key = '', ...value] = word.split('=');
-        if (!BRACKETS.includes(key)) throw bad(`"${key}" is not one of ${BRACKETS.join(', ')}.`);
-        step[key] = value.length ? value.join('=') : true;
+        if (!brackets.includes(key)) throw bad(`"${key}" is not one of ${brackets.join(', ')}.`);
+        const given = value.join('=');
+        step[key] = !value.length || (key === 'maxSeconds' && /^\d+$/.test(given) ? Number(given) : given);
       }
       // In the order the file had them, so that an unchanged step stays as it was.
       const order = Object.keys(old.find((one) => one.name === name) ?? {});
       return [Object.fromEntries(Object.entries(step).sort(([a], [b]) => (order.indexOf(a) >>> 0) - (order.indexOf(b) >>> 0))) as Step];
     }
-    if (extra !== undefined) throw bad('only the checks before a release take keys in brackets.');
+    if (extra !== undefined) throw bad('these steps take no keys in brackets.');
     return [step];
   });
   if (!found.length) return undefined;

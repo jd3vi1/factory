@@ -204,6 +204,40 @@ describe.concurrent('the gate after a quick check', () => {
     expect(r.read(`.cache/ticket-runs/${id}/attempt-1.prompt.txt`)).toContain('Before returning ready, run these once: `node -e ');
   });
 
+  const changed = (more: object = {}) => ({ name: 'changed', run: ['node', '-e', "require('node:fs').writeFileSync('../changed.txt', process.argv.slice(1).sort().join())", '{changed}'], ...more });
+
+  it('gives a step the files the ticket changed, without the runner\'s own edits or deleted ones', async () => {
+    const r = make({ config: { quickCheck: [changed()] }, files: { 'old.txt': 'x' } });
+    const id = r.ticket(1);
+    r.plan({ [id]: [{ write: { 'src/a b.txt': 'x' }, remove: ['old.txt'] }] });
+    const run = await r.cli(['run', '--once']);
+    expect(run.status, run.out).toBe(0);
+    expect(r.read('../changed.txt')).toBe('src/a b.txt');
+    // Its focused checks cover this, so the agent is not told to run it too.
+    expect(r.read(`.cache/ticket-runs/${id}/attempt-1.prompt.txt`)).not.toContain('{changed}');
+  });
+
+  it('leaves a step out when no file is there to name', async () => {
+    const r = make({ config: { quickCheck: [changed()] }, files: { 'old.txt': 'x' } });
+    r.plan({ [r.ticket(1)]: [{ remove: ['old.txt'] }] });
+    const run = await r.cli(['run', '--once']);
+    expect(run.status, run.out).toBe(0);
+    expect(r.exists('../changed.txt')).toBe(false);
+  });
+
+  it('stops a step at its limit with all it started, and leaves it to the gate', async () => {
+    // The step starts a program of its own, which would write the file after the limit.
+    const slow = ['node', '-e', "if (require('node:fs').existsSync('../once')) { require('node:fs').writeFileSync('../gate.txt', 'x'); process.exit(0) } require('node:fs').writeFileSync('../once', ''); require('node:child_process').spawnSync('node', ['-e', 'setTimeout(() => require(\\'node:fs\\').writeFileSync(\\'../late.txt\\', \\'x\\'), 2500)'])"];
+    const r = make({ config: { gate: [{ name: 'slow', run: slow }], quickCheck: [{ name: 'slow', run: slow, maxSeconds: 1 }] } });
+    r.plan({ [r.ticket(1)]: [{ write: { 'feature.txt': 'x' } }] });
+    const run = await r.cli(['run', '--once']);
+    expect(run.status, run.out).toBe(0);
+    expect(run.out).toContain('stopped after 1s, its limit; left to the gate');
+    expect(r.read('../gate.txt')).toBe('x');
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(r.exists('../late.txt')).toBe(false);
+  });
+
   it('runs the step again when a file changed after it passed', async () => {
     const config = {
       gate: [{ name: 'lint', run: ran('lint') }],

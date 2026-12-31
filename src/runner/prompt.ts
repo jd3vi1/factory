@@ -1,6 +1,7 @@
 /** What an agent is told: the rules, the ticket, the project's current state and any failure to fix. */
 import type { Context } from '../context.ts';
 import { designRules } from './design.ts';
+import { CHANGED } from './gate.ts';
 import { portVariable } from './run-ports.ts';
 import { defaultPromptRules } from '../init/templates.ts';
 import { currentState, logSettings } from '../release/log.ts';
@@ -16,6 +17,8 @@ function runFacts(ctx: Context, ticket: Ticket, version: string): string {
   const { env } = ctx;
   const perRun = ctx.config.ports?.perRun;
   const { version: { source }, paths, ports, verify, quickCheck, commands } = { ...ctx.config, commands: ctx.commands };
+  // The agent has its focused checks for what `{changed}` covers.
+  const quick = quickCheck.filter(({ run }) => !run.includes(CHANGED));
   const kinds = Object.keys(verify.commands);
   return [
     `Ticket file: ${ticketPath(ctx, ticket)}. Use any existing changes in the checkout and start with the remaining work.`,
@@ -24,7 +27,7 @@ function runFacts(ctx: Context, ticket: Ticket, version: string): string {
     releasesInRun(ctx.config) && paths.log !== undefined && `${paths.log} has this ticket's log entry open. Replace its TODO lines (Built, Checked) with what you built and the checks you actually ran.`,
     !ticket.design && kinds.length && `Focused checks: ${commands.verify} <${kinds.join('|')}> <arguments>.`,
     perRun && env.FACTORY_PORT_BASE !== undefined && `This checkout has its own ports, ${env.FACTORY_PORT_BASE} to ${Number(env.FACTORY_PORT_BASE) + perRun.size - 1}${Object.keys(ports?.probe ?? {}).map((name) => `, ${name} ${env[portVariable(name)]}`).join('')}. Start servers and tests on these only (FACTORY_PORT_* holds them); others may be in use.`,
-    !ticket.design && quickCheck.length && `Before returning ready, run these once: ${quickCheck.map(({ run }) => `\`${run.join(' ')}\``).join(', ')}.`,
+    !ticket.design && quick.length && `Before returning ready, run these once: ${quick.map(({ run }) => `\`${run.join(' ')}\``).join(', ')}.`,
     ports?.reserved.length && `Never use these ports: ${ports.reserved.join(', ')}.`,
     (ticket.proposes?.length || asksForTickets(ticket)) && proposalRule(ticketPath(ctx, ticket)),
     !ticket.design && ticket.criteria.length && 'With each criterion you tick, set its "proof" in the ticket file: the test that shows it, or what you ran and saw, in a few words. Leave proof out when nothing shows it.',

@@ -85,7 +85,8 @@ export const configSchema = z.strictObject({
     verify: line.default(DEFAULT_COMMANDS.verify),
   }).prefault({}),
   gate: z.array(gateStep).default([]),
-  quickCheck: z.array(z.strictObject({ name: key, run: command })).default([]),
+  /** In `run`, the word `{changed}` stands for the files the ticket changed. A step stopped at `maxSeconds` is left to the gate. */
+  quickCheck: z.array(z.strictObject({ name: key, run: command, maxSeconds: z.number().int().min(1).max(3600).optional() })).default([]),
   /** Agents also say in everyday words what a ticket is for, what to look at and what the choices are. */
   plainWords: z.boolean().default(false),
   /** Agent reruns after a failed quick check, apart from --retries. */
