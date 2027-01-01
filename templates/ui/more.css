@@ -62,6 +62,20 @@ iframe { border: 0; height: min(75vh, 900px); }
   .heads { display: grid; padding: 0 18px; margin-bottom: -6px; font-size: 14px; font-weight: 600; color: var(--dim); }
 }
 
+/* On a phone: every station in one row, and a ticket as where it stands, its title, then the rest. */
+@media (max-width: 599px) {
+  #screen:has(> .stations) { gap: 18px; }
+  .stations { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0 2px; border-bottom-width: 4px; }
+  .stations button { flex-direction: column-reverse; justify-content: flex-end; gap: 0; padding: 8px 2px; font-size: 13px; line-height: 1.25; overflow-wrap: normal; }
+  .stations .num { font-size: 20px; font-weight: 700; }
+  .list > li:has(.ticket) { padding: 14px 16px; }
+  .ticket { grid-template-columns: max-content max-content minmax(0, 1fr); gap: 6px 12px; align-items: center; }
+  .ticket > .id { grid-area: 1 / 1; } .ticket > .tag { grid-area: 1 / 2 / auto / -1; justify-self: end; }
+  .ticket > .grow { grid-area: 2 / 1 / auto / -1; order: 0; } .ticket strong { font-size: 17px; line-height: 1.35; }
+  .ticket > .type { grid-area: 3 / 1; } .ticket > .priority { grid-area: 3 / 2; } .ticket > .last { grid-area: 3 / 3; }
+  .ticket + .ticket { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 14px; }
+}
+
 .strip { display: flex; gap: 8px; overflow-x: auto; padding: 4px; }
 .inbox { display: grid; gap: 16px; align-items: start; } .inbox > * { min-width: 0; }
 .choice.tabs { flex-wrap: wrap; } .choice.tabs button { flex: 1 0 auto; }

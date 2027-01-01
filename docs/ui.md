@@ -87,7 +87,8 @@ Files are read from the ticket's worktree or branch when it has one, else from t
 | Move, agent, note, file to review | `factory move`, `recommend`, `note`, `review <id> add` |
 | Build a ticket, with an optional budget | `factory run <id> --rerun --parallel 1` |
 | Build it with another agent or model | the same with `--provider` and `--model`, or `--handoff` when another agent's work is on its branch |
-| Build several | `factory run <id> <id> --rerun --parallel <n>` |
+| Hand a run that waits for a usage limit to another agent | `factory handoff <id> <agent>` |
+| Build several, each after those it waits for | `factory run <id> <id> --rerun --parallel <n>` |
 | Build the queue or one epic | `factory run --parallel <n>`, with `--epic`; or `--unattended` |
 | Merge finished tickets, and release them | `factory merge <id> --release` |
 | Release what is merged | `factory release` |
@@ -139,9 +140,13 @@ The ticket stays on **Today** with what happened: the agent ran out of usage and
 - **Go on** runs it again with the same agent. Running it from the page counts as the yes that a terminal asks for after a blocked run.
 - **Choosing another agent** there hands the ticket over: it passes the branch, its commits and its uncommitted work to another installed agent. The new agent is told what the last one left.
 
+A run started with `--wait` does not stop on a usage limit: it stays and goes on after the reset. Its ticket says **Out of usage** and until when. **Hand over** there, or `factory handoff <id> <agent>`, gives it to another agent at once, wherever the run was started, and the same run goes on. OpenCode, where it is installed, takes any model as `opencode/<provider>/<model>`. A run whose agent is at work is stopped first.
+
 To have factory do this by itself, list the agents that may take over in `agents.limits.handoff` (see [settings](settings.md)).
 
 ## What is offered when
+
+Tickets selected together run as a queue: one that waits for another of them starts by itself when that one is merged, and if that one stops, it is not started. What waits for a ticket you did not select is left out, and the page offers to add it. This needs `git.mode` `merge`; otherwise a ticket can start only after you have merged what it waits for.
 
 It offers only what fits the ticket now. A ticket that is being run cannot be changed, and one with work on a branch keeps its criteria and agent. An edit is refused when the file changed after you opened it. A finished ticket also links to its pull request on your Git host. When factory did not open it itself, the link leads to the host's page for the branch instead.
 
@@ -227,6 +232,11 @@ While `factory ui` runs, it can tell you what happens. Which things, is `notify.
 | `review` | a ticket is ready for your review or to be merged |
 | `checks` | a run stopped because the checks failed |
 | `stopped` | a run stopped for another reason |
+| `waiting` | a run waits for a usage limit, so you can hand it to another agent |
+| `created` | there is a new ticket |
+| `started` | an agent starts on a ticket |
+| `finished` | a ticket is finished: merged, and released where that is part of the run |
+| `moved` | a ticket got another status, such as ready or won't fix. Work that begins or asks has its own kinds above |
 
 Left out, it is `["limit"]`. For the limits it asks the agents' own CLIs every five minutes, without a model request, and again just after a known reset. For the rest it looks at the project every 20 seconds, so it hears of runs started anywhere in it, as long as the board is up. Each is told once, also across restarts, and what was already waiting when you turned notices on is not sent. A notice has the ticket's id and title, never the question, an answer or an address. Nothing is sent until you set one of these up:
 
@@ -244,7 +254,7 @@ Anyone who knows a topic on a public server can read it, so make up a long rando
 "notify": { "run": ["./scripts/notify.sh"] }
 ```
 
-It runs in the project folder with `FACTORY_EVENT` (`limit-reached`, `limit-reset`, `question`, `review`, `checks-failed`, `run-stopped` or `test`), `FACTORY_EVENT_TITLE`, `FACTORY_EVENT_MESSAGE`, `FACTORY_EVENT_AGENT` and `FACTORY_EVENT_RESETS_AT` (epoch seconds, empty when unknown), and has 15 seconds.
+It runs in the project folder with `FACTORY_EVENT` (`limit-reached`, `limit-reset`, `question`, `review`, `checks-failed`, `run-stopped`, `run-waiting`, `ticket-created`, `ticket-started`, `ticket-finished`, `ticket-moved` or `test`), `FACTORY_EVENT_TITLE`, `FACTORY_EVENT_MESSAGE`, `FACTORY_EVENT_AGENT`, `FACTORY_EVENT_TICKET` and `FACTORY_EVENT_STATUS` (the ticket's id and status, empty for the limits) and `FACTORY_EVENT_RESETS_AT` (epoch seconds, empty when unknown), and has 15 seconds.
 
 `factory notify` sends a test both ways. "Out" means at `agents.limits.stopAt` (95% by default), where runs stop starting. A limit for some models only, such as weekly Opus, is told apart. Each limit is told once, also across restarts; a notice that could not be sent is tried again at the next look.
 

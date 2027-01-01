@@ -53,6 +53,9 @@ export function row(state: State, ticket: FullTicket) {
     id, title, type, priority, epic, status, column, group, station: stationOf(ticket, group, Boolean(run?.question)), step: stepOf(ticket, state.statuses[4]!.id),
     live, checking: run?.gate ? { step: run.gate.step, index: run.gate.index, of: run.gate.of } : null,
     ...run?.waits && { waitsFor: run.waits.id },
+    /** Part of a run that has not come to it yet. */
+    ...live && !run && { queued: true },
+    ...run?.limit && { heldUntil: run.limit.resetsAt },
     agent: owner ?? recommended?.agent ?? state.defaultAgent, model: recommended?.model ?? null, lastAgent: agent,
     waitingOn, noDesign: ticket.missingDesigns.length > 0, draft, version, can, attempts, lastOutcome,
     ...ticket.plain?.title && { plain: ticket.plain.title },

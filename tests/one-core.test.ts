@@ -46,7 +46,7 @@ describe('one core, two faces', () => {
     /** Undefined: only means something on the board itself. */
     const by: Record<string, string | undefined> = {
       answer: 'answer', accept: 'accept', approve: 'approve', split: 'split', changes: 'changes', note: 'note', move: 'move', recommend: 'recommend',
-      create: 'new', edit: 'edit', run: 'run', design: 'design', stop: 'stop', 'stop-run': 'stop',
+      create: 'new', edit: 'edit', run: 'run', design: 'design', stop: 'stop', 'stop-run': 'stop', handover: 'handoff',
       draft: 'draft', import: 'import', merge: 'merge', release: 'release', gate: 'gate', verify: 'verify', 'verify-main': 'verify-main', sync: 'sync', 'review-add': 'review', notify: 'notify',
       settings: 'settings', 'doctor-fix': 'doctor', 'live-open': 'live', 'live-answer': 'answer',
       // Its list of runs, its own retries, and the board's own process.

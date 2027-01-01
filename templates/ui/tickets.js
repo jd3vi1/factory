@@ -1,5 +1,5 @@
 /** Every ticket, grouped by where it stands, with a search, filters and a selection to build or move together. */
-import { Offline, agentName, app, ask, bar, button, can, canAct, card, chip, clear, count, dim, el, field, go, icon, isWide, list, meter, navigate, redraw, remember, send, toast, typeTag } from './core.js';
+import { Offline, agentName, app, ask, bar, button, can, canAct, card, chip, clear, count, dim, el, field, go, icon, isWide, list, meter, navigate, redraw, remember, send, toast, together, typeTag } from './core.js';
 
 export const title = 'Tickets';
 export const tab = 'tickets';
@@ -37,7 +37,7 @@ function line(row, selecting, title = el('strong', null, row.title), note = fact
   const open = el('a', { className: 'open grow ticket', href: address(row), key: 'row:' + row.id }, el('span', { className: 'id dim small' }, row.id),
     el('span', { className: 'grow' }, title, el('span', { className: 'dim small' }, note)), typeTag(row), el('span', { className: 'priority small' }, row.priority), lastRun(row), chip(row));
   if (!selecting) return open;
-  const possible = can(row, 'run') || can(row, 'move');
+  const possible = can(row, 'run') || can(row, 'queue') || can(row, 'move');
   return el('div', { className: 'bar' }, el('label', { className: 'switch' }, el('input', { type: 'checkbox', key: 'pick:' + row.id, aria: 'Select ' + row.id, disabled: !possible, checked: state().picked.includes(row.id), onchange: (event) => pick(row.id, event.target.checked) })), open);
 }
 /** A drawing and what is built from it: two rows under one title, each with its own state. */
@@ -146,7 +146,8 @@ export function render({ today, rows }) {
   const s = state(), acting = canAct(), selecting = acting && s.picking;
   const views = shownRows(today, rows), shown = views[s.view];
   const chosen = selecting ? s.picked.map((id) => rows.get(id)).filter(Boolean) : [];
-  const runnable = chosen.filter((row) => can(row, 'run'));
+  const { now, then, left } = together(chosen), runnable = [...now, ...then];
+  const says = [now.length > 0 && count(now.length, 'ticket') + (now.length === 1 ? ' starts' : ' start') + ' first', then.length > 0 && then.length + ' after what ' + (then.length === 1 ? 'it waits' : 'they wait') + ' for', left.length > 0 && left.length + ' cannot be built now'].filter(Boolean).join(', ');
   const filtered = s.q || FILTERS.some((name) => s[name]);
   const body = [
     el('div', { className: 'head' }, el('h1', null, 'Tickets'), acting && bar(
@@ -157,7 +158,7 @@ export function render({ today, rows }) {
     el('div', { className: 'stations', role: 'group', aria: 'Which tickets' }, VIEWS.filter(([id]) => id !== 'building' || views[id].length || s.view === id).map(([id, label]) => button([label, el('span', { className: 'num' }, String(views[id].length))], () => { s.view = id; redraw(); }, { key: 'view:' + id, ariaPressed: String(s.view === id) }))),
     ...search(today, rows),
     s.report && card(el('p', { className: 'warn' }, s.report.words), list(s.report.failed.map((one) => el('p', { className: 'small' }, one))), bar(button('Close this', () => { s.report = null; redraw(); }))),
-    chosen.length > 0 && el('p', { className: 'small', role: 'status' }, chosen.length + ' selected. ' + (runnable.length === chosen.length ? '' : runnable.length ? 'Only ' + runnable.length + ' can be built now.' : 'None can be built now.')),
+    chosen.length > 0 && el('p', { className: 'small', role: 'status' }, chosen.length + ' selected. ' + (now.length === chosen.length ? '' : runnable.length ? says + '.' : 'None can be built now.')),
     // While several are picked, each has a line of its own.
     ...(s.view === 'finished' || selecting ? shorter(s.view, shown.map((row) => line(row, selecting))) : byWork(shown, rows)).filter((one) => shown.length && one),
     !shown.length && card(el('p', null, filtered ? 'No ticket here matches.' : rows.size ? { yours: 'Nothing waits on you.', waiting: 'Nothing is waiting.', building: 'Nothing is being built.', ready: 'Nothing can start now. What is open waits for something else.' }[s.view] || 'There is nothing here.' : 'There are no tickets yet.'),
@@ -167,7 +168,7 @@ export function render({ today, rows }) {
   const foot = chosen.length > 0 && [
     button('Clear', () => { s.picked = []; redraw(); }, { key: 'clear' }),
     button('Move ' + chosen.length, () => move(chosen.map((row) => row.id)), { key: 'move', disabled: app.busy }),
-    button(runnable.length ? 'Build ' + runnable.length : 'Nothing to build', () => navigate('build?ids=' + runnable.map((row) => encodeURIComponent(row.id)).join(',')), { key: 'build', className: 'primary', disabled: !runnable.length }),
+    button(runnable.length ? 'Build ' + runnable.length : 'See why not', () => navigate('build?ids=' + chosen.map((row) => encodeURIComponent(row.id)).join(',')), { key: 'build', className: 'primary', disabled: !chosen.length }),
   ];
   return { body, foot: foot || [] };
 }

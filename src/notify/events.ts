@@ -1,5 +1,5 @@
 /**
- * Notices about tickets: a question, work to review, failed checks, a run that stopped. `factory ui` looks while it is
+ * Notices about tickets: a question, work to review, failed checks, a run that stopped or waits, a ticket that moved on. `factory ui` looks while it is
  * up, at what is on disk, so it hears of runs started anywhere, and a run itself has nothing to send.
  */
 import { createHash } from 'node:crypto';
@@ -9,6 +9,7 @@ import type { Context } from '../context.ts';
 import { prepared } from '../git/prepared.ts';
 import { uiState } from '../state/state.ts';
 import { send, wanted, type Kind, type Notice } from './send.ts';
+import { forgetStood, loadStood, saveStood, UPDATES, updatesSince } from './updates.ts';
 
 const EVERY_MS = 20_000;
 /** After a notice that could not be sent, so that a broken channel is not tried three times a minute. */
@@ -25,7 +26,8 @@ export function happenings(state: ReturnType<typeof uiState>): Happening[] {
     const { id, title, needs, stopped, live, lastAt } = ticket;
     const run = state.runs.find((one) => one.ticket === id);
     const tell = (kind: Happening['kind'], which: string, event: Notice['event'], heading: string, message: string): Happening =>
-      ({ key: `${kind}:${id}:${which}`, kind, notice: { event, title: `${id}: ${heading}`, message: `${title}\n${message}` } });
+      ({ key: `${kind}:${id}:${which}`, kind, notice: { event, title: `${id}: ${heading}`, message: `${title}\n${message}`, ticket: id, status: ticket.status } });
+    if (live && run?.limit) return [tell('waiting', String(run.limit.resetsAt), 'run-waiting', 'waits for a usage limit', 'The agent is out of usage. The run goes on by itself after the reset, or at once with another agent.')];
     if (live) return run?.question ? [{ ...tell('question', run.question.id, 'question', 'a question for you', 'The run waits for your answer. Open the board.'), holding: true }] : [];
     if (needs?.kind === 'answer') {
       return [tell('question', mark(needs.question), 'question', ticket.plan === null ? 'a question for you' : 'a plan to approve', 'It waits for you. Open the board.')];
@@ -52,14 +54,38 @@ function load(ctx: Context): string[] | undefined {
   }
 }
 
+/** Tells what moved on since the last look. A ticket whose notice could not be sent is looked at again the next time. */
+async function tellUpdates(ctx: Context, on: ReadonlySet<Kind>, state: ReturnType<typeof uiState>): Promise<boolean> {
+  const before = loadStood(ctx);
+  const stood = { ...before };
+  let allSent = true;
+  for (const { id, notices, now } of updatesSince(stood, state)) {
+    let sent = true;
+    for (const { kind, notice } of before ? notices : []) {
+      if (!on.has(kind)) continue;
+      const answer = await send(ctx, notice);
+      for (const error of answer.errors) ctx.log(`Notice not sent: ${error}`);
+      sent &&= answer.sent;
+    }
+    if (sent) stood[id] = now;
+    else allSent = false;
+  }
+  saveStood(ctx, stood);
+  return allSent;
+}
+
 /** One look. False when a notice could not be sent: it is tried again on the next one. */
 export async function checkEvents(ctx: Context): Promise<boolean> {
   const on = wanted(ctx);
+  const updates = UPDATES.some((kind) => on.has(kind));
+  if (!updates) forgetStood(ctx);
   if (![...on].some((kind) => kind !== 'limit')) return true;
   const known = load(ctx);
   const told = new Set(known);
   let allSent = true;
-  for (const { key, kind, notice, limit, holding } of happenings(uiState(await prepared(ctx)))) {
+  const state = uiState(await prepared(ctx));
+  if (updates) allSent = await tellUpdates(ctx, on, state);
+  for (const { key, kind, notice, limit, holding } of happenings(state)) {
     if (told.has(key)) continue;
     // Kinds that are off are remembered too, as is all that was there before the first look, except a question that a
     // run is waiting on: turning a kind on must not send everything old.

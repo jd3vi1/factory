@@ -188,7 +188,7 @@ export const configSchema = z.strictObject({
   afterRelease: z.array(z.strictObject({ name: key, run: command })).default([]),
   /** What `factory ui` tells you about, and by which command. The ntfy address is in the environment instead. */
   notify: z.strictObject({
-    on: z.array(z.enum(['limit', 'review', 'checks', 'question', 'stopped'])).default(['limit']),
+    on: z.array(z.enum(['limit', 'review', 'checks', 'question', 'stopped', 'waiting', 'created', 'started', 'finished', 'moved'])).default(['limit']),
     run: command.optional(),
   }).prefault({}),
   /** Paragraphs that open every agent prompt. Left out, the runner uses its own generic ones. */

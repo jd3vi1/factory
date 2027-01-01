@@ -936,7 +936,12 @@
               "review",
               "checks",
               "question",
-              "stopped"
+              "stopped",
+              "waiting",
+              "created",
+              "started",
+              "finished",
+              "moved"
             ]
           }
         },

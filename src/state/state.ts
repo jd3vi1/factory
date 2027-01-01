@@ -101,13 +101,17 @@ function survey(ctx: Context, jobs: readonly JobView[]) {
   const pending = pendingReleases(ctx, tickets);
   const closed = new Set(tickets.filter((ticket) => isClosed(ctx, ticket)).map(({ id }) => id));
   // A run that died on a ticket since finished is history.
-  const runs = statusData(allRuns(ctx)).filter(({ state, ticket }) => state === 'running' || (state === 'dead' && !closed.has(ticket) && !pending.has(ticket)));
+  const recorded = statusData(allRuns(ctx));
+  const runs = recorded.filter(({ state, ticket }) => state === 'running' || (state === 'dead' && !closed.has(ticket) && !pending.has(ticket)));
   // A run just started has no status yet, but its ticket is taken.
   const taken = new Set([
     ...runs.filter(({ state }) => state === 'running').map(({ ticket }) => ticket),
-    ...jobs.filter(({ state }) => state === 'running' || state === 'stopping').flatMap(({ ids }) => ids),
+    // One that a longer job is done with, finished or stopped, is free again while the job's others go on.
+    ...jobs.filter(({ state }) => state === 'running' || state === 'stopping').flatMap(({ ids, startedAt }) => (ids.length < 2 ? ids
+      : ids.filter((id) => !closed.has(id) && !pending.has(id) && !recorded.some((run) => run.ticket === id && run.state !== 'running' && run.startedAt >= startedAt)))),
   ]);
-  const standing = (id: string) => ({ live: taken.has(id), pending: pending.has(id) });
+  const held = new Set(runs.filter(({ state, limit }) => state === 'running' && limit?.handover).map(({ ticket }) => ticket));
+  const standing = (id: string) => ({ live: taken.has(id), pending: pending.has(id), held: held.has(id) });
   return { tickets, pending, runs, standing };
 }
 
@@ -126,8 +130,8 @@ export function uiState(context: Context, jobs: readonly JobView[] = [], readOnl
   const mains = new Map(loadTickets(ctx).map((ticket) => [ticket.id, fingerprint(ticket)]));
   // Times are sent as instants, so an unchanged project gives an unchanged answer.
   const runs = working.map((run) => {
-    const { ticket, provider, model, phase, waits, activity, gate, state, branch, startedAt, lastOutputAt } = run;
-    return { ticket, provider, model, phase, ...(waits && { waits }), activity: activity ?? null, gate: gate ?? null, state, branch, startedAt, lastOutputAt, ...liveSide(ctx, run) };
+    const { ticket, provider, model, phase, waits, limit, activity, gate, state, branch, startedAt, lastOutputAt } = run;
+    return { ticket, provider, model, phase, ...(waits && { waits }), ...(limit && { limit }), activity: activity ?? null, gate: gate ?? null, state, branch, startedAt, lastOutputAt, ...liveSide(ctx, run) };
   });
   const { mode, main, push } = ctx.config.git;
   const links = linkTickets(ctx, tickets);

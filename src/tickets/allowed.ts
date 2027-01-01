@@ -10,14 +10,16 @@ import { isClosed, missingDesigns, waitsOn } from './queue.ts';
 import { asksApproval, waitingOnOwner } from './review.ts';
 import { vocabulary, type Ticket } from './schema.ts';
 
-export type Allowed = 'answer' | 'accept' | 'approve' | 'changes' | 'note' | 'move' | 'recommend' | 'edit' | 'run' | 'design' | 'split';
+export type Allowed = 'answer' | 'accept' | 'approve' | 'changes' | 'note' | 'move' | 'recommend' | 'edit' | 'run' | 'design' | 'split' | 'handover'
+  /** To be run once the tickets it waits for are in main: only together with them. */
+  | 'queue';
 
-export type Standing = { live: boolean; pending: boolean };
+export type Standing = { live: boolean; pending: boolean; /** Its run waits for a usage limit, and another agent can take it. */ held?: boolean };
 
 /** What a person may do with a ticket as it stands. `ticket` is its newest record, `tickets` the board. */
-export function allowed(ctx: Context, ticket: Ticket, tickets: Ticket[], { live, pending }: Standing): Allowed[] {
+export function allowed(ctx: Context, ticket: Ticket, tickets: Ticket[], { live, pending, held }: Standing): Allowed[] {
   // A run is writing the ticket: a change now would be lost or conflict with it.
-  if (live) return [];
+  if (live) return held ? ['handover'] : [];
   if (isClosed(ctx, ticket)) return looseEnd(ctx, ticket, tickets) ? ['move', 'split'] : ['move'];
   const { needsHuman } = vocabulary(ctx.config).status;
   if (pending) return ['move'];
@@ -29,7 +31,11 @@ export function allowed(ctx: Context, ticket: Ticket, tickets: Ticket[], { live,
   if (owner || (!ticket.answer && asksApproval(ctx, ticket))) can.push('approve', 'changes');
   // Once there is work on a branch, a run holds the ticket to the criteria and agent it started with.
   if (!hasBranch(ctx, ticket.id)) can.push('edit', 'recommend');
-  if (!waiting && !owner && !ticket.draft && !waitsOn(ctx, ticket, tickets).length && !missingDesigns(ctx, ticket).length) can.push('run');
+  if (!waiting && !owner && !ticket.draft && !missingDesigns(ctx, ticket).length) {
+    if (!waitsOn(ctx, ticket, tickets).length) can.push('run');
+    // Elsewhere a ticket reaches main only when a person merges it, so a run cannot go on to the next.
+    else if (ctx.config.git.mode === 'merge') can.push('queue');
+  }
   if (canDesign(ctx, ticket, tickets)) can.push('design');
   return can;
 }
@@ -65,4 +71,17 @@ export function permitted(ctx: Context, board: Board, ticketId: string, action: 
   const current = notRunning(board, ticketId);
   if (!allowed(ctx, current, board.tickets, board.standing(ticketId)).includes(action)) throw new Refused(`${ticketId} has changed, and this no longer applies to it.`);
   return current;
+}
+
+/** Tickets to run together: each can start now, or waits only for others among them. */
+export function runnableTogether(ctx: Context, board: Board, ids: readonly string[]): void {
+  for (const id of ids) {
+    const current = notRunning(board, id);
+    if (!allowed(ctx, current, board.tickets, board.standing(id)).includes('queue')) {
+      permitted(ctx, board, id, 'run');
+      continue;
+    }
+    const missing = waitsOn(ctx, current, board.tickets).filter((other) => !ids.includes(other));
+    if (missing.length) throw new Refused(`${id} waits for ${missing.join(', ')}. Run ${missing.length > 1 ? 'them' : 'it'} along with ${id}, or leave ${id} out.`);
+  }
 }

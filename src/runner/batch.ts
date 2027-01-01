@@ -98,7 +98,7 @@ function batchTickets(ctx: Context, ids: string[], dir: string, ports: Record<st
     try {
       lock = lockTicket(ctx, ticket.id);
       bringMainUpToDate(ctx);
-      const branch = branchInWorktree(ctx, dir, ticket, choice);
+      const started = branchInWorktree(ctx, dir, ticket, choice);
       const args = [...process.execArgv, CLI_PATH, 'run', ticket.id, '--retries', String(retries)];
       if (choice.provider) args.push('--provider', choice.provider);
       if (choice.model) args.push('--model', choice.model);
@@ -109,6 +109,8 @@ function batchTickets(ctx: Context, ids: string[], dir: string, ports: Record<st
       execFileSync(process.execPath, args, {
         cwd: dir, stdio: 'inherit', env: { ...ctx.env, ...ports, [WORKTREE_ENV]: '1', [LOCKS_ENV]: `${lock.name}:${lock.token}`, [LIMIT_REPORT_ENV]: report },
       });
+      // Its run may have been handed to another agent, which renames the branch.
+      const branch = inside('branch', '--show-current') || started;
       // Only a merged branch can go; in pr and local mode, or when it waits for a person, it is the release.
       if (inside('rev-list', '--count', `${mainRef(ctx)}..refs/heads/${branch}`) === '0') dropBranch(inside, branch);
       else inside('switch', '--quiet', '--detach');

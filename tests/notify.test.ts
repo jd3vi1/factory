@@ -226,6 +226,37 @@ describe('ticket notices', () => {
     ]);
   });
 
+  it('tell of a ticket created, started, moved and finished, each once', async () => {
+    const ctx = listening(['created', 'started', 'finished', 'moved', 'waiting']);
+    ctx.config.notify.run = ['node', '-e', "require('node:fs').appendFileSync('.factory-told', [process.env.FACTORY_EVENT, process.env.FACTORY_EVENT_TICKET, process.env.FACTORY_EVENT_STATUS].join('|') + '\\n')"];
+    repo.ticket(1);
+    await checkEvents(ctx);
+    expect(told()).toEqual([]);
+
+    const look = async () => { const before = told().length; await checkEvents(ctx); await checkEvents(ctx); return told().slice(before); };
+    repo.ticket(2);
+    expect(await look()).toEqual(['ticket-created|T-002|ready']);
+    const running = (over: object) => writeStatus(join(repo.dir, ctx.config.paths.runs, 'T-001'), {
+      ticket: 'T-001', provider: 'stub', model: 'echo', pid: process.pid, startedAt: '2026-01-01T10:00:00.000Z', lastOutputAt: '2026-01-01T10:00:00.000Z',
+      phase: 'agent', branch: 'stub/T-001', worktree: repo.dir, ...over,
+    });
+    running({});
+    expect(await look()).toEqual(['ticket-started|T-001|ready']);
+    running({ limit: { resetsAt: 1_900_000_000, handover: true } });
+    expect(await look()).toEqual([expect.stringContaining('run-waiting|T-001')]);
+    running({ phase: 'finished' });
+    repo.ticket(1, { status: 'done' });
+    repo.ticket(2, { status: 'backlog' });
+    expect((await look()).sort()).toEqual(['ticket-finished|T-001|done', 'ticket-moved|T-002|backlog']);
+
+    // Off for a while: what happened meanwhile is not told later.
+    Object.assign(ctx.config.notify, { on: ['question'] });
+    await checkEvents(ctx);
+    repo.ticket(3);
+    Object.assign(ctx.config.notify, { on: ['created'] });
+    expect(await look()).toEqual([]);
+  });
+
   it('keeps a notice that could not be sent for the next look, without failing', async () => {
     const ctx = listening(['question']);
     repo.ticket(1);

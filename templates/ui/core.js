@@ -69,12 +69,16 @@ export const dim = (...children) => el('p', { className: 'dim small' }, ...child
 export const tag = (label, tone = '', mark) => el('span', { className: 'tag ' + (tone && 's-' + tone) }, mark && icon(mark), label);
 /** Why a run has not started: another one works on the same file. */
 export const waitText = ({ waits }) => waits.id + ' is changing ' + waits.path + ' too. This starts by itself when ' + waits.id + ' ends.';
+/** A run held by a usage limit: when it goes on by itself, in this device's time. */
+export const heldText = ({ provider, limit }) => agentName(provider) + ' is out of usage. This goes on by itself ' + (limit.resetsAt * 1000 > Date.now() ? 'at ' + new Date(limit.resetsAt * 1000).toLocaleString(undefined, { ...(limit.resetsAt * 1000 - Date.now() > 72e6 && { weekday: 'short' }), hour: '2-digit', minute: '2-digit' }) : 'in a moment') + '.';
 const APPROVE = { plan: 'Approve a plan', design: 'Approve a design', build: 'Review a build' };
 const LIVE = { plan: 'Planning', design: 'Drawing', build: 'Building' };
 /** Where a ticket stands: the words, the status that colours its chip, and the picture. */
 export function stand(row) {
   const { mode, group } = row, needs = row.needs?.kind ?? row.needs, halt = row.stopped?.kind ?? row.stopped;
   if (row.live && row.waitsFor) return ['Waits for ' + row.waitsFor, 'wait', 'clock'];
+  if (row.live && row.heldUntil) return ['Out of usage', 'limit', 'clock'];
+  if (row.live && row.queued) return [row.waitingOn.length ? 'Queued after ' + row.waitingOn.slice(0, 2).join(', ') : 'Queued', 'wait', 'clock'];
   if (row.live) return [row.checking ? 'Running checks' : LIVE[mode], 'work', mode];
   if (needs === 'approve') return [APPROVE[mode], 'approve', mode === 'build' ? 'review' : mode];
   if (needs === 'merge') return ['Ready to merge', 'merge', 'merge'];
@@ -87,6 +91,21 @@ export function stand(row) {
   if (group === 'later') return ['Later', 'wait', 'clock'];
   if (row.waitingOn.length) return ['Waits for ' + row.waitingOn.slice(0, 2).join(', ') + (row.waitingOn.length > 2 ? ' and ' + (row.waitingOn.length - 2) + ' more' : ''), 'wait', 'clock'];
   return row.noDesign || row.missingDesigns?.length ? ['Needs its design', 'wait', 'design'] : ['Ready to start', 'start', 'runs'];
+}
+/**
+ * What of these tickets can be built together: `now`, `then` by themselves as soon as the ones they wait for are
+ * finished, and `left` for those that cannot.
+ */
+export function together(rows) {
+  const starts = (row) => row.can.includes('run') || (app.today.readOnly && ['next', 'later'].includes(row.group) && !row.draft && !row.waitingOn.length && !row.noDesign);
+  const now = rows.filter(starts);
+  const then = [];
+  for (let found = true; found;) {
+    const ids = new Set([...now, ...then].map((row) => row.id));
+    found = rows.find((row) => !ids.has(row.id) && row.can.includes('queue') && row.waitingOn.every((id) => ids.has(id)));
+    if (found) then.push(found);
+  }
+  return { now, then, left: rows.filter((row) => !now.includes(row) && !then.includes(row)) };
 }
 export const chip = (row) => tag(...stand(row));
 /** The kind of ticket, as words and a picture. A project names its own types, so one not known here is plain. */

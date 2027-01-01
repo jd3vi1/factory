@@ -128,6 +128,7 @@ export function factoryCli(ctx: Context): Cli {
     {
       name: 'handoff', summary: `Pass a ticket branch to another agent, keeping its work. \`${ctx.commands.run} --handoff\` does this and continues the run.`,
       positionals: [id, { name: 'agent[/model[/effort]]', desc: 'For example claude or claude/opus/high.', values: models }],
+      notes: ['A run that waits for a usage limit goes on at once with the other agent, wherever it was started. One that is being worked on has to be stopped first.'],
       examples: [`${t} handoff ${prefix}157 claude`],
     },
     {

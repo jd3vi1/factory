@@ -4,6 +4,7 @@ import { remembering } from '../git/remembering.ts';
 import { splitSpec } from '../providers/index.ts';
 import { pendingReleases } from '../runner/select.ts';
 import { performHandoff, parseHandoff, recordHandoff } from '../runner/handoff.ts';
+import { goingRun, requestHandover } from '../runner/handover.ts';
 import { painter, useColor } from '../style.ts';
 import { uiBoard } from '../state/state.ts';
 import { notRunning, permitted } from '../tickets/allowed.ts';
@@ -152,6 +153,12 @@ export function runTicketCommand(ctx: Context, command: string, args: string[], 
   } else if (command === 'handoff' && args.length >= 2) {
     const t = readTicket(ctx, args[0]);
     const to = parseHandoff(ctx.providers, args[1]!);
+    // The branch of a run that is going is the run's to rename.
+    if (goingRun(ctx, t.id)) {
+      requestHandover(ctx, t.id, to);
+      console.log(p.ok(`Handing ${p.bold(t.id)} to ${to.provider}: the run that waits for it goes on in a moment.`) + `\n  Follow it with: ${p.command(`${ctx.commands.tickets} status`)}`);
+      return;
+    }
     const plan = performHandoff(ctx, t.id, to.provider, ctx.git('branch', '--show-current'));
     if (plan.action === 'stop') throw new Error(plan.message);
     if (plan.action === 'same') console.log(p.dim(`${plan.branch} already belongs to ${to.provider}.`));

@@ -1,9 +1,9 @@
 /** One ticket: first what it asks of the person, then what it is, and everything that can be done with it. */
-import { act, agentName, app, ask, back, bar, button, can, canAct, checkMeter, chip, clear, count, dim, el, field, go, goOn, list, mergeSteps, navigate, openRow, outbox, part, read, redraw, remember, send, sendWords, stand, tag, text, toast, track, typeTag, unsend, valueOf, waitText } from './core.js';
+import { act, agentName, app, ask, back, bar, button, can, canAct, checkMeter, chip, clear, count, dim, el, field, go, goOn, heldText, list, mergeSteps, navigate, openRow, outbox, part, read, redraw, remember, send, sendWords, stand, tag, text, toast, track, typeTag, unsend, valueOf, waitText } from './core.js';
 import { about, approve, askChanges, fileRoute, held, lineCounts, mayChange, picture } from './files.js';
 import { fold, isShort, prose } from './reading.js';
 import { offered, pickProposals, proposals } from './proposals.js';
-import { jobOf, liveButtons, questionBox } from './today.js';
+import { handButton, jobOf, liveButtons, questionBox } from './today.js';
 
 export const title = 'Ticket';
 export const tab = 'tickets';
@@ -150,10 +150,18 @@ function asked(ticket) {
     if (run?.state === 'dead') return { head: 'Broke off', tone: 'bad', body: [text('It ended without a word during: ' + run.phase + '. The work so far is kept.')], main: [canAct() && go('Go on', route, { className: 'button primary' })] };
     if (run?.question) return { head: 'Question', tone: 'warn', words: 'Waits for your answer', body: [...questionBox(run), liveButtons(run)], main: [go('Watch', where, { className: 'button' })] };
     if (run?.waits) return { head: 'Waits its turn', tone: 'info', words: 'Waits for ' + run.waits.id, body: [text(waitText(run))], main: [go('Watch', where, { className: 'button' })] };
+    const own = job?.ids.length === 1 ? job : undefined;
+    if (!run && ticket.queued) {
+      return { head: 'Queued', tone: 'info', words: 'Queued', body: [text(ticket.waitingOn.length ? 'It starts by itself when ' + ticket.waitingOn.join(' and ') + (ticket.waitingOn.length > 1 ? ' are' : ' is') + ' finished.' : 'It is part of a run that has not come to it yet, or is just starting.')], main: [] };
+    }
+    if (run?.limit) {
+      return { head: 'Out of usage', tone: 'warn', words: 'Waits for the limit to reset', body: [text(heldText(run)), text('The work so far is kept. To go on now, hand it to another agent.')],
+        main: [go('Watch', where, { className: 'button' }), handButton(run, own, { className: 'primary' })] };
+    }
     return {
       head: 'Being built', tone: 'info', words: run?.gate ? 'Running the checks' : 'Being built',
       body: [text(run?.activity || run?.phase || ticket.live), run?.gate && checkMeter(run.gate), run && liveButtons(run), dim('It can be changed again when the run ends.')],
-      main: [go('Watch', where, { className: 'button primary' })],
+      main: [run && handButton(run, own), go('Watch', where, { className: 'button primary' })],
     };
   }
   if (needs?.kind === 'answer') {

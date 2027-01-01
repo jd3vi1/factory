@@ -1,6 +1,6 @@
 /** One run: how far it is, what it says, and what to do when it has ended. */
-import { act, agentName, app, ask, back, bar, button, canAct, can, card, checkMeter, clock, dim, el, go, icon, link, list, navigate, openRow, part, read, redraw, remember, send, tag, text, track, waitText } from './core.js';
-import { liveButtons, questionBox, stopRun, stopJob } from './today.js';
+import { act, agentName, app, back, bar, button, canAct, can, card, checkMeter, clock, dim, el, go, heldText, icon, link, list, navigate, openRow, part, read, redraw, remember, tag, text, track, waitText } from './core.js';
+import { handButton, liveButtons, questionBox, stopRun, stopJob } from './today.js';
 import { drafted, glance, jobTitle, readable, STATES, tail } from './glance.js';
 
 export const title = 'Run';
@@ -79,6 +79,7 @@ function ending(git) {
 function progress(run, today) {
   if (run.state === 'dead') return card(el('div', { className: 'bar' }, tag('Broke off', 'bad')), text('It ended without a word during: ' + run.phase + '. The work so far is kept.'));
   if (run.waits) return card(el('div', { className: 'bar' }, tag('Waits for ' + run.waits.id, 'wait')), text(waitText(run)));
+  if (run.limit) return [track(2, 'warn', 'Out of usage'), card(el('div', { className: 'bar' }, tag('Out of usage', 'limit', 'clock')), text(heldText(run)), dim('The work so far is kept. To go on now, hand it to another agent.'))];
   const checks = run.gate || /gate|check/.test(run.phase);
   return [
     track(checks ? 3 : 2, run.question ? 'warn' : 'info', run.question ? 'Waits for your answer' : run.gate ? 'Running the checks' : checks ? run.phase : 'Building'),
@@ -114,12 +115,6 @@ function ended(job, data, rows) {
     job.ids.length > 1 && list(job.ids.map((id) => openRow(rows.get(id)?.title ?? id, id + ', ' + standing(rows.get(id)), 'ticket/' + id))));
 }
 
-const handOver = (job, ticket) => ask({
-  title: 'Hand ' + ticket + ' over?', label: 'Stop and choose the agent', danger: true,
-  note: 'The run is stopped first. The work so far is kept, and the agent you choose goes on from there.',
-  submit: async () => { await send({ action: 'stop', job: job.id }); navigate('build?ids=' + ticket + '&hand=1'); },
-});
-
 export function render({ today, rows, data, params }) {
   const id = params.id ?? '', numbered = /^\d+$/.test(id), job = jobAt(id);
   const toRuns = back('Runs', 'runs');
@@ -136,7 +131,7 @@ export function render({ today, rows, data, params }) {
     const run = runs[0], queue = today.jobs.find((other) => going(other) && other.kind === 'run' && !other.ids.length);
     return [...head,
       run ? progress(run, today) : card(text(row ? 'Nothing is building ' + id + ' right now.' : 'There is no run or ticket called ' + id + '.'), bar(row && next(row), row && go('Open the ticket', 'ticket/' + id), go('See the runs', 'runs'))),
-      run && card(text(queue ? 'The queue is running, and may be building this.' : 'This run was started somewhere else, such as in a terminal, so its output is not here.'), bar(queue && go('Open the queue', 'run/' + queue.id), row && go('Open the ticket', 'ticket/' + id), canAct() && run.state === 'running' && !run.waits && button('Stop', () => stopRun(run), { className: 'danger', key: 'stop', disabled: app.busy })))];
+      run && card(text(queue ? 'The queue is running, and may be building this.' : 'This run was started somewhere else, such as in a terminal, so its output is not here.'), bar(queue && go('Open the queue', 'run/' + queue.id), row && go('Open the ticket', 'ticket/' + id), canAct() && run.state === 'running' && !run.waits && [handButton(run), button('Stop', () => stopRun(run), { className: 'danger', key: 'stop', disabled: app.busy })]))];
   }
   const running = going(job);
   const body = [...head,
@@ -148,7 +143,7 @@ export function render({ today, rows, data, params }) {
     data.id === job.id && output(data, job),
     running && job.kind === 'run' && part('If it gets stuck', dim('Stopping keeps the work. Another agent can go on from there.'))];
   const foot = running && job.state === 'running' && canAct() ? [
-    job.kind === 'run' && one && today.agents.length > 1 && button('Hand over', () => handOver(job, one), { key: 'hand', disabled: app.busy }),
+    job.kind === 'run' && one && handButton(runs[0] ?? { ticket: one, state: 'running' }, job, { className: runs[0]?.limit ? 'primary' : '' }),
     button('Stop', () => stopJob(job), { className: 'danger', key: 'stop', disabled: app.busy }),
   ].filter(Boolean) : [];
   return { body, foot };

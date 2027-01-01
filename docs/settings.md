@@ -40,7 +40,7 @@
 | `budget` | none | `{ perRun, perTicket, unit, assume }`. `unit` is `usd` (default) or `credits`; costs in different units are never added together. See [unattended.md](unattended.md) |
 | `merge.before`, `after` | `[]` | Steps `{ name, run }` around `factory merge`: on the branch, and on the merged main. See [Steps around a merge](#steps-around-a-merge) |
 | `afterRelease` | `[]` | Steps `{ name, run }`: slow checks on main after a release, never part of the gate. A new failure files a bug ticket |
-| `notify.on` | `["limit"]` | What `factory ui` tells you about while it is up: `limit`, `question`, `review`, `checks`, `stopped`. See [notices](ui.md#notices) |
+| `notify.on` | `["limit"]` | What `factory ui` tells you about while it is up: `limit`, `question`, `review`, `checks`, `stopped`, `waiting`, `created`, `started`, `finished`, `moved`. See [notices](ui.md#notices) |
 | `notify.run` | none | A command run for each notice. See [notices](ui.md#notices) |
 | `release.requireCriteria` | `true` | Refuse to release with an unchecked criterion |
 | `protected` | the runner's config, CI workflows, test, lint and typecheck settings, `package.json` scripts | Globs (or `<glob>#<key-glob>` for keys of a JSON file) a run may not change and release by itself; `[]` turns it off |

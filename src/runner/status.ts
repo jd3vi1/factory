@@ -19,7 +19,7 @@ export function startStatus(ctx: Context, run: TicketRun, phase: string): void {
 export function setPhase(run: TicketRun, phase: string, change: Partial<RunStatus> = {}): void {
   if (!run.status) return;
   const ended = phase === 'finished' || phase === 'stopped' || phase === WAITING;
-  run.status = { ...run.status, lastOutputAt: new Date().toISOString(), activity: undefined, gate: undefined, phase, ...change, ...ended && { live: undefined, question: undefined } };
+  run.status = { ...run.status, lastOutputAt: new Date().toISOString(), activity: undefined, gate: undefined, limit: undefined, phase, ...change, ...ended && { live: undefined, question: undefined } };
   writeStatus(run.files.logDir, run.status);
 }
 

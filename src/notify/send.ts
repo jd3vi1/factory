@@ -7,7 +7,7 @@ export const NTFY_URL_ENV = 'FACTORY_NTFY_URL';
 export const NTFY_TOKEN_ENV = 'FACTORY_NTFY_TOKEN';
 
 /** What a notice can be about, as `notify.on` names it. */
-export const KINDS = ['limit', 'review', 'checks', 'question', 'stopped'] as const;
+export const KINDS = ['limit', 'review', 'checks', 'question', 'stopped', 'waiting', 'created', 'started', 'finished', 'moved'] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** Left out, only the limit notices: nothing new is sent unless asked. */
@@ -17,10 +17,13 @@ export function wanted(ctx: Context): ReadonlySet<Kind> {
 }
 
 export type Notice = {
-  event: 'limit-reached' | 'limit-reset' | 'test' | 'review' | 'checks-failed' | 'question' | 'run-stopped';
+  event: 'limit-reached' | 'limit-reset' | 'test' | 'review' | 'checks-failed' | 'question' | 'run-stopped' | 'run-waiting' | 'ticket-created' | 'ticket-started' | 'ticket-finished' | 'ticket-moved';
   title: string;
   message: string;
   agent?: string;
+  /** The ticket it is about, and the status that one has. */
+  ticket?: string;
+  status?: string;
   /** In epoch seconds, null when unknown. */
   resetsAt?: number | null;
 };
@@ -28,7 +31,8 @@ export type Notice = {
 const TIMEOUT_MS = 15_000;
 const TAGS = {
   'limit-reached': 'hourglass_flowing_sand', 'limit-reset': 'white_check_mark', test: 'bell',
-  review: 'eyes', 'checks-failed': 'x', question: 'question', 'run-stopped': 'warning',
+  review: 'eyes', 'checks-failed': 'x', question: 'question', 'run-stopped': 'warning', 'run-waiting': 'hourglass_flowing_sand',
+  'ticket-created': 'memo', 'ticket-started': 'hammer', 'ticket-finished': 'tada', 'ticket-moved': 'arrow_right',
 };
 
 async function ntfy(url: string, token: string | undefined, { event, title, message }: Notice): Promise<void> {
@@ -45,8 +49,8 @@ async function ntfy(url: string, token: string | undefined, { event, title, mess
   if (!response.ok) throw new Error(`ntfy answered ${response.status}. Check ${NTFY_URL_ENV}${response.status === 401 || response.status === 403 ? ` and ${NTFY_TOKEN_ENV}` : ''}.`);
 }
 
-function command(ctx: Context, [file, ...args]: string[], { event, title, message, agent = '', resetsAt }: Notice): Promise<void> {
-  const env = { ...ctx.env, FACTORY_EVENT: event, FACTORY_EVENT_TITLE: title, FACTORY_EVENT_MESSAGE: message, FACTORY_EVENT_AGENT: agent, FACTORY_EVENT_RESETS_AT: resetsAt ? String(resetsAt) : '' };
+function command(ctx: Context, [file, ...args]: string[], { event, title, message, agent = '', ticket = '', status = '', resetsAt }: Notice): Promise<void> {
+  const env = { ...ctx.env, FACTORY_EVENT: event, FACTORY_EVENT_TITLE: title, FACTORY_EVENT_MESSAGE: message, FACTORY_EVENT_AGENT: agent, FACTORY_EVENT_TICKET: ticket, FACTORY_EVENT_STATUS: status, FACTORY_EVENT_RESETS_AT: resetsAt ? String(resetsAt) : '' };
   return new Promise((resolve, reject) => {
     const child = execFile(file!, args, { cwd: ctx.root, env, timeout: TIMEOUT_MS }, (error) => {
       if (error) reject(new Error(`The "notify.run" command (${file}) failed${typeof error.code === 'number' ? ` with status ${error.code}` : `: ${error.killed ? 'it took too long' : error.code}`}. Try it with: ${ctx.commands.tickets} notify`));

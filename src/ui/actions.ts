@@ -9,9 +9,10 @@ import { formatSpec } from '../providers/index.ts';
 import { Refused } from '../refused.ts';
 import { parseHandoff } from '../runner/handoff.ts';
 import { unavailable } from '../runner/preflight.ts';
+import { requestHandover } from '../runner/handover.ts';
 import { interruptRun } from '../runner/stop.ts';
 import { acceptTicket } from '../tickets/accept.ts';
-import { allowed, fingerprint, ownerOf, permitted, type Allowed, type Board, type Standing } from '../tickets/allowed.ts';
+import { allowed, fingerprint, ownerOf, permitted, runnableTogether, type Allowed, type Board, type Standing } from '../tickets/allowed.ts';
 import { writeBoard } from '../tickets/board.ts';
 import { checkDependencies, checkWords, editTicket } from '../tickets/edit.ts';
 import { designMissing, designTicket, type Designed } from '../tickets/design.ts';
@@ -73,6 +74,8 @@ const actionSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('stop'), job: z.number().int() }),
   /** A run this board did not start. */
   z.strictObject({ action: z.literal('stop-run'), id }),
+  /** A run that waits for a usage limit goes on with another agent. */
+  z.strictObject({ action: z.literal('handover'), id, agent: line, model: line.optional(), effort: line.optional() }),
   z.strictObject({ action: z.literal('dismiss'), job: z.number().int() }),
 ]);
 export type Action = z.infer<typeof actionSchema>;
@@ -153,6 +156,11 @@ export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown, k
     interruptRun(ctx, act.id);
     return { message: `Stopping ${act.id}. The work so far is kept.` };
   }
+  if (act.action === 'handover') {
+    const { agent, model, effort } = chosen(ctx, act)!;
+    requestHandover(ctx, act.id, { provider: agent, model, effort });
+    return { message: `Handing ${act.id} to ${ctx.providers[agent]!.name}. It goes on in a moment.` };
+  }
   if (act.action === 'dismiss') {
     if (!jobs.dismiss(act.job)) throw new Refused('That run is still going.');
     return { message: 'Dismissed.' };
@@ -164,7 +172,7 @@ export function perform(ctx: Context, jobs: Jobs, board: Board, body: unknown, k
   const check = (ticketId: string, action: Allowed) => permitted(ctx, board, ticketId, action);
   if (act.action === 'run') {
     const ids = [...new Set(act.ids)];
-    for (const one of ids) check(one, 'run');
+    runnableTogether(ctx, board, ids);
     if (act.keep && kept) {
       if (ids.length !== 1) throw new Refused('Only one ticket at a time is tried again by itself.', 400);
       // Of two with one number, the list shows the last.

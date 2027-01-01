@@ -166,9 +166,16 @@ async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, re
   let quickRetried = 0;
   /** The last run's session, continued when the checks on its work fail. */
   let session: string | undefined;
+  let builder = run.agent.provider;
   for (let waits = 0; ; ) {
     const retry = retried < retries;
-    waits = await holdForLimit(ctx, run, waits);
+    waits = await holdForLimit(ctx, run, waits, true);
+    // Handed over while it waited, here or after the last attempt: the new agent knows nothing of this yet.
+    if (run.agent.provider !== builder) {
+      builder = run.agent.provider;
+      takeover = run.takeover;
+      session = undefined;
+    }
     const attempted = { version, takeover, round: retried + quickRetried, retries: retries + quickBudget, keepSession };
     const resume = run.agent.provider.resumes ? session : undefined;
     let attempt = await runAttempt(ctx, run, { ...attempted, feedback, resume });
@@ -188,8 +195,9 @@ async function buildRounds(ctx: Context, run: TicketRun, { version, feedback, re
       if (result?.handoff.trim()) addNote(ctx, run.ticket, result.handoff.trim().slice(0, 3000));
       reopen(ctx, run);
       recordUsage(ctx, run, run.ticket, 'Usage limit', attempt);
-      waits = await afterLimit(ctx, run, attempt.limit, waits);
-      feedback = [feedback, `Your previous run on ${id} stopped on a usage limit. Your edits are still in the working tree: start from \`git status\` and \`git diff\`.`].filter(Boolean).join('\n\n');
+      waits = await afterLimit(ctx, run, attempt.limit, waits, true);
+      // The one that takes over is told whose work it finds.
+      if (run.agent.provider === builder) feedback = [feedback, `Your previous run on ${id} stopped on a usage limit. Your edits are still in the working tree: start from \`git status\` and \`git diff\`.`].filter(Boolean).join('\n\n');
       // A limit is not the agent's failure, so no retry is counted.
       continue;
     }

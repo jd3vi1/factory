@@ -1,5 +1,5 @@
 /** The first screen: what needs you, what happens now, and what was finished. */
-import { agentName, app, ask, bar, button, canAct, card, checked, checkMeter, chip, clear, count, dim, el, field, go, icon, isWide, link, list, openRow, part, send, stand, tag, tally, text, toast, typeTag, valueOf } from './core.js';
+import { agentName, app, ask, bar, button, canAct, card, checked, checkMeter, chip, clear, count, dim, el, field, go, heldText, icon, isWide, link, list, navigate, openRow, part, send, stand, tag, tally, text, toast, typeTag, valueOf } from './core.js';
 
 export const title = 'Today';
 
@@ -16,6 +16,40 @@ export const stopRun = (run) => ask({
   note: 'The work so far is kept. Tickets built beside it go on, but a run that builds the queue in one checkout ends with this ticket.',
   submit: () => send({ action: 'stop-run', id: run.ticket }),
 });
+
+/** Gives a ticket that is being run to another agent: at once while it waits for a limit, else by stopping it first. */
+export function handOver(run, job) {
+  const { ticket } = run, others = app.today.agents.filter((one) => one.id !== run.provider);
+  if (!run.limit?.handover) {
+    return ask({
+      title: 'Hand ' + ticket + ' over?', label: 'Stop and choose the agent', danger: true,
+      note: 'The run is stopped first. The work so far is kept, and the agent you choose goes on from there.',
+      submit: async () => { await send(job ? { action: 'stop', job: job.id } : { action: 'stop-run', id: ticket }); navigate('build?ids=' + ticket + '&hand=1'); },
+    });
+  }
+  const of = (id) => others.find((one) => one.id === id), usual = (values) => [['', 'Its usual one'], ...values.map((one) => [one, one])];
+  ask({
+    title: 'Hand ' + ticket + ' over', label: 'Hand over',
+    note: 'The same run goes on with the agent you choose, from the work done so far.',
+    fields: [{ key: 'agent', label: 'Agent', options: others.map((one) => [one.id, one.name]), value: others[0].id },
+      { key: 'model', label: 'Model', options: usual(others[0].models) }, { key: 'effort', label: 'Effort', options: usual(others[0].efforts) },
+      { key: 'other', label: 'Or any other model', placeholder: 'provider/model', maxLength: 300, hint: 'OpenCode takes any model it is signed in to.' }],
+    submit: ({ agent, model, effort, other }) => {
+      const named = (agent === 'opencode' && other) || model;
+      return send({ action: 'handover', id: ticket, agent, ...named && { model: named }, ...effort && { effort } });
+    },
+  });
+  const input = (name) => document.querySelector('#dialog [data-key="' + name + '"]');
+  const fit = () => {
+    const { id, models, efforts } = of(input('agent').value);
+    for (const [name, values] of [['model', models], ['effort', efforts]]) input(name).replaceChildren(...usual(values).map(([value, shown]) => el('option', { value }, shown)));
+    input('other').closest('label').hidden = id !== 'opencode';
+  };
+  input('agent').onchange = fit;
+  fit();
+}
+export const handButton = (run, job, props) => canAct() && run.state === 'running' && !run.waits && app.today.agents.length > 1 && (!job || job.state === 'running')
+  && button('Hand over', () => handOver(run, job), { key: 'hand:' + run.ticket, disabled: app.busy, ...props });
 const stopButton = (run, job) => canAct() && !run.waits && (!job || job.state === 'running')
   && button('Stop', () => (job ? stopJob(job) : stopRun(run)), { className: 'danger', key: 'stop:' + run.ticket, disabled: app.busy });
 
@@ -69,10 +103,10 @@ const asking = (run) => card(el('div', { className: 'bar' }, tag('Answer a quest
 export function runCard(run, job) {
   const dead = run.state === 'dead', checks = run.gate || (!run.waits && /gate|check/.test(run.phase));
   const asks = Boolean(run.question);
-  return card(el('div', { className: 'bar' }, dead ? tag('Broke off', 'error', 'stop') : asks ? tag('Asks you', 'ask', 'ask') : chip({ live: true, waitsFor: run.waits?.id, checking: checks, mode: run.mode || 'build' }), dim(run.ticket + ', ' + agentName(run.provider) + ', ', el('span', { since: run.startedAt }))),
+  return card(el('div', { className: 'bar' }, dead ? tag('Broke off', 'error', 'stop') : asks ? tag('Asks you', 'ask', 'ask') : chip({ live: true, waitsFor: run.waits?.id, heldUntil: run.limit?.resetsAt, checking: checks, mode: run.mode || 'build' }), dim(run.ticket + ', ' + agentName(run.provider) + ', ', el('span', { since: run.startedAt }))),
     el('h3', null, link(run.title || run.ticket, 'ticket/' + run.ticket)),
-    dead ? text('It ended without a word during: ' + run.phase + '. The work so far is kept.') : [run.of > 0 && el('p', null, el('strong', null, run.met + ' of ' + run.of), ' criteria met'), asks ? text('Waits for your answer') : run.gate ? checkMeter(run.gate) : text(run.activity || run.phase, 'clamp small')],
-    bar(!dead && go('Watch', 'run/' + (job ? job.id : run.ticket)), !dead && stopButton(run, job),
+    dead ? text('It ended without a word during: ' + run.phase + '. The work so far is kept.') : [run.of > 0 && el('p', null, el('strong', null, run.met + ' of ' + run.of), ' criteria met'), asks ? text('Waits for your answer') : run.limit ? text(heldText(run)) : run.gate ? checkMeter(run.gate) : text(run.activity || run.phase, 'clamp small')],
+    bar(!dead && go('Watch', 'run/' + (job ? job.id : run.ticket)), !dead && run.limit && handButton(run, job?.ids.length === 1 ? job : undefined), !dead && stopButton(run, job),
       dead && canAct() && go('Go on', 'build?ids=' + run.ticket, { className: 'button primary' })),
     liveButtons(run));
 }

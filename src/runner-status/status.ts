@@ -25,6 +25,8 @@ export type RunStatus = {
   waits?: { id: string; path: string };
   /** What the agent is waiting to be told. */
   question?: LiveQuestion;
+  /** Held until a usage limit resets, in epoch seconds. `handover`: another agent can take the ticket meanwhile. */
+  limit?: { resetsAt: number; handover: boolean };
 };
 
 /** The phase of a run that ended with a question or an approval for a person. */

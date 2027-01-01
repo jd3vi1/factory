@@ -11,6 +11,7 @@ import { painter, useColor } from '../style.ts';
 import { loadTickets } from '../tickets/store.ts';
 import type { LimitSnapshot, LimitWindow } from '../usage/usage.ts';
 import { limitHint } from './handoff.ts';
+import { switchAgent, takeHandover } from './handover.ts';
 import { setPhase } from './status.ts';
 import type { TicketRun } from './types.ts';
 
@@ -18,6 +19,9 @@ import type { TicketRun } from './types.ts';
 const MAX_WAITS = 3;
 /** Past the reset time, for clocks that differ a little. */
 const MARGIN_MS = 1000;
+/** How often a waiting run looks whether it was handed over, and how often it says that it is still there. */
+const LOOK_MS = 1000;
+const BEAT_MS = 30_000;
 
 export class LimitError extends Error {
   readonly provider: string;
@@ -109,25 +113,34 @@ export async function heldBy(ctx: Context, provider: Provider, model: ModelSpec,
   }
 }
 
-/** Wait until the limit resets. Ctrl-C ends it; the work is on the branch. */
-async function waitForReset(ctx: Context, run: TicketRun, resetsAt: number): Promise<void> {
+/** Wait until the limit resets, or another agent is given the ticket. Ctrl-C ends it; the work is on the branch. */
+async function waitForReset(ctx: Context, run: TicketRun, resetsAt: number, handover: boolean): Promise<void> {
   const until = resetsAt * 1000 + MARGIN_MS;
   const what = `waiting for the ${run.agent.provider.id} limit until ${resetTime(resetsAt)}`;
   ctx.log(painter(useColor()).warn(`${run.ticket.id}: ${what}. Ctrl-C to stop; the work stays on ${run.branch}.`));
-  setPhase(run, what);
+  const limit = { resetsAt, handover };
+  setPhase(run, what, { limit });
+  let said = Date.now();
   // In short sleeps against the wall clock, so that a computer that slept does not wait twice.
   while (Date.now() < until) {
-    await delay(Math.min(30_000, until - Date.now()));
-    setPhase(run, what);
+    const to = handover ? takeHandover(ctx, run.ticket.id) : undefined;
+    if (to && switchAgent(ctx, run, to)) return;
+    await delay(Math.max(0, Math.min(LOOK_MS, until - Date.now())));
+    if (Date.now() - said < BEAT_MS) continue;
+    said = Date.now();
+    setPhase(run, what, { limit });
   }
+  setPhase(run, 'preparing');
 }
 
 /** Wait out the limit, returning the new count of waits, or stop and say what to do instead. */
-async function waitOrStop(ctx: Context, run: TicketRun, { why, resetsAt }: Held, waits: number): Promise<number> {
+async function waitOrStop(ctx: Context, run: TicketRun, { why, resetsAt }: Held, waits: number, handover: boolean): Promise<number> {
   const { wait } = ctx.config.agents.limits;
   if (wait && resetsAt !== null && waits < MAX_WAITS) {
-    await waitForReset(ctx, run, resetsAt);
-    return waits + 1;
+    const { provider } = run.agent;
+    await waitForReset(ctx, run, resetsAt, handover);
+    // Another agent's limits are its own, so its waits are counted from the start.
+    return run.agent.provider === provider ? waits + 1 : 0;
   }
   const { id } = run.ticket;
   const provider = run.agent.provider.id;
@@ -136,18 +149,21 @@ async function waitOrStop(ctx: Context, run: TicketRun, { why, resetsAt }: Held,
   throw new LimitError(provider, `Stopped at ${id}: ${why}. Its work is kept on ${run.branch}; carry on ${later} with ${ctx.commands.run} ${id}${hint}.${limitHint(ctx, 'usage limit', provider)}`, resetsAt);
 }
 
-/** Before a launch: returns once the account has room, with the number of waits so far. */
-export async function holdForLimit(ctx: Context, run: TicketRun, waits: number): Promise<number> {
+/**
+ * Before a launch: returns once the account has room, with the number of waits so far. With `handover`, the run may come
+ * back with another agent, on its branch (`run.agent`, `run.branch`, `run.takeover`).
+ */
+export async function holdForLimit(ctx: Context, run: TicketRun, waits: number, handover = false): Promise<number> {
   for (;;) {
     const held = await heldBy(ctx, run.agent.provider, run.agent.model);
     if (!held) return waits;
-    waits = await waitOrStop(ctx, run, held, waits);
+    waits = await waitOrStop(ctx, run, held, waits, handover);
   }
 }
 
 /** After a run stopped on a limit. */
-export function afterLimit(ctx: Context, run: TicketRun, { resetsAt, message }: NonNullable<RunOutput['limit']>, waits: number): Promise<number> {
+export function afterLimit(ctx: Context, run: TicketRun, { resetsAt, message }: NonNullable<RunOutput['limit']>, waits: number, handover = false): Promise<number> {
   const said = message.replace(/\s+/g, ' ').slice(0, 160);
   const why = `${run.agent.provider.name} is out of usage (${said})${resetsAt ? `, resetting ${resetTime(resetsAt)}` : ''}`;
-  return waitOrStop(ctx, run, { why, resetsAt }, waits);
+  return waitOrStop(ctx, run, { why, resetsAt }, waits, handover);
 }

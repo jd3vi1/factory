@@ -86,7 +86,7 @@ export const GROUPS: { title: string; fields: Field[] }[] = [
     { key: 'install', label: 'Install command', type: 'text', words: true, ask: RUNS, hint: 'Run in a new worktree. Empty: none.' },
   ] },
   { title: 'Notices', fields: [
-    { key: 'notify.on', label: 'Notices to send', type: 'list', options: [['limit', 'Out of usage'], ['question', 'A question'], ['review', 'Ready to review'], ['checks', 'Checks failed'], ['stopped', 'Run stopped']], hint: 'One per line. Empty: limit only.' },
+    { key: 'notify.on', label: 'Notices to send', type: 'list', options: [['limit', 'Out of usage'], ['question', 'A question'], ['review', 'Ready to review'], ['checks', 'Checks failed'], ['stopped', 'Run stopped'], ['waiting', 'Run waits for usage'], ['created', 'Ticket created'], ['started', 'Ticket started'], ['finished', 'Ticket finished'], ['moved', 'Ticket moved']], hint: 'One per line. Empty: limit only.' },
     { key: 'notify.run', label: 'Notice command', type: 'text', words: true, ask: RUNS, hint: 'Run for each notice. Empty: none.' },
   ] },
   { title: 'Designs', fields: [

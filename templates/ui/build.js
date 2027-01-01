@@ -1,5 +1,5 @@
 /** What will be built, who builds it and how, before anything starts. */
-import { agentName, app, ask, back, bar, button, canAct, card, choices, clear, count, dim, el, field, fields, go, list, navigate, part, read, redraw, remember, send, text, toast, valueOf } from './core.js';
+import { agentName, app, ask, back, bar, button, canAct, card, choices, clear, count, dim, el, field, fields, go, list, navigate, part, read, redraw, remember, send, text, toast, together, valueOf } from './core.js';
 
 export const title = 'Build';
 export const tab = 'tickets';
@@ -132,31 +132,40 @@ export function render({ today, rows, data, params }) {
   const ids = idsOf(params), mine = memory(), { ticket } = data;
   const one = ids.length === 1 ? ids[0] : null;
   const found = ids.map((id) => ({ id, row: rows.get(id) }));
-  const { ready, waiting } = ids.length ? { ready: found.map(({ row }) => row).filter(runnable), waiting: [] } : queue(rows, mine.epic);
+  const chosen = ids.length > 0 && together(found.map(({ row }) => row).filter(Boolean));
+  const { ready, waiting } = chosen ? { ready: [...chosen.now, ...chosen.then], waiting: [] } : queue(rows, mine.epic);
+  const first = chosen ? chosen.now : ready, after = chosen ? chosen.then : [];
   const left = found.filter(({ row }) => !ready.includes(row));
   const single = one && ticket && ready.length ? ticket : null;
+  // What a ticket that is left out waits for, where choosing that too would do.
+  const wider = chosen && [...ids, ...left.flatMap(({ row }) => (row?.can.includes('queue') ? row.waitingOn : []))].filter((id, at, all) => all.indexOf(id) === at);
+  const more = chosen && wider.length > ids.length && together(wider.map((id) => rows.get(id)).filter(Boolean));
+  const helps = more && more.now.length + more.then.length > ready.length;
   const agents = [...new Set(single ? [chosenAgent(single, params.hand)] : ready.map((row) => row.agent))];
   const unit = today.budgetUnit === 'usd' ? 'dollars' : today.budgetUnit;
   const names = today.epics.filter((name) => !name.includes(','));
 
   const content = [
     one ? back(one, 'ticket/' + one) : back('Tickets', 'tickets'),
-    el('h1', null, ids.length ? 'Build ' + count(ids.length, 'ticket') : 'Build the queue'),
+    el('h1', null, ids.length ? 'Build ' + count(ready.length || ids.length, 'ticket') : 'Build the queue'),
     today.problem && el('div', { className: 'banner warn' }, text(today.problem)),
     !ids.length && names.length > 1 && fields(field({ key: 'epic', label: 'Epic', value: mine.epic, options: [['', 'Every epic'], ...names.map((name) => [name, name])],
       onchange: (event) => { mine.epic = event.target.value; redraw(); }, hint: 'An epic also takes in those whose name contains it.' })),
     !ids.length && dim('In progress first, then ready, then the backlog. Drafts and tickets waiting for you are left alone.'),
-    ready.length > 0 && list(ready.map((row) => entry(row, row.attempts ? 'goes on with its work' : ''))),
+    after.length > 0 && el('h2', null, 'Starts first'),
+    first.length > 0 && list(first.map((row) => entry(row, row.attempts ? 'goes on with its work' : ''))),
+    after.length > 0 && part('Then, by themselves', list(after.map((row) => entry(row, 'after ' + row.waitingOn.join(', ')))), dim('Each starts as soon as the work it waits for is merged. If that work stops, what waits for it is not started.')),
     waiting.length > 0 && part('Waits for others', list(waiting.map((row) => entry(row, 'waits for ' + row.waitingOn.join(', ')))), dim('These are built only when what they wait for is finished.')),
-    left.length > 0 && part(ready.length ? 'Left out' : 'Not now', list(left.map(({ id, row }) => el('div', null, el('strong', null, row?.title ?? id), dim(id + '. ' + why(row, id)), row && bar(go('Open ' + id, 'ticket/' + id)))))),
+    left.length > 0 && part(ready.length ? 'Left out' : 'Not now', list(left.map(({ id, row }) => el('div', null, el('strong', null, row?.title ?? id), dim(id + '. ' + why(row, id)), row && bar(go('Open ' + id, 'ticket/' + id))))),
+      helps && bar(go('Add what they wait for', 'build?ids=' + wider.map(encodeURIComponent).join(','), { className: 'button primary' }))),
     !ids.length && !ready.length && card(text('Nothing is ready to build.'), bar(go('Write a ticket', 'new'), go('See the tickets', 'tickets'))),
   ];
   if (!ready.length) return content;
-  const low = agents.filter(isLow), together = atOnce(ready.length, ids.length);
+  const low = agents.filter(isLow), sideBySide = atOnce(ready.length, ids.length);
   content.push(
     single && who(single, params.hand),
-    together.choice,
-    part(together.choice ? '' : 'How', fields(together.row, field({ key: 'budget', label: 'Stop at this cost', unit, type: 'number', min: 0.01, step: 'any', inputMode: 'decimal', placeholder: 'No limit', hint: 'A ticket the rest is not likely to cover is not started.' }),
+    sideBySide.choice,
+    part(sideBySide.choice ? '' : 'How', fields(sideBySide.row, field({ key: 'budget', label: 'Stop at this cost', unit, type: 'number', min: 0.01, step: 'any', inputMode: 'decimal', placeholder: 'No limit', hint: 'A ticket the rest is not likely to cover is not started.' }),
     el('details', { data: { key: 'more' } }, el('summary', { key: 'more-title' }, 'More'), el('div', { className: 'stack' },
       field({ key: 'wait', label: 'Wait for usage limits', type: 'checkbox', hint: 'When an agent runs out, wait for the reset and go on.' }),
       field({ key: 'retries', label: 'Tries after a failed check', options: [['', 'Once, as usual'], ['0', 'None'], ['2', 'Twice'], ['3', 'Three times']] }),
